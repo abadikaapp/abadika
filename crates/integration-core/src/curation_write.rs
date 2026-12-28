@@ -30,7 +30,7 @@ use crate::curation_gate::{
     DEFAULT_PLAN_MAX_SHARDS, MAX_ALLOWED_CHARS_PER_SHARD, MAX_ALLOWED_MSGS_PER_SHARD,
 };
 use crate::{mcp, IntegrationCore, IntegrationError, ReadScope, Result, MAX_RESPONSE_BYTES};
-use mind_place_state::{
+use abadika_state::{
     valid_cnf_slug, ClientCapability, CnfRecord, CurationProfile, GenerationStatus,
     StageTopicPackage, StateStore, TopicCoverageSummary, TopicMemberRole, TopicPackageTarget,
     TopicSourceMember, MAX_CNF_RECORD_BYTES, MAX_PACKAGE_SOURCES, MAX_RECORDS_PER_APPEND,
@@ -113,7 +113,7 @@ pub fn write_tool_catalog() -> Vec<WriteToolDefinition> {
         },
         WriteToolDefinition {
             name: WriteToolName::CurationSubmit,
-            description: "Stage curated-node records (CNF v1, one JSON object per entry) for ONE shard of a run returned by curation_plan or topic_propose. Each evidence item is {src, msg, quote, occurrence?} with a verbatim quote of message msg (Mind Place computes the span and digest), or {src, msg, span, sha, quote?}. Example record: {\"op\":\"upsert\",\"key\":\"<topic_slug>/decision/<slug>\",\"kind\":\"decision\",\"title\":\"...\",\"summary\":\"...\",\"evidence\":[{\"src\":\"src:v1:...\",\"msg\":3,\"quote\":\"exact words\"}]}. Records are evidence-checked against the archive and staged for owner review; nothing is published. Use shard_id \"reconcile\" for cross-shard merges and links. Returns accepted counts, rejected records with reasons, and base_rev conflicts.",
+            description: "Stage curated-node records (CNF v1, one JSON object per entry) for ONE shard of a run returned by curation_plan or topic_propose. Each evidence item is {src, msg, quote, occurrence?} with a verbatim quote of message msg (Abadika computes the span and digest), or {src, msg, span, sha, quote?}. Example record: {\"op\":\"upsert\",\"key\":\"<topic_slug>/decision/<slug>\",\"kind\":\"decision\",\"title\":\"...\",\"summary\":\"...\",\"evidence\":[{\"src\":\"src:v1:...\",\"msg\":3,\"quote\":\"exact words\"}]}. Records are evidence-checked against the archive and staged for owner review; nothing is published. Use shard_id \"reconcile\" for cross-shard merges and links. Returns accepted counts, rejected records with reasons, and base_rev conflicts.",
             input_schema: json!({
                 "type": "object",
                 "required": ["run_id", "shard_id", "records"],
@@ -437,17 +437,17 @@ impl IntegrationCore<'_> {
         }
         let run = run.ok_or(IntegrationError::AccessDenied)?;
         let plan: CurationPlan = serde_json::from_str(&run.plan_json)
-            .map_err(|_| IntegrationError::Authority(mind_place_state::StateError::Corrupt))?;
+            .map_err(|_| IntegrationError::Authority(abadika_state::StateError::Corrupt))?;
         if plan.run_id != call.run_id || plan.topic_id != run.topic_id {
             return Err(IntegrationError::Authority(
-                mind_place_state::StateError::Corrupt,
+                abadika_state::StateError::Corrupt,
             ));
         }
         let read = ReadScope::AllVisible {
             client_id: auth.client_id.clone(),
         };
 
-        let fence = mind_place_state::CurationWriteFence {
+        let fence = abadika_state::CurationWriteFence {
             client_id: &auth.client_id,
             policy_revision: auth.policy_revision,
             topic_id: &plan.topic_id,
@@ -497,9 +497,9 @@ impl IntegrationCore<'_> {
     fn execute_topic_propose(
         &self,
         state: &StateStore,
-        lease: mind_place_security::UnlockLease,
+        lease: abadika_security::UnlockLease,
         hash: &str,
-        auth: &mind_place_state::CurationWriteAuth,
+        auth: &abadika_state::CurationWriteAuth,
         arguments: &Value,
     ) -> Result<Value> {
         if state.curation_draft_cap_reached(&auth.client_id)? {
@@ -540,7 +540,7 @@ impl IntegrationCore<'_> {
             // redacted sources, so existence is never disclosed.
             match state.source(src) {
                 Ok(Some(_)) => {}
-                Ok(None) | Err(mind_place_state::StateError::InvalidValue) => {
+                Ok(None) | Err(abadika_state::StateError::InvalidValue) => {
                     return Err(IntegrationError::InvalidArguments);
                 }
                 Err(err) => return Err(IntegrationError::Authority(err)),
@@ -559,7 +559,7 @@ impl IntegrationCore<'_> {
                         .map_err(curation_gate::map_coverage_error)?
                         .ok_or(IntegrationError::InvalidArguments)?;
                     let mut cov = state
-                        .topic_coverage_scoped(&topic.id, mind_place_state::SourceScope::All)
+                        .topic_coverage_scoped(&topic.id, abadika_state::SourceScope::All)
                         .map_err(curation_gate::map_coverage_error)?;
                     let existing: HashSet<String> =
                         cov.members.iter().map(|m| m.source_id.clone()).collect();
@@ -655,7 +655,7 @@ impl IntegrationCore<'_> {
             client_id: auth.client_id.clone(),
         };
         let topic_id = coverage.topic_id.clone();
-        let fence = mind_place_state::CurationWriteFence {
+        let fence = abadika_state::CurationWriteFence {
             client_id: &auth.client_id,
             policy_revision: auth.policy_revision,
             topic_id: &topic_id,
@@ -675,7 +675,7 @@ impl IntegrationCore<'_> {
             }
         };
         live()?;
-        let mut visible = mind_place_index::AuthorityVisibility(state);
+        let mut visible = abadika_index::AuthorityVisibility(state);
         let plan = curation_gate::plan_from_coverage(
             self,
             state,
@@ -708,7 +708,7 @@ impl IntegrationCore<'_> {
         live()?;
         state
             .stage_topic_package(&StageTopicPackage {
-                fence: mind_place_state::CurationWriteFence {
+                fence: abadika_state::CurationWriteFence {
                     client_id: &auth.client_id,
                     policy_revision: auth.policy_revision,
                     topic_id: &topic_id,

@@ -29,7 +29,7 @@ interface FolderState {
 }
 
 /**
- * MP-UI2-08: the Sources destination. Folders Mind Place may read, added
+ * MP-UI2-08: the Sources destination. Folders Abadika may read, added
  * through the native picker (G3) with Stage -> Approve -> Index, index status
  * per folder, Pause / Resume, and inline two-step Remove access.
  *

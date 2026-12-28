@@ -1,5 +1,5 @@
 /**
- * Drives the packaged Mind Place app (real WebView2) through the owner-only
+ * Drives the packaged Abadika app (real WebView2) through the owner-only
  * commands a person would trigger from the Connections screen: unlock, start
  * sharing, create access, choose chats, revoke, Lock. The unlock secret and every
  * issued key stay in this process; callers get them only to place in a client's
@@ -42,7 +42,7 @@ export async function launchApp({ exe, runtimeDir, dataDir }) {
     stdio: 'ignore',
     env: {
       ...process.env,
-      MIND_PLACE_DATA_DIR: dataDir,
+      ABADIKA_DATA_DIR: dataDir,
       WEBVIEW2_USER_DATA_FOLDER: path.join(runtimeDir, 'webview'),
       WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-address=127.0.0.1 --remote-debugging-port=${cdpPort}`,
     },

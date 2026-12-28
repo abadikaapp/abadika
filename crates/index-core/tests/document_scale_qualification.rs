@@ -1,8 +1,8 @@
 //! MP-10C: opt-in real approved-root -> scanner -> object store -> FTS qualification.
 //! Only synthetic temporary files. Never access an owner's archive.
 #![cfg(windows)]
-use mind_place_index::documents::{DocumentIndex, DocumentRefreshTimings};
-use mind_place_state::StateStore;
+use abadika_index::documents::{DocumentIndex, DocumentRefreshTimings};
+use abadika_state::StateStore;
 use rusqlite::Connection;
 use serde_json::json;
 use sha2::{Digest, Sha256};
@@ -288,8 +288,8 @@ fn write_receipt(name: &str, report: &serde_json::Value) {
 #[test]
 #[ignore = "explicit report-only encrypted 10000-document run"]
 fn reports_encrypted_document_scale() {
-    use mind_place_index::vault_archive::VaultCaptureStore;
-    use mind_place_security::{vault::CryptoVault, SecurityGate};
+    use abadika_index::vault_archive::VaultCaptureStore;
+    use abadika_security::{vault::CryptoVault, SecurityGate};
     let files: usize = env::var("MP_10C_ENCRYPTED_FILES")
         .expect("set MP_10C_ENCRYPTED_FILES")
         .parse()
@@ -320,7 +320,7 @@ fn reports_encrypted_document_scale() {
         let (report, timings) = index
             .refresh_root_timed(&state, &id, || {
                 gate.validate_lease(lease)
-                    .map_err(|_| mind_place_index::IndexError::Revoked)
+                    .map_err(|_| abadika_index::IndexError::Revoked)
             })
             .unwrap();
         elapsed.push(started.elapsed().as_millis());

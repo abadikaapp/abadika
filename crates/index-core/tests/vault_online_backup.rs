@@ -1,13 +1,13 @@
 #![cfg(feature = "sqlcipher-preview")]
 //! Synthetic committed-WAL + AEAD object backup across encrypted state/archive.
-use mind_place_archive::Capture;
-use mind_place_index::{vault_archive::VaultCaptureStore, vault_online_backup::VaultOnlineBackup};
-use mind_place_security::{
+use abadika_archive::Capture;
+use abadika_index::{vault_archive::VaultCaptureStore, vault_online_backup::VaultOnlineBackup};
+use abadika_security::{
     vault::{CryptoVault, VaultManifest},
     vault_backup::PortableBackup,
     SecurityGate,
 };
-use mind_place_state::StateStore;
+use abadika_state::StateStore;
 
 #[test]
 fn online_snapshot_restores_cross_store_synthetic_capture_and_state() {

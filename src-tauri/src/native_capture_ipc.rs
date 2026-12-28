@@ -1,12 +1,12 @@
 //! Desktop-owned localhost IPC receiver for native browser capture.
 //! Only Tauri keeps unlocked CryptoVault. Native messages authenticate an
 //! ephemeral HMAC session capability and unique nonce; no DEK crosses IPC.
-use mind_place_archive::MAX_CAPTURE_BYTES;
+use abadika_archive::MAX_CAPTURE_BYTES;
 #[cfg(test)]
-use mind_place_capture_host::ipc::read_frame_with_timeout;
-use mind_place_capture_host::ipc::{SessionDescriptor, SignedCapture};
-use mind_place_index::vault_archive::VaultCaptureStore;
-use mind_place_security::{SecurityGate, UnlockLease};
+use abadika_capture_host::ipc::read_frame_with_timeout;
+use abadika_capture_host::ipc::{SessionDescriptor, SignedCapture};
+use abadika_index::vault_archive::VaultCaptureStore;
+use abadika_security::{SecurityGate, UnlockLease};
 #[cfg(unix)]
 use std::os::fd::AsRawFd;
 #[cfg(windows)]
@@ -379,7 +379,7 @@ pub(super) struct ArchiveUpdated {
     pub(super) unchanged: bool,
 }
 
-pub(super) const ARCHIVE_UPDATED_EVENT: &str = "mind-place://archive-updated";
+pub(super) const ARCHIVE_UPDATED_EVENT: &str = "abadika://archive-updated";
 
 type ArchiveUpdatedHook = Box<dyn Fn(ArchiveUpdated) + Send + Sync>;
 static ARCHIVE_UPDATED_HOOK: std::sync::OnceLock<ArchiveUpdatedHook> = std::sync::OnceLock::new();
@@ -446,10 +446,10 @@ impl NativeCaptureIpc {
                 .map_err(|_| "MP_VAULT_IPC_DESCRIPTOR_FAILED".to_owned())?;
         }
         #[cfg(windows)]
-        mind_place_capture_host::ipc::secure_descriptor(pending.path())
+        abadika_capture_host::ipc::secure_descriptor(pending.path())
             .map_err(|_| "MP_VAULT_IPC_OWNER_DACL_FAILED".to_owned())?;
         #[cfg(windows)]
-        mind_place_capture_host::ipc::verify_descriptor_file(pending.as_file())
+        abadika_capture_host::ipc::verify_descriptor_file(pending.as_file())
             .map_err(|_| "MP_VAULT_IPC_OWNER_DACL_FAILED".to_owned())?;
         serde_json::to_writer(pending.as_file_mut(), &identity)
             .map_err(|_| "MP_VAULT_IPC_DESCRIPTOR_FAILED".to_owned())?;
@@ -957,8 +957,8 @@ impl Drop for NativeCaptureIpc {
 #[cfg(test)]
 mod qualification {
     use super::*;
-    use mind_place_archive::{extension_id, Capture};
-    use mind_place_security::vault::CryptoVault;
+    use abadika_archive::{extension_id, Capture};
+    use abadika_security::vault::CryptoVault;
 
     fn synthetic_capture() -> Capture {
         serde_json::from_value(serde_json::json!({
@@ -1395,7 +1395,7 @@ mod qualification {
             mode.as_str(),
             "forged" | "replay" | "old-session" | "oversize"
         ) {
-            use mind_place_capture_host::ipc::SignedCapture;
+            use abadika_capture_host::ipc::SignedCapture;
             use std::io::{Read, Write};
             let root = std::path::Path::new(&root);
             let descriptor = SessionDescriptor::read(root).unwrap();
@@ -1458,7 +1458,7 @@ mod qualification {
         } else {
             format!("chrome-extension://{}/", extension_id())
         };
-        let result = mind_place_capture_host::ipc::forward_capture(
+        let result = abadika_capture_host::ipc::forward_capture(
             std::path::Path::new(&root),
             &origin,
             synthetic_capture(),
@@ -1506,12 +1506,9 @@ mod qualification {
         )
         .unwrap();
         let origin = format!("chrome-extension://{}/", extension_id());
-        let result = mind_place_capture_host::ipc::forward_capture(
-            &archive_root,
-            &origin,
-            synthetic_capture(),
-        )
-        .unwrap();
+        let result =
+            abadika_capture_host::ipc::forward_capture(&archive_root, &origin, synthetic_capture())
+                .unwrap();
         assert_eq!(result["ok"], true);
         let archive_id = result["id"].as_str().unwrap();
         assert_eq!(
@@ -1525,7 +1522,7 @@ mod qualification {
         run_process_probe(&archive_root, "replay");
         run_process_probe(&archive_root, "oversize");
         let old = SessionDescriptor::read(&archive_root).unwrap();
-        let signed = mind_place_capture_host::ipc::SignedCapture::prepare(
+        let signed = abadika_capture_host::ipc::SignedCapture::prepare(
             &old.key().unwrap(),
             &origin,
             synthetic_capture(),
@@ -1553,7 +1550,7 @@ mod qualification {
         );
         gate.lock();
         run_process_probe(&archive_root, "locked");
-        assert!(mind_place_capture_host::ipc::forward_capture(
+        assert!(abadika_capture_host::ipc::forward_capture(
             &archive_root,
             &origin,
             synthetic_capture(),
@@ -1636,12 +1633,9 @@ mod qualification {
         crate::native_capture_ipc::on_archive_updated(move |notice| {
             seen.lock().unwrap().push(notice);
         });
-        let first = mind_place_capture_host::ipc::forward_capture(
-            &archive_root,
-            &origin,
-            synthetic_capture(),
-        )
-        .unwrap();
+        let first =
+            abadika_capture_host::ipc::forward_capture(&archive_root, &origin, synthetic_capture())
+                .unwrap();
         assert_eq!(first["ok"], true);
         assert_eq!(first["unchanged"], false);
         wait_for(1);
@@ -1669,12 +1663,9 @@ mod qualification {
             .iter()
             .all(|hit| hit.archive_id == first["id"].as_str().unwrap()));
 
-        let again = mind_place_capture_host::ipc::forward_capture(
-            &archive_root,
-            &origin,
-            synthetic_capture(),
-        )
-        .unwrap();
+        let again =
+            abadika_capture_host::ipc::forward_capture(&archive_root, &origin, synthetic_capture())
+                .unwrap();
         assert_eq!(again["unchanged"], true);
         // The worker answers before it would sync; give it time to (not) run.
         thread::sleep(Duration::from_millis(200));
@@ -1689,7 +1680,7 @@ mod qualification {
     /// without holding the index gate, then finish once the fence is released.
     #[test]
     fn post_capture_sync_takes_disclosure_fence_before_index_gate() {
-        use mind_place_security::vault_fence::VaultWriterFence;
+        use abadika_security::vault_fence::VaultWriterFence;
         use std::sync::mpsc;
         let home = tempfile::tempdir().unwrap();
         let gate = SecurityGate::open(home.path().join("security-v1.json")).unwrap();

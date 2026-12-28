@@ -7,7 +7,7 @@
 use crate::{
     source_record, source_redaction, verify_source_record, Result, StateError, StateStore,
 };
-use mind_place_security::{vault_fence::VaultWriterFence, OwnerReauthentication};
+use abadika_security::{vault_fence::VaultWriterFence, OwnerReauthentication};
 use rusqlite::{params, Connection, OptionalExtension, TransactionBehavior};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};

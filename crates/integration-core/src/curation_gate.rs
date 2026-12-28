@@ -1,10 +1,10 @@
 //! Curation planning, strict CNF v1 evidence/scope verification, and
 //! parallel-shard key/alias convergence prior to staging or publishing a
-//! generation in [`mind_place_state::StateStore`].
+//! generation in [`abadika_state::StateStore`].
 
 use crate::{ArchiveSource, BatchScope, IntegrationCore, IntegrationError, ReadScope, Result};
-use mind_place_index::{CurrentRevisionRef, IndexError, SourceVisibility, VerifiedIndexedCapture};
-use mind_place_state::{
+use abadika_index::{CurrentRevisionRef, IndexError, SourceVisibility, VerifiedIndexedCapture};
+use abadika_state::{
     AssertionSource, AttrValue, CnfRecord, CuratedEdgeRel, CuratedKey, CuratedNodeKind,
     CuratedNodeStatus, CurationProfile, EvidenceSpan, GenerationStatus, NewCurationGeneration,
     PublishedGenerationReceipt, PublishedTopicSnapshot, SourceScope, StateError, StateStore,
@@ -223,7 +223,7 @@ pub struct CurationIngestReceipt {
 }
 
 /// Returned with every plan so an agent can continue with MCP tools alone.
-const PLAN_NEXT_STEP: &str = "For each shard: read its messages with memory_fetch (source_id, archive_id, snapshot_id, granularity \"revision\", cursor {message_index: start_msg, byte_offset: 0}) and stop before end_msg. Then call curation_submit with this run_id and the shard_id. Cite evidence as {src: source_id, msg: message_index, quote: \"<exact words>\"}; add occurrence only when the words repeat. Nothing is published until the owner publishes it in Mind Place.";
+const PLAN_NEXT_STEP: &str = "For each shard: read its messages with memory_fetch (source_id, archive_id, snapshot_id, granularity \"revision\", cursor {message_index: start_msg, byte_offset: 0}) and stop before end_msg. Then call curation_submit with this run_id and the shard_id. Cite evidence as {src: source_id, msg: message_index, quote: \"<exact words>\"}; add occurrence only when the words repeat. Nothing is published until the owner publishes it in Abadika.";
 
 /// Computes canonical CNF v1 SHA-256 evidence digest over UTF-8 excerpt bytes.
 pub fn sha256_span_digest(excerpt: &str) -> String {
@@ -621,7 +621,7 @@ pub(crate) fn plan_from_coverage(
 fn read_verified_capture_checked(
     core: &IntegrationCore<'_>,
     rev: &CurrentRevisionRef,
-    lease: mind_place_security::UnlockLease,
+    lease: abadika_security::UnlockLease,
     authorize_read: &mut impl FnMut() -> Result<()>,
 ) -> Result<VerifiedIndexedCapture> {
     let mut check = || core.check_index(lease, authorize_read);
@@ -648,7 +648,7 @@ fn read_verified_capture_checked(
 fn read_verified_slice_checked(
     core: &IntegrationCore<'_>,
     slice: &ShardSourceSlice,
-    lease: mind_place_security::UnlockLease,
+    lease: abadika_security::UnlockLease,
 ) -> Result<VerifiedIndexedCapture> {
     let mut check = || {
         core.security
@@ -859,7 +859,7 @@ impl AliasDirectory {
         slug: &str,
         title: &str,
         aliases: &[String],
-        published: &BTreeMap<String, mind_place_state::PublishedNodeHead>,
+        published: &BTreeMap<String, abadika_state::PublishedNodeHead>,
         known_batch_keys: &BTreeSet<String>,
     ) -> Option<(String, &'static str)> {
         if published.contains_key(key) || known_batch_keys.contains(key) {
@@ -964,7 +964,7 @@ fn verify_submissions(
     submissions: &[CurationSubmission],
     caller_allow: Option<&BTreeSet<&str>>,
     conceal_hidden: bool,
-    lease: mind_place_security::UnlockLease,
+    lease: abadika_security::UnlockLease,
     live_check: &mut dyn FnMut() -> Result<()>,
 ) -> Result<(Vec<VerifiedRecord>, Vec<RejectedRecord>)> {
     let mut shard_windows: HashMap<&str, &[ShardSourceSlice]> = HashMap::new();
@@ -1212,7 +1212,7 @@ fn validate_and_verify_line(
     allowed_slices: &[&ShardSourceSlice],
     caller_allow: Option<&BTreeSet<&str>>,
     conceal_hidden: bool,
-    lease: mind_place_security::UnlockLease,
+    lease: abadika_security::UnlockLease,
     cache: &mut HashMap<(String, String, String), VerifiedIndexedCapture>,
 ) -> Result<std::result::Result<CnfRecord, RejectedRecord>> {
     let make_err = |key: Option<String>,
@@ -2392,7 +2392,7 @@ pub(crate) fn map_stage_error(err: StateError) -> IntegrationError {
 /// publishing holds that change back.
 fn overlay_staged_ops(
     snapshot: &PublishedTopicSnapshot,
-    staged: &[mind_place_state::StagedRunRecord],
+    staged: &[abadika_state::StagedRunRecord],
 ) -> Result<PublishedTopicSnapshot> {
     let mut out = snapshot.clone();
     let corrupt = || IntegrationError::Authority(StateError::Corrupt);
@@ -2427,8 +2427,8 @@ fn overlay_staged_ops(
                     .map_or(1, |head| head.current_rev + 1);
                 out.nodes_by_key.insert(
                     parsed.canonical.clone(),
-                    mind_place_state::PublishedNodeHead {
-                        id: mind_place_state::curated_node_id_for_key(&parsed.canonical)
+                    abadika_state::PublishedNodeHead {
+                        id: abadika_state::curated_node_id_for_key(&parsed.canonical)
                             .map_err(|_| corrupt())?,
                         canonical_key: parsed.canonical,
                         kind: *kind,
@@ -2606,8 +2606,8 @@ pub fn stage_curation_run_submission(
         live_check()?;
         core.security.validate_lease(lease)?;
         let receipt = state
-            .stage_curation_run_ops(&mind_place_state::CurationRunStage {
-                fence: mind_place_state::CurationWriteFence {
+            .stage_curation_run_ops(&abadika_state::CurationRunStage {
+                fence: abadika_state::CurationWriteFence {
                     client_id: input.client_id,
                     policy_revision: input.policy_revision,
                     topic_id: &plan.topic_id,

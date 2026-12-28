@@ -16,8 +16,8 @@
 //! The client id and secret are shown once; only hashes are stored.
 use super::{ClientClass, ClientMode};
 use crate::{IntegrationError, Result};
-use mind_place_security::SecurityGate;
-use mind_place_state::{ClientCapability, StateStore};
+use abadika_security::SecurityGate;
+use abadika_state::{ClientCapability, StateStore};
 use sha2::{Digest, Sha256};
 use zeroize::Zeroizing;
 
@@ -195,7 +195,7 @@ pub(crate) fn register(
 ) -> Result<RegisteredClient> {
     let lease = security.require_unlocked()?;
     if crate::clients::is_reserved_hosted_tunnel_name(display_name) {
-        return Err(mind_place_state::StateError::InvalidValue.into());
+        return Err(abadika_state::StateError::InvalidValue.into());
     }
     let suffix = random_hex(CLIENT_ID_HEX / 2)?;
     let client_id = Zeroizing::new(format!(

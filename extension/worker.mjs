@@ -84,7 +84,7 @@ export function createCaptureWorker(chromeApi, { saveTimeoutMs = 15_000, capture
       setStatus(target, 'saved', t(receipt.unchanged ? 'unchangedResult' : 'savedResult', { count: receipt.message_count }));
     } catch (error) {
       if (injectionStarted && !submitted) await control(target, 'cancel');
-      const message = error?.message === 'MIND_PLACE_TIMEOUT'
+      const message = error?.message === 'ABADIKA_TIMEOUT'
         ? submitted ? t('jobAckTimeout') : t('jobLoadTimeout')
         : error?.message || t('jobFailed');
       setStatus(target, 'error', message);

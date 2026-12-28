@@ -1,6 +1,6 @@
-# Mind Place capture extension
+# Abadika capture extension
 
-This Chromium Manifest V3 extension saves one explicitly selected ChatGPT, Claude or Gemini conversation to the local Mind Place archive. Opening the popup does not read the page. **Save this conversation** starts the capture; **Load older messages by scrolling** is on by default and can be unchecked for a quick DOM capture.
+This Chromium Manifest V3 extension saves one explicitly selected ChatGPT, Claude or Gemini conversation to the local Abadika archive. Opening the popup does not read the page. **Save this conversation** starts the capture; **Load older messages by scrolling** is on by default and can be unchecked for a quick DOM capture.
 
 ## Optional automatic saving, per provider (1.4.0, MP-ADR-019)
 
@@ -22,16 +22,16 @@ The popup and the conversation page show progress with **Stop & save** and **Can
 
 1. Open `chrome://extensions`, `edge://extensions` or `brave://extensions` and enable Developer mode.
 2. Choose **Load unpacked** and select this `extension/` directory.
-3. Open Mind Place → Settings → Archive & Capture and select **Register Chrome**, **Register Edge**, or **Register Brave** to match the browser. Each registration uses an independent per-user native messaging host entry while preserving the same exact extension identity and local archive.
-4. Open a regular ChatGPT conversation, click the Mind Place extension button, and choose **Save this conversation**.
+3. Open Abadika → Settings → Archive & Capture and select **Register Chrome**, **Register Edge**, or **Register Brave** to match the browser. Each registration uses an independent per-user native messaging host entry while preserving the same exact extension identity and local archive.
+4. Open a regular ChatGPT conversation, click the Abadika extension button, and choose **Save this conversation**.
 
 After updating the unpacked extension, choose **Reload** in the browser's extension manager. The extension ID and native host name are unchanged. Chromium 105+ is required for the native port's worker lifetime behavior.
 
-The manifest public key is held in `public-key.txt` and fixes the extension ID to `dninfeidggaaioioficnigfpfjkdicjh`. The native host must register that matching identity and return the Rust contract's durable `SaveReceipt`. A missing host is reported in the popup with the Mind Place setup location.
+The manifest public key is held in `public-key.txt` and fixes the extension ID to `dninfeidggaaioioficnigfpfjkdicjh`. The native host must register that matching identity and return the Rust contract's durable `SaveReceipt`. A missing host is reported in the popup with the Abadika setup location.
 
 ## Capture boundary
 
-Required permissions are `activeTab`, `scripting`, `nativeMessaging`, and `storage`. Only the three optional provider origins above are declared, each requested on its own; no unconditional content script or mandatory host access is shipped. Navigation/change observation is enabled only by the automatic toggle and granted origin access. Neither mode calls provider APIs, uses browser debugging, or reloads tabs. Exact URL/privacy identity is validated before native submission to `com.mindplace.capture`. Only a valid durable save receipt counts as success. A timed-out or lost acknowledgement may have committed; check the archive before retrying.
+Required permissions are `activeTab`, `scripting`, `nativeMessaging`, and `storage`. Only the three optional provider origins above are declared, each requested on its own; no unconditional content script or mandatory host access is shipped. Navigation/change observation is enabled only by the automatic toggle and granted origin access. Neither mode calls provider APIs, uses browser debugging, or reloads tabs. Exact URL/privacy identity is validated before native submission to `com.abadika.capture`. Only a valid durable save receipt counts as success. A timed-out or lost acknowledgement may have committed; check the archive before retrying.
 
 Limits remain 4 MiB per message, 10,000 collected messages, 31 MiB capture JSON, 120 attachment references, and 16 MiB inline image data across the collection. Attachment-reference omissions are explicit warnings; message text is retained. Missing stable message/turn identity produces a warning about repeated turns and ordering. Historical raw revisions remain immutable; this extension does not erase or replace older snapshots.
 

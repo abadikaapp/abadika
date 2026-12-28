@@ -20,16 +20,16 @@
 use super::{
     begin_unlocked, finish_unlocked, legacy_archive, owner_vault, security_error, AppState,
 };
-use mind_place_archive::historical::{
+use abadika_archive::historical::{
     member_extension_allowed, ImportJobReceipt, ImportMember, ImportPoint, ImportProgress,
     ManifestLimits, MemberKind, SourceImportRequest, SourceManifest,
 };
-use mind_place_archive::{ArchiveError, ArchiveStore};
-use mind_place_index::vault_archive::VaultCaptureStore;
-use mind_place_index::vault_import::{IndexSyncOutcome, VaultImportReceipt, VaultImportRequest};
-use mind_place_index::IndexError;
-use mind_place_security::vault_import_auth::validate_import_source;
-use mind_place_security::{SecurityError, SecurityGate, UnlockLease};
+use abadika_archive::{ArchiveError, ArchiveStore};
+use abadika_index::vault_archive::VaultCaptureStore;
+use abadika_index::vault_import::{IndexSyncOutcome, VaultImportReceipt, VaultImportRequest};
+use abadika_index::IndexError;
+use abadika_security::vault_import_auth::validate_import_source;
+use abadika_security::{SecurityError, SecurityGate, UnlockLease};
 use serde::{Deserialize, Serialize};
 use std::cell::Cell;
 use std::collections::HashSet;
@@ -432,7 +432,7 @@ fn stop_reason(
     gate: &SecurityGate,
     lease: UnlockLease,
     cancel: &AtomicBool,
-) -> mind_place_archive::Result<()> {
+) -> abadika_archive::Result<()> {
     if gate.validate_lease(lease).is_err() {
         return Err(ArchiveError::Invalid(coded(
             "E_AUTHORIZATION",
@@ -563,7 +563,7 @@ struct CommandProgress<'a> {
 }
 
 impl ImportProgress for CommandProgress<'_> {
-    fn checkpoint(&self, point: ImportPoint) -> mind_place_archive::Result<()> {
+    fn checkpoint(&self, point: ImportPoint) -> abadika_archive::Result<()> {
         let cancellable = matches!(
             point,
             ImportPoint::Staged { .. } | ImportPoint::Verified | ImportPoint::BeforeItem { .. }
@@ -604,7 +604,7 @@ impl ImportProgress for CommandProgress<'_> {
         Ok(())
     }
 
-    fn measuring(&self) -> mind_place_archive::Result<()> {
+    fn measuring(&self) -> abadika_archive::Result<()> {
         stop_reason(self.gate, self.lease, self.cancel)
     }
 
@@ -707,7 +707,7 @@ fn run_import_with_ttl(
 }
 
 fn map_legacy_import_result(
-    result: mind_place_archive::Result<ImportJobReceipt>,
+    result: abadika_archive::Result<ImportJobReceipt>,
     gate: &SecurityGate,
     lease: UnlockLease,
 ) -> Result<ImportJobReceipt, String> {
@@ -727,7 +727,7 @@ fn map_legacy_import_result(
 }
 
 fn map_vault_import_result(
-    result: mind_place_index::Result<VaultImportReceipt>,
+    result: abadika_index::Result<VaultImportReceipt>,
     gate: &SecurityGate,
     lease: UnlockLease,
 ) -> Result<VaultImportReceipt, String> {
@@ -784,7 +784,7 @@ fn execute_authorized_target(
     target: &ImportTarget,
     gate: &SecurityGate,
     lease: UnlockLease,
-    capability: &mind_place_security::ImportAuthorizationCapability,
+    capability: &abadika_security::ImportAuthorizationCapability,
     members: &[ImportMember],
     sink: &dyn Fn(ProgressEvent),
     cancel: &AtomicBool,
@@ -2496,7 +2496,7 @@ mod tests {
     /// import, keep every test value verbatim and are searchable without a separate rebuild.
     #[test]
     fn wp09_gate_l_synthetic_export_imports_into_the_vault_verbatim_and_searchable() {
-        use mind_place_security::vault::CryptoVault;
+        use abadika_security::vault::CryptoVault;
 
         let _serial = SELECTION_TESTS.lock().unwrap_or_else(|e| e.into_inner());
         clear_selections();
@@ -2578,7 +2578,7 @@ mod tests {
 
     #[test]
     fn vault_routing_and_batch_authorization_preserve_partial_progress_and_report_expiry() {
-        use mind_place_security::vault::{CryptoVault, VaultManifest};
+        use abadika_security::vault::{CryptoVault, VaultManifest};
 
         let _serial = SELECTION_TESTS.lock().unwrap_or_else(|e| e.into_inner());
         clear_selections();

@@ -2,7 +2,7 @@
  * MP-R1-WP06 / WP09.6: the curation agent kit as files, for Claude Code and Antigravity.
  *
  * The prompts live in `src/ui2/connections/curation-skill.mjs` (also used by the Connections page). They call
- * Mind Place's MCP tools directly; no helper script is part of the kit.
+ * Abadika's MCP tools directly; no helper script is part of the kit.
  *
  * - `renderKit(client)` returns `{ relativePath: text }` for one client.
  * - The committed reference copies under `docs/curation/agent-kit/` are checked for drift by `npm run verify:repo`.

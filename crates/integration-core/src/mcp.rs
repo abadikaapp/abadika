@@ -4,7 +4,7 @@ use crate::{
     output_boundary, secret_shield, tool_catalog, write_tool_catalog, IntegrationCore, ToolBatch,
     ToolCall, ToolName, WriteToolName,
 };
-use mind_place_state::{ClientCapability, StateStore};
+use abadika_state::{ClientCapability, StateStore};
 use serde_json::{json, Value};
 
 pub const MODERN: &str = "2026-07-28";
@@ -322,7 +322,7 @@ fn write_error(id: Value, error: crate::IntegrationError) -> McpReply {
 }
 
 fn meta() -> Value {
-    json!({"io.modelcontextprotocol/serverInfo":{"name":"mind-place","version":env!("CARGO_PKG_VERSION")}})
+    json!({"io.modelcontextprotocol/serverInfo":{"name":"abadika","version":env!("CARGO_PKG_VERSION")}})
 }
 
 fn valid_id(id: &Value) -> bool {
@@ -438,7 +438,7 @@ pub fn dispatch(
         "initialize" if !modern => json!({
             "protocolVersion": negotiated,
             "capabilities":{"tools":{"listChanged":false}},
-            "serverInfo":{"name":"mind-place","version":env!("CARGO_PKG_VERSION")}
+            "serverInfo":{"name":"abadika","version":env!("CARGO_PKG_VERSION")}
         }),
         "server/discover" if modern => json!({
             "resultType":"complete",
@@ -530,7 +530,7 @@ pub fn dispatch(
                     }
                     Err(
                         crate::IntegrationError::InvalidArguments
-                        | crate::IntegrationError::Index(mind_place_index::IndexError::InvalidQuery),
+                        | crate::IntegrationError::Index(abadika_index::IndexError::InvalidQuery),
                     ) => {
                         return McpReply::error(400, id, -32602, "Invalid params");
                     }

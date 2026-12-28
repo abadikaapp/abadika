@@ -128,4 +128,4 @@ if (!uiRules.ok) {
   throw new Error(`UI2 design rules check failed (${uiRules.violations.length} violation(s)): ${summary}`);
 }
 
-console.log(`Repository contract OK — Mind Place ${product.version}, extension ${extension.version}, UI2 checked (${uiRules.checkedFiles} files)`);
+console.log(`Repository contract OK — Abadika ${product.version}, extension ${extension.version}, UI2 checked (${uiRules.checkedFiles} files)`);

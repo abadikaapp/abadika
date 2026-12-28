@@ -8,28 +8,28 @@ Panduan ini menggabungkan pemeriksaan WP01, WP06, WP07, WP08, WP09, WP09.8, WP09
 
 ## 0. Siapkan (sekali)
 
-> **Penting.** Aplikasi yang terpasang selalu memakai `%APPDATA%\Mind Place`, folder arsip aslimu. Host browser juga memakai folder itu. Jadi amankan foldernya dengan mengganti namanya. Jangan mengandalkan `MIND_PLACE_DATA_DIR`: aplikasi dari Start menu dan host browser tidak membawanya.
+> **Penting.** Aplikasi yang terpasang selalu memakai `%APPDATA%\Abadika`, folder arsip aslimu. Host browser juga memakai folder itu. Jadi amankan foldernya dengan mengganti namanya. Jangan mengandalkan `ABADIKA_DATA_DIR`: aplikasi dari Start menu dan host browser tidak membawanya.
 
-1. Tutup Mind Place dan semua browser yang memakai extension-nya. Tutup juga game dan aplikasi berat lain.
-2. Ganti nama folder arsip lama. Perintah ini berhenti kalau Mind Place masih berjalan atau kalau nama tujuannya sudah ada:
+1. Tutup Abadika dan semua browser yang memakai extension-nya. Tutup juga game dan aplikasi berat lain.
+2. Ganti nama folder arsip lama. Perintah ini berhenti kalau Abadika masih berjalan atau kalau nama tujuannya sudah ada:
 
    ```powershell
-   $lama = Join-Path $env:APPDATA 'Mind Place'
-   $aman = Join-Path $env:APPDATA 'Mind Place - lama'
-   if (Get-Process mind-place, mind-place-capture-host -ErrorAction SilentlyContinue) { throw 'Tutup Mind Place dan browser dulu.' }
-   if (Test-Path $aman) { throw 'Folder "Mind Place - lama" sudah ada. Berhenti dan periksa dulu.' }
-   if (Test-Path $lama) { Rename-Item -LiteralPath $lama -NewName 'Mind Place - lama' -ErrorAction Stop }
+   $lama = Join-Path $env:APPDATA 'Abadika'
+   $aman = Join-Path $env:APPDATA 'Abadika - lama'
+   if (Get-Process abadika, abadika-capture-host -ErrorAction SilentlyContinue) { throw 'Tutup Abadika dan browser dulu.' }
+   if (Test-Path $aman) { throw 'Folder "Abadika - lama" sudah ada. Berhenti dan periksa dulu.' }
+   if (Test-Path $lama) { Rename-Item -LiteralPath $lama -NewName 'Abadika - lama' -ErrorAction Stop }
    ```
 
-3. Unduh artefak `mind-place-windows-<versi>` dari run Release build kandidat, lalu ekstrak. Isinya installer, ZIP portable dan `SHA256SUMS.txt`.
+3. Unduh artefak `abadika-windows-<versi>` dari run Release build kandidat, lalu ekstrak. Isinya installer, ZIP portable dan `SHA256SUMS.txt`.
 4. Bandingkan hash installer dengan baris di `SHA256SUMS.txt`. Kalau berbeda, berhenti.
 
    ```powershell
-   Get-FileHash .\Mind-Place-v*-setup.exe -Algorithm SHA256
+   Get-FileHash .\Abadika-v*-setup.exe -Algorithm SHA256
    ```
 
 5. Jalankan installer. Installer belum ditandatangani, jadi Windows SmartScreen bisa memperingatkan. Lanjutkan hanya kalau hash di langkah 4 cocok.
-6. Buka Mind Place dari Start menu. **Harus muncul penyiapan baru.** Kalau yang muncul layar kunci atau chat lamamu, tutup dan ulangi langkah 2.
+6. Buka Abadika dari Start menu. **Harus muncul penyiapan baru.** Kalau yang muncul layar kunci atau chat lamamu, tutup dan ulangi langkah 2.
 
 Catat SHA kandidat, nomor run, versi, versi Windows dan tanggal.
 
@@ -42,7 +42,7 @@ Catat SHA kandidat, nomor run, versi, versi Windows dan tanggal.
 | A3 | Tekan **Kunci**, coba kata sandi salah, lalu yang benar | Salah ditolak, benar membuka |
 | A4 | Pengaturan > **Ganti kata sandi**, lalu kunci dan buka | Hanya yang baru berfungsi |
 | A5 | Di layar kunci pilih **Pakai kode pemulihan**: kode salah dulu, lalu kode benar | Kode salah tidak mengubah apa pun; kode benar mengatur kata sandi baru dan arsip tetap terbuka |
-| A6 | Buka Mind Place sekali lagi dari Start menu | Jendela yang sudah ada maju ke depan |
+| A6 | Buka Abadika sekali lagi dari Start menu | Jendela yang sudah ada maju ke depan |
 | A7 | Baca bagian enkripsi dan pemulihan di Pengaturan | Sesuai dengan yang kamu alami di A3 sampai A5 |
 
 ## B. Impor
@@ -55,18 +55,18 @@ Catat SHA kandidat, nomor run, versi, versi Windows dan tanggal.
 ## C. Simpan dari browser
 
 1. Koneksi > **Simpan obrolan dari browser**: tekan **Daftarkan** untuk browsermu, walaupun dulu sudah terdaftar. Pendaftaran lama bisa menunjuk ke build lama.
-2. Di halaman extension browser, hapus extension Mind Place yang lama, lalu muat folder yang ditunjukkan aplikasi. Versinya harus **1.4.2**.
+2. Di halaman extension browser, hapus extension Abadika yang lama, lalu muat folder yang ditunjukkan aplikasi. Versinya harus **1.4.2**.
 3. Simpan satu chat panjang secara manual di ChatGPT, Claude dan Gemini, dengan memuat pesan lama. Pesan pertama ikut tersimpan. Kalau batas waktu tercapai, aplikasi harus mengatakannya.
 4. Nyalakan simpan otomatis untuk satu layanan, lalu kirim satu pesan. Chat tersimpan tanpa halaman bergeser sendiri.
 5. Simpan dua chat berturut-turut. Keduanya berhasil dan muncul di pencarian.
-6. Coba simpan saat Mind Place terkunci. Harus ditolak dengan pesan yang jelas.
+6. Coba simpan saat Abadika terkunci. Harus ditolak dengan pesan yang jelas.
 
 ## D. Baca, cari, ekspor, cadangkan
 
 1. Buka chat yang berisi harga (`$20`), rumus, kode dan daftar. Semuanya terbaca benar.
 2. Info > **Halaman asli** membuka browser bawaan.
 3. Ekspor chat yang punya gambar, lalu buka hasilnya.
-4. Pengaturan > **Cadangkan** ke folder di luar `%APPDATA%\Mind Place`. Selesai tanpa error. Pemulihan cadangan belum ada di aplikasi, jadi tidak diuji.
+4. Pengaturan > **Cadangkan** ke folder di luar `%APPDATA%\Abadika`. Selesai tanpa error. Pemulihan cadangan belum ada di aplikasi, jadi tidak diuji.
 5. Koneksi tidak menampilkan kartu ChatGPT "Remote bridge" atau tunnel.
 
 ## E. Kurasi satu topik lewat Claude Code atau Antigravity
@@ -75,13 +75,13 @@ Catat SHA kandidat, nomor run, versi, versi Windows dan tanggal.
 2. Buka PowerShell 7 di folder kosong yang baru, lalu masukkan kuncinya:
 
    ```powershell
-   $env:MIND_PLACE_MCP_TOKEN = Read-Host -MaskInput 'Mind Place key'
+   $env:ABADIKA_MCP_TOKEN = Read-Host -MaskInput 'Abadika key'
    ```
 
-   Untuk Claude Code, tambahkan Mind Place:
+   Untuk Claude Code, tambahkan Abadika:
 
    ```powershell
-   claude mcp add --transport http --scope project mind-place http://127.0.0.1:43731/mcp --header 'Authorization: Bearer ${MIND_PLACE_MCP_TOKEN}'
+   claude mcp add --transport http --scope project abadika http://127.0.0.1:43731/mcp --header 'Authorization: Bearer ${ABADIKA_MCP_TOKEN}'
    ```
 
 3. Koneksi > **Salin skill** untuk aplikasi itu, simpan di lokasi yang disebut layar, lalu jalankan aplikasinya dari jendela PowerShell yang sama.
@@ -105,14 +105,14 @@ Lakukan untuk Claude, lalu untuk Gemini:
 | F1 | Koneksi > Lanjutan: setujui, **Mulai akses jarak jauh** | Statusnya **Siap**, lalu aktif |
 | F2 | **Tambah aplikasi web** > **Buat akses masuk**, salin tiga nilainya. Matikan Chat B di layar **Pilih obrolan yang tetap privat**, tinjau, **Izinkan dan lanjutkan** | Layar menjelaskan bahwa teks dikirim ke penyedia aplikasi |
 | F3 | Pasang konektornya di Claude atau Gemini, tekan **Izinkan** di notifikasi Windows | Notifikasi hanya memuat nama aplikasi, **Izinkan** dan **Tolak** |
-| F4 | Tanya alat Mind Place apa saja yang ada | Tepat enam: `curated_topics`, `topic_index`, `curated_node`, `curated_edges`, `memory_search`, `memory_fetch` |
+| F4 | Tanya alat Abadika apa saja yang ada | Tepat enam: `curated_topics`, `topic_index`, `curated_node`, `curated_edges`, `memory_search`, `memory_fetch` |
 | F5 | Tanya isi topik `wp10-test` | Terjawab tanpa izin tambahan; kunci dan tautan tampil sebagai `[masked …]` |
 | F6 | Cari `jeruk-biru-42`, buka pesannya | Ketemu; kunci dan tautan tersamar di cuplikan dan di pesan |
 | F7 | Cari `apel-merah-77` | Tidak ketemu |
 | F8 | Simpan chat baru, lalu tanyakan isinya | Ketemu tanpa langkah izin |
 | F9 | Jadikan chat baru itu privat lewat Arsip > Info, lalu tanya lagi di percakapan web yang baru | Tidak ketemu |
 | F10 | Putuskan, sambungkan lagi, tekan **Tolak** | Aplikasi web melaporkan gagal masuk |
-| F11 | Sambungkan lagi, izinkan, lalu **Kunci** Mind Place | Panggilan berikutnya gagal. Setelah dibuka, akses jarak jauh harus dimulai dan diizinkan lagi |
+| F11 | Sambungkan lagi, izinkan, lalu **Kunci** Abadika | Panggilan berikutnya gagal. Setelah dibuka, akses jarak jauh harus dimulai dan diizinkan lagi |
 | F12 | Mulai menyambung, biarkan notifikasinya, kunci, buka, lalu tekan **Izinkan** pada notifikasi lama | Tidak ada akses yang diberikan |
 | F13 | Cabut aplikasinya | Panggilan berikutnya gagal |
 
@@ -124,7 +124,7 @@ Lakukan saat tidak ada impor yang berjalan. Buka kunci lagi di antara tiap langk
 
 | # | Lakukan | Yang benar |
 | --- | --- | --- |
-| G1 | Tidurkan PC, bangunkan | Mind Place terkunci |
+| G1 | Tidurkan PC, bangunkan | Abadika terkunci |
 | G2 | `Win+L`, lalu masuk lagi | Terkunci |
 | G3 | Matikan **Kunci bersama Windows**, ulangi `Win+L` | Tetap terbuka |
 | G4 | Dengan sakelar masih mati, tidurkan PC lagi | Tetap terkunci: PC tidur selalu mengunci |
@@ -139,12 +139,12 @@ Lakukan saat tidak ada impor yang berjalan. Buka kunci lagi di antara tiap langk
 ## Setelah selesai
 
 1. Hentikan akses jarak jauh, matikan berbagi, cabut semua aplikasi, hapus konektor di Claude dan Gemini. `tailscale funnel status` harus kosong.
-2. Tutup Mind Place dan browser.
+2. Tutup Abadika dan browser.
 3. Pilih satu:
-   - **Lanjut memakai arsip baru ini.** Biarkan `Mind Place - lama` sampai chat penting sudah pindah dan bisa dibuka.
-   - **Kembali ke arsip lama.** Ganti nama `Mind Place` menjadi `Mind Place - uji`, lalu `Mind Place - lama` menjadi `Mind Place`. Arsip lama yang terenkripsi bisa ditingkatkan formatnya saat dibuka dengan versi baru, dan setelah itu versi lama tidak bisa membukanya. Salin dulu foldernya.
+   - **Lanjut memakai arsip baru ini.** Biarkan `Abadika - lama` sampai chat penting sudah pindah dan bisa dibuka.
+   - **Kembali ke arsip lama.** Ganti nama `Abadika` menjadi `Abadika - uji`, lalu `Abadika - lama` menjadi `Abadika`. Arsip lama yang terenkripsi bisa ditingkatkan formatnya saat dibuka dengan versi baru, dan setelah itu versi lama tidak bisa membukanya. Salin dulu foldernya.
 
-Kalau komputer blackscreen atau restart, berhenti. Catat langkah dan jamnya, lalu laporkan. Itu tidak otomatis berarti Mind Place gagal, tetapi langkah itu harus diulang.
+Kalau komputer blackscreen atau restart, berhenti. Catat langkah dan jamnya, lalu laporkan. Itu tidak otomatis berarti Abadika gagal, tetapi langkah itu harus diulang.
 
 ## Lembar hasil
 

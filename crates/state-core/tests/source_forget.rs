@@ -2,8 +2,8 @@
 //! MP-9C: source redaction/forget is refused on plaintext state, so these
 //! regressions run against SQLCipher-encrypted vault state (synthetic keys).
 mod encrypted {
-    use mind_place_security::{SecurityGate, UnlockLease};
-    use mind_place_state::StateStore;
+    use abadika_security::{SecurityGate, UnlockLease};
+    use abadika_state::StateStore;
     use std::{
         collections::HashMap,
         path::{Path, PathBuf},
@@ -57,7 +57,7 @@ mod encrypted {
 }
 use encrypted::open_state;
 
-use mind_place_state::{
+use abadika_state::{
     ClaimEvidence, ClientCapability as Cap, MemoryClaim, SourceDescriptor, SourceKey, StateError,
     StateStore,
 };
@@ -198,7 +198,7 @@ fn concurrent_evidence_change_invalidates_prepared_owner_confirmation() {
 #[cfg(feature = "sqlcipher-preview")]
 #[test]
 fn encrypted_forget_preview_is_bound_to_unlock_epoch_and_restart() {
-    use mind_place_security::{vault::CryptoVault, SecurityGate};
+    use abadika_security::{vault::CryptoVault, SecurityGate};
 
     let home = tempfile::tempdir().unwrap();
     let root = home.path().join("vault");
@@ -488,14 +488,14 @@ fn owner_reauth_proof_is_epoch_bound_single_use_and_actor_isolated() {
 /// hash and re-counted on confirm, inside the same lock.
 #[test]
 fn import_impact_hook_is_bound_into_the_preview_and_recounted_on_confirm() {
-    use mind_place_state::ImportForgetImpact;
+    use abadika_state::ImportForgetImpact;
     use std::cell::Cell;
     let (_home, db, owner, _other, src, _shared) = fixture();
     let plain = db.preview_source_forget(&owner, &src, "no hook").unwrap();
     assert_eq!(plain.import_impact, None);
     let count = Cell::new(0u64);
     let seen = Cell::new(0usize);
-    let hook = |id: &str| -> mind_place_state::Result<ImportForgetImpact> {
+    let hook = |id: &str| -> abadika_state::Result<ImportForgetImpact> {
         assert_eq!(id, src);
         seen.set(seen.get() + 1);
         Ok(ImportForgetImpact {

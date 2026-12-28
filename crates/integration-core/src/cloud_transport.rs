@@ -30,6 +30,12 @@ use crate::oauth::{
 };
 use crate::transport::{acquire_dispatch_permit, exactly_one, ServerSource, StoreTurn};
 use crate::IntegrationError;
+use abadika_archive::ArchiveStore;
+#[cfg(feature = "vault-mcp")]
+use abadika_index::vault_archive::VaultCaptureStore;
+use abadika_index::IndexStore;
+use abadika_security::{SecurityGate, UnlockLease};
+use abadika_state::StateStore;
 use bytes::Bytes;
 use http_body_util::{BodyExt, Full};
 use hyper::body::Incoming;
@@ -39,12 +45,6 @@ use hyper::header::{
 use hyper::service::service_fn;
 use hyper::{Method, Request, Response, StatusCode};
 use hyper_util::rt::{TokioIo, TokioTimer};
-use mind_place_archive::ArchiveStore;
-#[cfg(feature = "vault-mcp")]
-use mind_place_index::vault_archive::VaultCaptureStore;
-use mind_place_index::IndexStore;
-use mind_place_security::{SecurityGate, UnlockLease};
-use mind_place_state::StateStore;
 use serde_json::{json, Value};
 use std::collections::HashMap;
 use std::net::{Ipv4Addr, SocketAddr, SocketAddrV4};
@@ -203,7 +203,7 @@ fn registration_refused() -> Wire {
         403,
         &json!({
             "error": "invalid_client_metadata",
-            "error_description": "Dynamic client registration is disabled. Add this app in Mind Place and enter its client ID and secret."
+            "error_description": "Dynamic client registration is disabled. Add this app in Abadika and enter its client ID and secret."
         }),
     )
 }
@@ -663,7 +663,7 @@ async fn token(ctx: &Ctx, request: Request<Incoming>) -> Wire {
         Some(Err(error)) => {
             let response = oauth_error(error.status(), error.code());
             if error == crate::oauth::TokenError::InvalidClient && used_basic {
-                with_header(response, WWW_AUTHENTICATE, "Basic realm=\"mind-place\"")
+                with_header(response, WWW_AUTHENTICATE, "Basic realm=\"abadika\"")
             } else {
                 response
             }

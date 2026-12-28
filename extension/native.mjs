@@ -1,14 +1,14 @@
-export const NATIVE_HOST = 'com.mindplace.capture';
+export const NATIVE_HOST = 'com.abadika.capture';
 
-// Sent by the native host while Mind Place is locked or closed. The host answered,
+// Sent by the native host while Abadika is locked or closed. The host answered,
 // so it is registered: never ask the person to register it again.
-export const LOCKED_MESSAGE = 'Mind Place is locked or closed. Unlock Mind Place to save chats.';
+export const LOCKED_MESSAGE = 'Abadika is locked or closed. Unlock Abadika to save chats.';
 export const isLocked = value => typeof value === 'string' && value.includes(LOCKED_MESSAGE);
 
 export function withTimeout(promise, timeoutMs) {
   let timer;
   const timeout = new Promise((_, reject) => {
-    timer = setTimeout(() => reject(new Error('MIND_PLACE_TIMEOUT')), timeoutMs);
+    timer = setTimeout(() => reject(new Error('ABADIKA_TIMEOUT')), timeoutMs);
   });
   return Promise.race([promise, timeout]).finally(() => clearTimeout(timer));
 }

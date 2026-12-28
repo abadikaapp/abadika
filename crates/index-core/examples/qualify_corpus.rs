@@ -2,9 +2,9 @@
 //! Invoke via scripts/qualify-corpus.ps1. Never indexes the owner's personal archive.
 #[cfg(windows)]
 mod native {
-    use mind_place_documents::{extract_bytes, DocumentFormat, ExtractionError, ExtractionLimits};
-    use mind_place_index::documents::DocumentIndex;
-    use mind_place_state::{
+    use abadika_documents::{extract_bytes, DocumentFormat, ExtractionError, ExtractionLimits};
+    use abadika_index::documents::DocumentIndex;
+    use abadika_state::{
         DocumentObjectStore, DocumentScanner, ScanPolicy, StateStore, VirtualDocumentPath,
     };
     use rusqlite::Connection;

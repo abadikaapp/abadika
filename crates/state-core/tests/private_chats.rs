@@ -1,6 +1,6 @@
 //! MP-R1-WP09.9: the shared private list and the sharing confirmation fail
 //! closed, and every change raises the revision of every web app.
-use mind_place_state::{ClientCapability, StateError, StateStore, MAX_PRIVATE_SOURCES};
+use abadika_state::{ClientCapability, StateError, StateStore, MAX_PRIVATE_SOURCES};
 use rusqlite::params;
 
 const HASH_A: &str = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";

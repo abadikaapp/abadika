@@ -1,6 +1,6 @@
-# Contributing to Mind Place
+# Contributing to Abadika
 
-Mind Place is a local archive for AI conversations. Contributions should preserve user control, local-first storage, and the distinction between raw capture evidence and derived views.
+Abadika is a local archive for AI conversations. Contributions should preserve user control, local-first storage, and the distinction between raw capture evidence and derived views.
 
 ## Development setup
 

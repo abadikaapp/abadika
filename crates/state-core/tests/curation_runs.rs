@@ -2,7 +2,7 @@
 //! capability of an eligible local principal, the per-client run registry,
 //! the open-draft cap and fenced staging of ops into one staged generation
 //! per run. Synthetic data only.
-use mind_place_state::{
+use abadika_state::{
     AssertionSource, ClientCapability as Cap, CnfRecord, CuratedNodeKind, CurationProfile,
     CurationRunStage, CurationWriteFence, EvidenceSpan, GenerationStatus, NewTopic,
     NewTopicMembership, SourceDescriptor, SourceKey, StageTopicPackage, StateError, StateStore,
@@ -113,7 +113,7 @@ impl Fixture {
         shard: &str,
         records: Vec<CnfRecord>,
         prior_digest: &str,
-    ) -> Result<mind_place_state::CurationRunStageReceipt, StateError> {
+    ) -> Result<abadika_state::CurationRunStageReceipt, StateError> {
         self.store.stage_curation_run_ops(&CurationRunStage {
             fence: CurationWriteFence {
                 client_id: CLIENT,

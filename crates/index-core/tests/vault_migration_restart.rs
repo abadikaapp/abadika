@@ -1,18 +1,18 @@
 #![cfg(feature = "sqlcipher-preview")]
 //! Real SQLCipher + AEAD domains, actual child-process exit and fresh recovery.
 //! Every key, credential, attachment and document here is synthetic test data.
-use mind_place_archive::{ArchiveStore, Attachment, Capture};
-use mind_place_index::{
+use abadika_archive::{ArchiveStore, Attachment, Capture};
+use abadika_index::{
     vault_archive::VaultCaptureStore,
     vault_legacy_migration::{LegacyConversionCheckpoint, LegacyEncryptedConversion},
 };
-use mind_place_security::{
+use abadika_security::{
     vault::{ContentKind, CryptoVault, RecoverySecret, VaultManifest},
     vault_migration::{ExplicitMigrationConsent, LegacyMigrationPreflight, MigrationCheckpoint},
     vault_storage::ImmutableVaultStorage,
     SecurityGate,
 };
-use mind_place_state::{CipherKey, SourceDescriptor, SourceKey, StateStore};
+use abadika_state::{CipherKey, SourceDescriptor, SourceKey, StateStore};
 use sha2::{Digest, Sha256};
 use std::{
     collections::BTreeMap,
@@ -533,7 +533,7 @@ fn setup_published_restart_fixture(
 ) -> (
     Fixture,
     SecurityGate,
-    mind_place_security::UnlockLease,
+    abadika_security::UnlockLease,
     VaultManifest,
     RecoverySecret,
 ) {

@@ -14,7 +14,7 @@ import { fenceUi2EpochInvoke } from "../src/ui2/shell/shell.js";
 const FOLDER = "D:\\Synthetic\\Backups";
 const SECRET = "synthetic-owner-secret";
 const NOW = new Date(2026, 11, 9, 14, 30, 5);
-const FILE = "Mind Place upgrade backup 2026-12-09 143005.bak";
+const FILE = "Abadika upgrade backup 2026-12-09 143005.bak";
 const REQUIRED = { current_version: 9, target_version: 10, migration_required: true };
 const CURRENT = { current_version: 10, target_version: 10, migration_required: false };
 
@@ -158,7 +158,7 @@ test("card: an up-to-date vault says so and offers no upgrade", async () => {
   const r = rig({ status: CURRENT });
   assert.match(r.rowText("Upgrade your saved data"), /Checking…/, "unanswered rows say Checking…");
   await r.settle();
-  assert.match(r.rowText("Upgrade your saved data"), /up to date with this version of Mind Place\..*Up to date/);
+  assert.match(r.rowText("Upgrade your saved data"), /up to date with this version of Abadika\..*Up to date/);
   assert.equal(r.control("upgrade"), null, "no Upgrade button when nothing needs upgrading");
   assert.equal(defaultView(r.page.element).match(RAW), null);
   assert.equal(r.page.element.querySelector("[data-ui2-banner]"), null);
@@ -195,7 +195,7 @@ test("card: versions appear only inside the collapsed Technical details", async 
   const r = rig();
   await r.settle();
   const text = r.rowText("Upgrade your saved data");
-  assert.match(text, /older version of Mind Place created your saved data/);
+  assert.match(text, /older version of Abadika created your saved data/);
   assert.match(text, /A backup is saved first\./);
   assert.ok(r.control("upgrade"));
   const view = defaultView(r.page.element);
@@ -249,7 +249,7 @@ test("upgrade: Choose, Review, then one call; nothing runs before Review is appr
   // The secret left the field before the call is even awaited.
   assert.doesNotMatch(r.doc.body.innerHTML, new RegExp(SECRET));
   assert.equal([...r.doc.querySelectorAll("input")].some((i) => i.value.includes(SECRET)), false, "no input holds the secret while it is working");
-  assert.match(r.dialog().textContent ?? "", /Upgrading… Keep Mind Place open until this finishes\./);
+  assert.match(r.dialog().textContent ?? "", /Upgrading… Keep Abadika open until this finishes\./);
   assert.equal(r.migrateCalls().length, 1);
   assert.deepEqual(r.migrateCalls()[0]!.args, { destination: `${FOLDER}\\${FILE}`, secret: SECRET });
 
@@ -299,7 +299,7 @@ test("errors: each backend reason is one fixed sentence; native text never shows
   const cases: Array<{ reason: string; sentence: RegExp; stays: "folder" | "secret"; }> = [
     { reason: "MP_SECURITY_INVALID_CREDENTIALS:wrong", sentence: /Incorrect PIN or password\./, stays: "secret" },
     { reason: "MP_SECURITY_RATE_LIMITED:retry in 4000ms", sentence: /Too many tries\./, stays: "secret" },
-    { reason: "MP_VAULT_BACKUP_DESTINATION_EXISTS:choose a backup file that does not exist yet", sentence: /already exists there\. Mind Place never replaces files\./, stays: "folder" },
+    { reason: "MP_VAULT_BACKUP_DESTINATION_EXISTS:choose a backup file that does not exist yet", sentence: /already exists there\. Abadika never replaces files\./, stays: "folder" },
     { reason: "MP_INDEX_AUTHORITY:unsafe state path", sentence: /cannot save a backup there\./, stays: "folder" },
     { reason: "MP_VAULT_BACKUP_ABSOLUTE_DESTINATION_REQUIRED", sentence: /Type the full folder path/, stays: "folder" },
   ];
@@ -411,7 +411,7 @@ test("Lock mid-flow: the sentence is truthful and the page does not claim succes
   pending!();
   await r.settle();
   const text = r.dialog().textContent ?? "";
-  assert.match(text, /Mind Place locked while upgrading\. Unlock it to see whether the upgrade finished\./);
+  assert.match(text, /Abadika locked while upgrading\. Unlock it to see whether the upgrade finished\./);
   assert.doesNotMatch(text, /was upgraded|did not finish|unchanged/, "neither success nor failure is asserted");
   assert.doesNotMatch(r.doc.body.innerHTML, new RegExp(SECRET));
   assert.match(r.rowText("Upgrade your saved data"), /Unknown/, "the re-check cannot reach the backend, so the card says Unknown");
@@ -479,7 +479,7 @@ test("a reply that cannot be read is never shown as success", async () => {
 test("Indonesian: the whole flow reads in Indonesian with no raw detail", async () => {
   const r = rig({ locale: "id", migrate: () => ({ from_version: 9, to_version: 10, backup_written: true }) });
   await r.settle();
-  assert.match(r.rowText("Tingkatkan data tersimpanmu"), /Mind Place versi lama membuat data tersimpanmu.*Tingkatkan/);
+  assert.match(r.rowText("Tingkatkan data tersimpanmu"), /Abadika versi lama membuat data tersimpanmu.*Tingkatkan/);
   r.control("upgrade")!.click();
   assert.match(r.dialog().textContent ?? "", /1 Pilih.*2 Tinjau.*3 Meningkatkan/);
   r.type(r.input("migration-folder"), "Cadangan");
@@ -487,7 +487,7 @@ test("Indonesian: the whole flow reads in Indonesian with no raw detail", async 
   assert.match(r.dialog().textContent ?? "", /Ketik path folder lengkap, termasuk drive-nya\./);
   r.type(r.input("migration-folder"), FOLDER);
   r.click("migration-next");
-  assert.match(r.dialog().textContent ?? "", /Cadangan peningkatan Mind Place 2026-12-09 143005\.bak/);
+  assert.match(r.dialog().textContent ?? "", /Cadangan peningkatan Abadika 2026-12-09 143005\.bak/);
   assert.equal(defaultView(r.dialog()).match(/\b(?:MP|E)_[A-Z0-9_]{3,}\b|sha256:|https?:\/\//), null);
   r.type(r.input("migration-secret"), SECRET);
   r.click("migration-start");

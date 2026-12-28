@@ -25,7 +25,7 @@ test("GitHub Actions fork trust-boundary policy is enforced", () => {
 });
 
 function checkMutatedWorkflow(t, filename, mutate) {
-  const root = mkdtempSync(join(tmpdir(), "mind-place-workflow-policy-"));
+  const root = mkdtempSync(join(tmpdir(), "abadika-workflow-policy-"));
   t.after(() => rmSync(root, { recursive: true, force: true }));
   mkdirSync(join(root, "scripts"));
   mkdirSync(join(root, ".github"));

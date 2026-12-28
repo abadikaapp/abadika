@@ -70,7 +70,7 @@ test('only exact-pinned shipped registry crates are required; path, loose and de
 test('a pinned crate with its own section, declared license and license text passes', () => {
   const root = fixtureRoot({ core: MANIFEST }, LOCK);
   try {
-    const notices = `Mind Place — third-party source and license notices${section('parsegum', '1.2.3', 'MIT')}`;
+    const notices = `Abadika — third-party source and license notices${section('parsegum', '1.2.3', 'MIT')}`;
     assert.deepEqual(assertPinnedCrateNotices(notices, root), ['parsegum']);
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
 });
@@ -78,7 +78,7 @@ test('a pinned crate with its own section, declared license and license text pas
 test('missing section, wrong version, missing license text and fallback declaration all fail', () => {
   const root = fixtureRoot({ core: MANIFEST }, LOCK);
   try {
-    const head = 'Mind Place — third-party source and license notices';
+    const head = 'Abadika — third-party source and license notices';
     assert.throws(() => assertPinnedCrateNotices(`${head}${section('other', '1.0.0', 'MIT')}`, root), /parsegum 1\.2\.3: no third-party notice section/);
     assert.throws(() => assertPinnedCrateNotices(`${head}${section('parsegum', '1.2.2', 'MIT')}`, root), /parsegum 1\.2\.3: no third-party notice section/);
     assert.throws(() => assertPinnedCrateNotices(`${head}${section('parsegum', '1.2.3', 'MIT', {})}`, root), /no license text included/);

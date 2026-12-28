@@ -50,13 +50,13 @@ jobs:
         run: cargo fmt --all -- --check
 
       - name: Qualify bundled SQLite and authoritative migrations
-        run: cargo test --release -p mind-place-state -- --nocapture
+        run: cargo test --release -p abadika-state -- --nocapture
 
       - name: Qualify FTS integration and index recovery regressions
-        run: cargo test --release -p mind-place-index --test index -- --nocapture
+        run: cargo test --release -p abadika-index --test index -- --nocapture
 
       - name: Benchmark end-to-end archive and index reconstruction
-        run: cargo test --release -p mind-place-index --test storage_qualification qualifies_archive_scale -- --ignored --exact --nocapture
+        run: cargo test --release -p abadika-index --test storage_qualification qualifies_archive_scale -- --ignored --exact --nocapture
 
       - name: Upload machine-readable result
         if: always()

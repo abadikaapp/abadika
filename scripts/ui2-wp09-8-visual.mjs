@@ -51,7 +51,7 @@ const PAGE_HTML = `<!DOCTYPE html>
     const i18n = createI18nController({ initialLocale: params.get("locale") || "en", storage });
     const hex = (n) => n.toString(16).padStart(64, "0");
     const chatId = hex(1);
-    const names = ["V60 Pour-over", "Mind Place", "Thesis", "Home lab", "Bike repair", "Tax 2026", "Indonesian history", "Photography", "Sourdough", "Job search", "Garden", "Chess openings", "Travel to Japan"];
+    const names = ["V60 Pour-over", "Abadika", "Thesis", "Home lab", "Bike repair", "Tax 2026", "Indonesian history", "Photography", "Sourdough", "Job search", "Garden", "Chess openings", "Travel to Japan"];
     const topics = names.map((name, n) => ({ slug: "topic-" + n, name, is_project: n === 1, node_count: 3 }));
     const items = ["1:16 brew ratio", "45-second bloom", "Medium-fine grind"].map((title, n) => ({
       key: "topic-0/fact/" + n, topic_slug: "topic-0", topic_name: names[0], kind: n ? "fact" : "decision", title,

@@ -1,4 +1,4 @@
-//! What a person sees when Mind Place cannot start (U5), what happens when it
+//! What a person sees when Abadika cannot start (U5), what happens when it
 //! is started a second time (U7), and how a link leaves the app (U2). Nothing
 //! here opens or changes the archive.
 use crate::app_log;
@@ -23,24 +23,24 @@ impl StartFailure {
     fn message(&self) -> String {
         let (en, id) = match self.code {
             "MP_SECURITY_INVALID_CONFIG" => (
-                "Mind Place could not start because its security settings file is damaged.",
-                "Mind Place tidak bisa dibuka karena file pengaturan keamanannya rusak.",
+                "Abadika could not start because its security settings file is damaged.",
+                "Abadika tidak bisa dibuka karena file pengaturan keamanannya rusak.",
             ),
             "MP_SECURITY_UNSUPPORTED_SCHEMA" => (
-                "Mind Place could not start because its security settings come from a newer version. Install the latest version.",
-                "Mind Place tidak bisa dibuka karena pengaturan keamanannya berasal dari versi yang lebih baru. Pasang versi terbaru.",
+                "Abadika could not start because its security settings come from a newer version. Install the latest version.",
+                "Abadika tidak bisa dibuka karena pengaturan keamanannya berasal dari versi yang lebih baru. Pasang versi terbaru.",
             ),
             "MP_START_DATA_FOLDER" => (
-                "Mind Place could not start because its data folder setting cannot be used. The folder must be a full path at least two folders deep.",
-                "Mind Place tidak bisa dibuka karena pengaturan folder datanya tidak bisa dipakai. Folder itu harus berupa path lengkap, minimal dua folder dari drive.",
+                "Abadika could not start because its data folder setting cannot be used. The folder must be a full path at least two folders deep.",
+                "Abadika tidak bisa dibuka karena pengaturan folder datanya tidak bisa dipakai. Folder itu harus berupa path lengkap, minimal dua folder dari drive.",
             ),
             "MP_START_WINDOW" => (
-                "Mind Place could not open its window. Restart Windows, then try again.",
-                "Mind Place tidak bisa membuka jendelanya. Mulai ulang Windows, lalu coba lagi.",
+                "Abadika could not open its window. Restart Windows, then try again.",
+                "Abadika tidak bisa membuka jendelanya. Mulai ulang Windows, lalu coba lagi.",
             ),
             _ => (
-                "Mind Place could not start because it cannot use its data folder. Check that the folder is available, then try again.",
-                "Mind Place tidak bisa dibuka karena folder datanya tidak bisa dipakai. Pastikan foldernya tersedia, lalu coba lagi.",
+                "Abadika could not start because it cannot use its data folder. Check that the folder is available, then try again.",
+                "Abadika tidak bisa dibuka karena folder datanya tidak bisa dipakai. Pastikan foldernya tersedia, lalu coba lagi.",
             ),
         };
         let folder = self
@@ -110,7 +110,7 @@ mod platform {
     }
 
     pub(super) fn show_error(message: &str) {
-        let (text, title) = (wide(message), wide("Mind Place"));
+        let (text, title) = (wide(message), wide("Abadika"));
         // SAFETY: both strings are NUL-terminated and outlive the call.
         unsafe {
             MessageBoxW(
@@ -209,15 +209,15 @@ mod platform {
         let folder = data_dir.to_string_lossy().to_lowercase();
         let digest = Sha256::digest(folder.as_bytes());
         let key: String = digest[..16].iter().map(|b| format!("{b:02x}")).collect();
-        let name = wide(&format!("Local\\MindPlace-{key}"));
+        let name = wide(&format!("Local\\Abadika-{key}"));
         // SAFETY: NUL-terminated name, default security, not initially owned.
         let mutex = unsafe { CreateMutexW(std::ptr::null(), 0, name.as_ptr()) };
         if mutex.is_null() {
             return None;
         }
         let mutex = Handle(mutex);
-        let asked = event(&format!("Local\\MindPlace-{key}-show"))?;
-        let shown = event(&format!("Local\\MindPlace-{key}-shown"))?;
+        let asked = event(&format!("Local\\Abadika-{key}-show"))?;
+        let shown = event(&format!("Local\\Abadika-{key}-shown"))?;
         // SAFETY: all handles are valid for these calls.
         match unsafe { WaitForSingleObject(mutex.raw(), 0) } {
             WAIT_OBJECT_0 | WAIT_ABANDONED_0 => {}

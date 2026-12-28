@@ -1,4 +1,4 @@
-use mind_place_state::{
+use abadika_state::{
     ClaimEvidence, ClientCapability as Cap, MemoryClaim, MemoryWrite, RankingMode, RankingPolicy,
     SourceDescriptor, SourceKey, StateError, StateStore,
 };
@@ -319,7 +319,7 @@ fn forget_requires_admin_and_hides_all_as_of_context_without_deleting_raw() {
 
 #[test]
 fn forget_cascades_to_successor_and_blocks_future_relations() {
-    use mind_place_state::RelationKind;
+    use abadika_state::RelationKind;
     let (_dir, db, source) = fixture();
     let proof = evidence(&source);
     let predecessor = claim("claim:predecessor", "Sensitive old preference");

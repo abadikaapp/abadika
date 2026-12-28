@@ -568,14 +568,14 @@ test('WP02: the setup source gives both clients exactly the three read tools, by
   const ag = antigravitySetup({ bridgePath: BRIDGE });
   assert.deepEqual(readOnlySetupProblems(cc), []);
   assert.deepEqual(readOnlySetupProblems(ag), []);
-  assert.deepEqual(cc.files['.claude/settings.local.json'].permissions.allow, READ_TOOLS.map((t) => `mcp__mindplace_local__${t}`));
-  assert.deepEqual(ag.files['.agents/mind-place-read.settings.json'].permissions.allow, READ_TOOLS.map((t) => `mcp(mindplace_local/${t})`));
-  assert.equal(cc.files['.mcp.json'].mcpServers.mindplace_local.headers.Authorization, 'Bearer ${MIND_PLACE_MCP_TOKEN}');
-  assert.deepEqual(ag.files['.agents/mcp_config.json'].mcpServers.mindplace_local.args, [BRIDGE, '--url', 'http://127.0.0.1:43731/mcp', '--token-env', 'MIND_PLACE_MCP_TOKEN']);
+  assert.deepEqual(cc.files['.claude/settings.local.json'].permissions.allow, READ_TOOLS.map((t) => `mcp__abadika_local__${t}`));
+  assert.deepEqual(ag.files['.agents/abadika-read.settings.json'].permissions.allow, READ_TOOLS.map((t) => `mcp(abadika_local/${t})`));
+  assert.equal(cc.files['.mcp.json'].mcpServers.abadika_local.headers.Authorization, 'Bearer ${ABADIKA_MCP_TOKEN}');
+  assert.deepEqual(ag.files['.agents/mcp_config.json'].mcpServers.abadika_local.args, [BRIDGE, '--url', 'http://127.0.0.1:43731/mcp', '--token-env', 'ABADIKA_MCP_TOKEN']);
   for (const setup of [cc, ag]) {
     assert.doesNotMatch(JSON.stringify(setup.files), /\*|eager|trust|autoApprove|alwaysAllow|enableAllProjectMcpServers|bypassPermissions|dangerously|mpc_v1_/i);
   }
-  assert.ok(!('tools' in ag.files['.agents/mcp_config.json'].mcpServers.mindplace_local), 'Antigravity tools stay lazy');
+  assert.ok(!('tools' in ag.files['.agents/mcp_config.json'].mcpServers.abadika_local), 'Antigravity tools stay lazy');
   assert.throws(() => localReadSetup('gemini-cli'), /Unknown local read client/);
   assert.throws(() => antigravitySetup({}), /bridgePath is required/);
 });
@@ -585,11 +585,11 @@ test('WP02: the read-only check rejects wildcards, whole-server rules, auto-appr
   const ag = antigravitySetup({ bridgePath: BRIDGE });
   const mutate = (setup, fn) => { const s = clone(setup); fn(s); return readOnlySetupProblems(s); };
   const ccAllow = (s) => s.files['.claude/settings.local.json'].permissions;
-  const agAllow = (s) => s.files['.agents/mind-place-read.settings.json'].permissions;
-  const ccServer = (s) => s.files['.mcp.json'].mcpServers.mindplace_local;
-  const agServer = (s) => s.files['.agents/mcp_config.json'].mcpServers.mindplace_local;
-  assert.ok(mutate(cc, (s) => { ccAllow(s).allow = ['mcp__mindplace_local__*']; }).some((p) => /wildcard/.test(p)));
-  assert.ok(mutate(cc, (s) => { ccAllow(s).allow = ['mcp__mindplace_local']; }).some((p) => /exactly/.test(p)));
+  const agAllow = (s) => s.files['.agents/abadika-read.settings.json'].permissions;
+  const ccServer = (s) => s.files['.mcp.json'].mcpServers.abadika_local;
+  const agServer = (s) => s.files['.agents/mcp_config.json'].mcpServers.abadika_local;
+  assert.ok(mutate(cc, (s) => { ccAllow(s).allow = ['mcp__abadika_local__*']; }).some((p) => /wildcard/.test(p)));
+  assert.ok(mutate(cc, (s) => { ccAllow(s).allow = ['mcp__abadika_local']; }).some((p) => /exactly/.test(p)));
   assert.ok(mutate(cc, (s) => { ccAllow(s).allow.push('Bash'); }).some((p) => /exactly/.test(p)));
   assert.ok(mutate(cc, (s) => { s.files['.claude/settings.local.json'].enableAllProjectMcpServers = true; }).some((p) => /forbidden key/.test(p)));
   assert.ok(mutate(cc, (s) => { ccAllow(s).defaultMode = 'bypassPermissions'; }).some((p) => /forbidden key/.test(p)));
@@ -603,7 +603,7 @@ test('WP02: the read-only check rejects wildcards, whole-server rules, auto-appr
   assert.ok(mutate(ag, (s) => { agServer(s).args.splice(3, 2, '--token', TOKEN); }).length > 0);
   assert.ok(mutate(ag, (s) => { agServer(s).args[2] = 'http://127.0.0.1:43731/mcp?k=1'; }).length > 0);
   assert.throws(() => claudeCodeSetup({ url: 'http://localhost:43731/mcp' }), /127\.0\.0\.1/);
-  assert.throws(() => claudeCodeSetup({ serverName: 'Mind Place' }), /serverName/);
+  assert.throws(() => claudeCodeSetup({ serverName: 'Abadika' }), /serverName/);
 });
 
 test('WP02: the conformance drivers use the same setup source as the user guide', () => {
@@ -626,10 +626,10 @@ test('WP02: EN and ID setup guides are generated from the setup source and carry
   const en = renderGuide('en');
   const id = renderGuide('id');
   for (const guide of [en, id]) {
-    for (const tool of READ_TOOLS) assert.match(guide, new RegExp(`mcp__mindplace_local__${tool}`));
-    assert.match(guide, /mcp\(mindplace_local\/memory_search\)/);
+    for (const tool of READ_TOOLS) assert.match(guide, new RegExp(`mcp__abadika_local__${tool}`));
+    assert.match(guide, /mcp\(abadika_local\/memory_search\)/);
     assert.match(guide, /Read-Host -MaskInput/);
-    assert.match(guide, /agy --settings \.agents\/mind-place-read\.settings\.json/);
+    assert.match(guide, /agy --settings \.agents\/abadika-read\.settings\.json/);
     assert.doesNotMatch(guide, /mpc_v1_|Bearer [A-Za-z0-9]|"eager"/);
   }
   assert.match(en, /Choose chats/);
@@ -644,10 +644,10 @@ test('WP02: writing a setup never overwrites an existing file and writes nothing
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const setup = antigravitySetup({ bridgePath: BRIDGE });
   fs.mkdirSync(path.join(dir, '.agents'));
-  fs.writeFileSync(path.join(dir, '.agents', 'mind-place-read.settings.json'), '{"mine":true}');
+  fs.writeFileSync(path.join(dir, '.agents', 'abadika-read.settings.json'), '{"mine":true}');
   assert.throws(() => writeSetup(setup, dir), /Not overwriting/);
   assert.equal(fs.existsSync(path.join(dir, '.agents', 'mcp_config.json')), false);
-  assert.equal(fs.readFileSync(path.join(dir, '.agents', 'mind-place-read.settings.json'), 'utf8'), '{"mine":true}');
+  assert.equal(fs.readFileSync(path.join(dir, '.agents', 'abadika-read.settings.json'), 'utf8'), '{"mine":true}');
   const fresh = path.join(dir, 'fresh');
   assert.equal(writeSetup(claudeCodeSetup(), fresh).length, 2);
   assert.deepEqual(JSON.parse(fs.readFileSync(path.join(fresh, '.claude', 'settings.local.json'), 'utf8')), claudeCodeSetup().files['.claude/settings.local.json']);

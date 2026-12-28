@@ -11,7 +11,7 @@ export interface FolderChoiceDeps {
   invoke: Invoke;
   /** Prefix of the `data-ui2-control` names: `<id>-choose`, `<id>-change`, `<id>-folder`. */
   id: string;
-  /** What Mind Place will create in the folder. */
+  /** What Abadika will create in the folder. */
   hint(): string;
   /** The typed path changed; the dialog keeps its fields. */
   onTyped(): void;
@@ -37,7 +37,7 @@ export interface FolderChoice {
 /**
  * The folder part of a backup's Choose step: the system folder window first and
  * a pasted path as the fallback, like Add folder in Sources. The folder is for
- * this backup only; choosing it gives Mind Place no access to anything in it.
+ * this backup only; choosing it gives Abadika no access to anything in it.
  */
 export function createFolderChoice(deps: FolderChoiceDeps): FolderChoice {
   const { doc, i18n, invoke, id } = deps;

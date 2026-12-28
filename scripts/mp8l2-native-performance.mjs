@@ -20,8 +20,8 @@ import { chromium } from '@playwright/test';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const sourcePackageRoot = path.resolve(process.env.MP8L2_PACKAGE_ROOT || root);
-const executable = path.join(sourcePackageRoot, 'release', 'win32-x64', 'mind-place.exe');
-const host = path.join(sourcePackageRoot, 'release', 'win32-x64', 'mind-place-capture-host.exe');
+const executable = path.join(sourcePackageRoot, 'release', 'win32-x64', 'abadika.exe');
+const host = path.join(sourcePackageRoot, 'release', 'win32-x64', 'abadika-capture-host.exe');
 const output = path.join(root, 'outputs', 'mp-8l2');
 const args = process.argv.slice(2);
 const option = name => args.includes(name) ? args[args.indexOf(name) + 1] : undefined;
@@ -87,7 +87,7 @@ function saveCapture(capture) {
   const prefix = Buffer.alloc(4);
   prefix.writeUInt32LE(message.length);
   const received = spawnSync(host, ['chrome-extension://dninfeidggaaioioficnigfpfjkdicjh/'], {
-    env: { ...process.env, MIND_PLACE_DATA_DIR: archive }, cwd: path.dirname(host),
+    env: { ...process.env, ABADIKA_DATA_DIR: archive }, cwd: path.dirname(host),
     windowsHide: true, input: Buffer.concat([prefix, message]), timeout: 20_000,
     maxBuffer: 1024 * 1024,
   });
@@ -216,12 +216,12 @@ try {
   const port = 51000 + crypto.randomInt(1000);
   app = spawn(executable, [], {
     cwd: path.dirname(executable), windowsHide: true, stdio: 'ignore',
-    env: { ...process.env, MIND_PLACE_DATA_DIR: archive,
+    env: { ...process.env, ABADIKA_DATA_DIR: archive,
       WEBVIEW2_USER_DATA_FOLDER: profile,
       WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-address=127.0.0.1 --remote-debugging-port=${port}` },
   });
   await timed('webview2-cold-locked', () => connect(port));
-  assert.equal(await page.locator('#security-title').innerText(), 'Protect Mind Place');
+  assert.equal(await page.locator('#security-title').innerText(), 'Protect Abadika');
   gate('locked-at-startup', 'PASS');
   secret = crypto.randomBytes(24).toString('hex');
   await page.locator('#security-secret').fill(secret);

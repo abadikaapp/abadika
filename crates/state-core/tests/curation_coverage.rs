@@ -1,5 +1,5 @@
-use mind_place_state::SourceScope;
-use mind_place_state::{
+use abadika_state::SourceScope;
+use abadika_state::{
     AssertionSource, AttrValue, CnfRecord, CuratedEdgeRel, CuratedNodeKind, CuratedNodeStatus,
     CurationProfile, EvidenceSpan, NewCurationGeneration, NewTopic, NewTopicMembership,
     SourceDescriptor, SourceKey, StateStore, TopicIndexRequest, TopicMemberKind, TopicMemberRole,
@@ -396,8 +396,7 @@ fn topic_index_and_coverage_hide_out_of_scope_sources_and_load_snapshot() {
 #[test]
 fn topic_index_and_coverage_hide_redacted_sources_in_vault() {
     let dir = tempfile::tempdir().unwrap();
-    let security =
-        mind_place_security::SecurityGate::open(dir.path().join("security.json")).unwrap();
+    let security = abadika_security::SecurityGate::open(dir.path().join("security.json")).unwrap();
     security.initialize(b"synthetic-coverage-test").unwrap();
     let lease = security.require_unlocked().unwrap();
     let store = StateStore::open_encrypted(
@@ -513,7 +512,7 @@ fn topic_index_and_coverage_hide_redacted_sources_in_vault() {
             "client:v1:admin",
             "Owner Admin",
             &admin_secret,
-            &[mind_place_state::ClientCapability::Admin],
+            &[abadika_state::ClientCapability::Admin],
         )
         .unwrap();
     store

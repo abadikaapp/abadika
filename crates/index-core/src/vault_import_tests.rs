@@ -5,19 +5,19 @@ use crate::vault_archive::VaultCaptureStore;
 use crate::vault_import::{knobs, VaultImportReceipt, VaultImportRequest};
 use crate::vault_online_backup::VaultOnlineBackup;
 use crate::IndexError;
-use mind_place_archive::historical::{
+use abadika_archive::historical::{
     ImportMember, ImportPoint, ImportProgress, ManifestLimits, MemberKind, NoProgress,
     SourceImportRequest, SourceManifest,
 };
-use mind_place_archive::{archive_id, ArchiveError, Capture};
-use mind_place_security::{
+use abadika_archive::{archive_id, ArchiveError, Capture};
+use abadika_security::{
     vault::{ContentKind, CryptoVault, RecoverySecret, VaultManifest},
     vault_fence::ImportJobsLock,
     vault_spool::IMPORT_SPOOL_DIR,
     vault_storage::{ImmutableVaultStorage, IMPORT_EVIDENCE_DIR, IMPORT_RAW_DIR},
     ImportAuthorizationCapability, SecurityGate, UnlockLease,
 };
-use mind_place_state::{
+use abadika_state::{
     canonical_source_id, ClientCapability, SourceDescriptor, SourceKey, StateError,
 };
 use rusqlite::params;
@@ -89,15 +89,15 @@ fn many(count: usize) -> Vec<u8> {
     export(&records)
 }
 
-struct Hook<F: Fn(ImportPoint) -> mind_place_archive::Result<()>>(F);
+struct Hook<F: Fn(ImportPoint) -> abadika_archive::Result<()>>(F);
 
-impl<F: Fn(ImportPoint) -> mind_place_archive::Result<()>> ImportProgress for Hook<F> {
-    fn checkpoint(&self, point: ImportPoint) -> mind_place_archive::Result<()> {
+impl<F: Fn(ImportPoint) -> abadika_archive::Result<()>> ImportProgress for Hook<F> {
+    fn checkpoint(&self, point: ImportPoint) -> abadika_archive::Result<()> {
         (self.0)(point)
     }
 }
 
-fn crash_at(target: ImportPoint) -> Hook<impl Fn(ImportPoint) -> mind_place_archive::Result<()>> {
+fn crash_at(target: ImportPoint) -> Hook<impl Fn(ImportPoint) -> abadika_archive::Result<()>> {
     Hook(move |point| {
         if point == target {
             Err(ArchiveError::Invalid("SIMULATED_CRASH".into()))
@@ -867,7 +867,7 @@ fn reads_and_a_forget_run_concurrently_with_a_publish_without_deadlock() {
             Err(error) => panic!("{error}"),
         }
     });
-    let b = mind_place_archive::archive_id("chatgpt", B);
+    let b = abadika_archive::archive_id("chatgpt", B);
     assert!(
         fx.store.read(&b, None).is_err(),
         "a forgotten source is hidden"
@@ -899,7 +899,7 @@ fn newer_importer_versions_append_dispositions_with_identical_evidence() {
         "two",
         &[("conversations.json", &export(&[conv(A, "Two", "second")]))],
     );
-    let archive = mind_place_archive::archive_id("chatgpt", A);
+    let archive = abadika_archive::archive_id("chatgpt", A);
 
     fx.run("chatgpt", &one, &NoProgress).unwrap();
     let s1 = current_snapshot(&fx, &archive);
@@ -987,7 +987,7 @@ fn live_capture(conversation_id: &str) -> Capture {
 #[test]
 fn live_and_unknown_current_revisions_are_never_displaced() {
     let fx = Fx::new();
-    let archive = mind_place_archive::archive_id("chatgpt", A);
+    let archive = abadika_archive::archive_id("chatgpt", A);
     let live = fx.store.save(live_capture(A)).unwrap();
     let one = fx.source(
         "one",
@@ -1023,7 +1023,7 @@ fn superseded_conversations_are_marked_hidden_and_unmarked_on_new_support() {
         &[("conversations.json", &export(&[conv(A, "One", "first")]))],
     );
     fx.run("chatgpt", &one, &NoProgress).unwrap();
-    let old = mind_place_archive::archive_id("chatgpt", A);
+    let old = abadika_archive::archive_id("chatgpt", A);
     let evidence_id: String = fx
         .store
         .connection()
@@ -1085,7 +1085,7 @@ fn a_removed_source_writes_no_object_and_gets_a_content_free_disposition() {
     assert!(!fx.storage_contains(ContentKind::ImportEvidence, &evidence_id));
     assert_eq!(Fx::files(&fx.root().join("import-raw")).len(), 3);
     assert_eq!(fx.count("SELECT count(*) FROM import_evidence"), 3);
-    let archive = mind_place_archive::archive_id("chatgpt", B);
+    let archive = abadika_archive::archive_id("chatgpt", B);
     assert_eq!(
         fx.count(&format!(
             "SELECT count(*) FROM vault_captures WHERE archive_id='{archive}'"
@@ -1195,7 +1195,7 @@ fn a_forget_while_a_job_is_paused_deletes_the_spool_and_forces_a_restage() {
     fx.forget(A);
     let receipt = fx.run("chatgpt", &dir, &NoProgress).unwrap();
     assert_eq!((receipt.projected, receipt.source_removed), (1, 1));
-    let archive = mind_place_archive::archive_id("chatgpt", A);
+    let archive = abadika_archive::archive_id("chatgpt", A);
     assert_eq!(
         fx.count(&format!(
             "SELECT count(*) FROM vault_captures WHERE archive_id='{archive}'"
@@ -1236,7 +1236,7 @@ fn raw_only_records_that_name_an_id_are_registered_and_forgettable() {
 // ------------------------------------------------------------------ size
 
 /// Debug-build AEAD is slow: run with
-/// `cargo test --release -p mind-place-index --features sqlcipher-preview --lib
+/// `cargo test --release -p abadika-index --features sqlcipher-preview --lib
 /// vault_import_tests::large -- --ignored --nocapture`.
 #[test]
 #[ignore = "large synthetic payloads; run in release mode"]
@@ -1364,7 +1364,7 @@ fn backups_refuse_while_an_import_job_holds_the_job_lock() {
     let vault =
         CryptoVault::restore_with_recovery(&fx.gate, fx.lease(), &fx.manifest, &fx.recovery)
             .unwrap();
-    let held = mind_place_security::vault_fence::ImportJobsLock::try_acquire(&fx.root())
+    let held = abadika_security::vault_fence::ImportJobsLock::try_acquire(&fx.root())
         .unwrap()
         .unwrap();
     let online = VaultOnlineBackup::create(
@@ -1378,7 +1378,7 @@ fn backups_refuse_while_an_import_job_holds_the_job_lock() {
     .err()
     .unwrap();
     assert!(code(&online).contains("E_IMPORT_IN_PROGRESS"), "{online}");
-    let portable = mind_place_security::vault_backup::PortableBackup::create(
+    let portable = abadika_security::vault_backup::PortableBackup::create(
         &fx.gate,
         fx.lease(),
         &vault,
@@ -1389,7 +1389,7 @@ fn backups_refuse_while_an_import_job_holds_the_job_lock() {
     .err()
     .unwrap();
     assert!(
-        matches!(&portable, mind_place_security::SecurityError::Io(e) if e.kind() == std::io::ErrorKind::WouldBlock),
+        matches!(&portable, abadika_security::SecurityError::Io(e) if e.kind() == std::io::ErrorKind::WouldBlock),
         "{portable}"
     );
     assert!(!fx.home.path().join("online-during-import").exists());

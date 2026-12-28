@@ -13,9 +13,9 @@ use crate::{
     begin_unlocked, disclosure_fence, gated_blocking, legacy_archive, open_owner_state,
     owner_vault, read_memory_authority, security_error, vaulted_blocking, AppState,
 };
-use mind_place_archive::ConversationSummary;
-use mind_place_index::vault_archive::StagedPackageChat;
-use mind_place_state::{
+use abadika_archive::ConversationSummary;
+use abadika_index::vault_archive::StagedPackageChat;
+use abadika_state::{
     ConstellationGraph, ConstellationNodeDetail, ConstellationQuery, CuratedMemoryList,
     CuratedMemoryQuery, PackageMemberRemovalReceipt, StagedGenerationReview,
     StagedGenerationSummary, StagedPackageConversation, StateStore, CONSTELLATION_MAX_KEY_BYTES,
@@ -127,8 +127,7 @@ fn match_legacy_package_chats(
         .collect();
     let mut out = Vec::with_capacity(wanted.len());
     for entry in wanted {
-        if mind_place_index::conversation_source_id(&entry.provider, &entry.conversation_id)
-            .as_deref()
+        if abadika_index::conversation_source_id(&entry.provider, &entry.conversation_id).as_deref()
             != Some(entry.source_id.as_str())
         {
             continue;
@@ -178,7 +177,7 @@ pub(super) async fn resolve_staged_package_chats(
 /// Persistent owner step, decided under the Lock gate (see module docs).
 async fn owner_review_write<T: Send + 'static>(
     state: &AppState,
-    operation: impl FnOnce(StateStore) -> mind_place_state::Result<T> + Send + 'static,
+    operation: impl FnOnce(StateStore) -> abadika_state::Result<T> + Send + 'static,
 ) -> Result<T, String> {
     let lease = begin_unlocked(state)?;
     let vault = owner_vault(state);
@@ -270,7 +269,7 @@ mod tests {
 
     #[test]
     fn legacy_package_chat_matcher_checks_canonical_source_id() {
-        let canonical = mind_place_index::conversation_source_id("chatgpt", "conv-1").unwrap();
+        let canonical = abadika_index::conversation_source_id("chatgpt", "conv-1").unwrap();
         let wanted = vec![
             StagedPackageConversation {
                 source_id: canonical.clone(),

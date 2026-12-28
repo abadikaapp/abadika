@@ -230,7 +230,7 @@ test("MP-UI2-12: fresh install opens UI2 Home directly, then later unlocks keep 
         platform: "windows",
         archive_path: "fixture-archive",
         extension_path: "fixture-extension",
-        native_host_name: "com.mindplace.capture",
+        native_host_name: "com.abadika.capture",
         host_path: "fixture-host",
         extension_id: "fixture-id",
         registered_browsers: [],
@@ -305,7 +305,7 @@ test("MP-UI2-12: fresh install opens UI2 Home directly, then later unlocks keep 
     assert.equal(root.querySelector(".ui2-shell"), null);
     // Since the UI2 security gate, the lock screen follows the saved language.
     assert.equal(dom.window.document.documentElement.lang, "id", "gate keeps the saved language after Lock");
-    assert.equal(root.querySelector("#security-title")?.textContent, "Mind Place terkunci");
+    assert.equal(root.querySelector("#security-title")?.textContent, "Abadika terkunci");
 
     // Third unlock keeps persisted ID locale in v2 shell.
     root.querySelector<HTMLInputElement>("#security-secret")!.value = "correct horse battery";

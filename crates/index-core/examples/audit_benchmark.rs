@@ -1,18 +1,18 @@
 //! MP-R1-WP09.8 (Part C.6): the audit benchmark as a repeatable program.
 //!
 //! Synthetic chats only, in a temporary folder that is removed at the end. It
-//! never opens the real Mind Place data folder and takes no path.
+//! never opens the real Abadika data folder and takes no path.
 //!
 //! ```text
-//! cargo run --release -p mind-place-index --features sqlcipher-preview \
+//! cargo run --release -p abadika-index --features sqlcipher-preview \
 //!     --example audit_benchmark -- [chats] [messages per chat]
 //! ```
 //!
 //! One JSON object on stdout; every time is in milliseconds. Exit code 1 when a
 //! target of the brief is missed (targets apply to 500 chats, release build).
-use mind_place_archive::Capture;
-use mind_place_index::vault_archive::VaultCaptureStore;
-use mind_place_security::{vault::CryptoVault, SecurityGate};
+use abadika_archive::Capture;
+use abadika_index::vault_archive::VaultCaptureStore;
+use abadika_security::{vault::CryptoVault, SecurityGate};
 use std::time::Instant;
 
 fn chat(number: usize, messages: usize, revision: usize) -> Capture {

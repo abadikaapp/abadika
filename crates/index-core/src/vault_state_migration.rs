@@ -15,7 +15,7 @@
 //! is NOT a vault backup (use the online backup for that) and it does not copy
 //! the archive, index or document databases.
 use crate::{vault_archive::VaultCaptureStore, IndexError, Result};
-use mind_place_state::{EncryptedSchemaStatus, StateError, StateStore};
+use abadika_state::{EncryptedSchemaStatus, StateError, StateStore};
 use serde::Serialize;
 use std::{
     fs,
@@ -137,8 +137,8 @@ impl VaultCaptureStore {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use mind_place_security::{vault::CryptoVault, SecurityGate, UnlockLease};
-    use mind_place_state::{APPLICATION_ID, SCHEMA_VERSION};
+    use abadika_security::{vault::CryptoVault, SecurityGate, UnlockLease};
+    use abadika_state::{APPLICATION_ID, SCHEMA_VERSION};
     use rusqlite::{Connection, OpenFlags};
     use sha2::{Digest, Sha256};
     use std::path::PathBuf;

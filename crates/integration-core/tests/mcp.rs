@@ -1,12 +1,12 @@
-use mind_place_archive::{ArchiveStore, Capture, Message};
-use mind_place_index::IndexStore;
-use mind_place_integration::{
+use abadika_archive::{ArchiveStore, Capture, Message};
+use abadika_index::IndexStore;
+use abadika_integration::{
     mcp::{self, dispatch, LEGACY, MODERN},
     transport::LocalMcpServer,
     ClientAuthority, IntegrationCore,
 };
-use mind_place_security::SecurityGate;
-use mind_place_state::{ClientCapability, StateStore};
+use abadika_security::SecurityGate;
+use abadika_state::{ClientCapability, StateStore};
 use serde_json::{json, Value};
 use std::io::{Read, Write};
 
@@ -59,9 +59,9 @@ impl Fixture {
         // Default deny: grant the single fixture source via the trusted path.
         let probe = IntegrationCore::new(&archive, &index, &security)
             .execute_batch(
-                &mind_place_integration::ToolBatch {
-                    calls: vec![mind_place_integration::ToolCall {
-                        name: mind_place_integration::ToolName::MemorySearch,
+                &abadika_integration::ToolBatch {
+                    calls: vec![abadika_integration::ToolCall {
+                        name: abadika_integration::ToolName::MemorySearch,
                         arguments: json!({"queries": ["amber eclipse"]}),
                     }],
                 },
@@ -734,9 +734,9 @@ async fn real_http_deny_rebinding_origin_and_locked_epoch() {
     let probe2 = f
         .core()
         .execute_batch(
-            &mind_place_integration::ToolBatch {
-                calls: vec![mind_place_integration::ToolCall {
-                    name: mind_place_integration::ToolName::MemorySearch,
+            &abadika_integration::ToolBatch {
+                calls: vec![abadika_integration::ToolCall {
+                    name: abadika_integration::ToolName::MemorySearch,
                     arguments: json!({"queries": ["cobalt horizon"]}),
                 }],
             },

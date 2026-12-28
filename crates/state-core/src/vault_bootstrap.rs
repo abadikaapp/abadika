@@ -2,7 +2,7 @@
 //! Preview-only. No legacy adoption, no frontend/native-host activation here.
 //! Production must encrypt *every* archive/index/object I/O path before rollout.
 use crate::{Result, StateError, StateStore};
-use mind_place_security::{
+use abadika_security::{
     vault::{CryptoVault, RecoverySecret, VaultManifest},
     vault_first_run::FirstRunJournal,
     SecurityGate, UnlockLease,

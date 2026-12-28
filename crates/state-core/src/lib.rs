@@ -1,5 +1,5 @@
+use abadika_security::vault_fence::VaultWriterFence;
 use fs2::FileExt;
-use mind_place_security::vault_fence::VaultWriterFence;
 use rusqlite::{params, Connection, OpenFlags, OptionalExtension, TransactionBehavior};
 use serde::Serialize;
 use sha2::{Digest, Sha256};
@@ -186,7 +186,7 @@ pub fn report_damage(error: &rusqlite::Error) {
         error.sqlite_error_code(),
         Some(DatabaseCorrupt | NotADatabase | SystemIoFailure)
     ) {
-        mind_place_security::report_database_damage();
+        abadika_security::report_database_damage();
     }
 }
 impl StateError {
@@ -324,8 +324,8 @@ impl StateStore {
     pub fn open_encrypted(
         path: impl AsRef<Path>,
         raw_key: [u8; 32],
-        gate: &mind_place_security::SecurityGate,
-        lease: mind_place_security::UnlockLease,
+        gate: &abadika_security::SecurityGate,
+        lease: abadika_security::UnlockLease,
     ) -> Result<Self> {
         Self::open_internal(path, Some(CipherKey::new(raw_key, gate, lease)))
     }
@@ -338,7 +338,7 @@ impl StateStore {
             opened,
             Err(StateError::Corrupt | StateError::ForeignDatabase | StateError::FutureSchema(_))
         ) {
-            mind_place_security::report_database_damage();
+            abadika_security::report_database_damage();
         }
         opened
     }
@@ -346,7 +346,7 @@ impl StateStore {
         path: impl AsRef<Path>,
         cipher_key: Option<std::sync::Arc<CipherKey>>,
     ) -> Result<Self> {
-        let reports = mind_place_security::database_damage_reports();
+        let reports = abadika_security::database_damage_reports();
         if rusqlite::version_number() < MIN_SQLITE_NUMBER {
             return Err(StateError::SqliteTooOld);
         }
@@ -480,8 +480,8 @@ impl StateStore {
     pub fn encrypted_schema_status(
         path: impl AsRef<Path>,
         raw_key: [u8; 32],
-        gate: &mind_place_security::SecurityGate,
-        lease: mind_place_security::UnlockLease,
+        gate: &abadika_security::SecurityGate,
+        lease: abadika_security::UnlockLease,
     ) -> Result<Option<EncryptedSchemaStatus>> {
         if rusqlite::version_number() < MIN_SQLITE_NUMBER {
             return Err(StateError::SqliteTooOld);
@@ -531,8 +531,8 @@ impl StateStore {
     pub fn migrate_encrypted_with_backup(
         path: impl AsRef<Path>,
         raw_key: [u8; 32],
-        gate: &mind_place_security::SecurityGate,
-        lease: mind_place_security::UnlockLease,
+        gate: &abadika_security::SecurityGate,
+        lease: abadika_security::UnlockLease,
         backup_destination: impl AsRef<Path>,
     ) -> Result<Self> {
         use rusqlite::backup::Backup;

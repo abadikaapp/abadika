@@ -1,13 +1,13 @@
 #![cfg(feature = "sqlcipher-preview")]
 //! Synthetic-only MP-9B encrypted capture fidelity and at-rest regression.
-use mind_place_archive::Capture;
-use mind_place_index::vault_archive::VaultCaptureStore;
-use mind_place_security::{
+use abadika_archive::Capture;
+use abadika_index::vault_archive::VaultCaptureStore;
+use abadika_security::{
     vault::{ContentKind, CryptoVault},
     vault_storage::ImmutableVaultStorage,
     SecurityGate, UnlockLease,
 };
-use mind_place_state::CipherKey;
+use abadika_state::CipherKey;
 use rusqlite::Connection;
 use std::fs;
 
@@ -110,7 +110,7 @@ fn vault_store_ids_match_the_shared_identity_golden_values() {
     manifest.persist_new(&root).unwrap();
     let store = VaultCaptureStore::open(&root, vault, &gate, lease).unwrap();
     let mut validated = capture("2026-10-26T03:00:00Z");
-    mind_place_archive::validate_live_capture(&mut validated).unwrap();
+    abadika_archive::validate_live_capture(&mut validated).unwrap();
     let receipt = store.save(capture("2026-10-26T03:00:00Z")).unwrap();
     // The pre-phase-2 inline vault formula, kept here as an independent replica.
     let old_id = format!(
@@ -137,11 +137,11 @@ fn vault_store_ids_match_the_shared_identity_golden_values() {
     );
     assert_eq!(
         receipt.id,
-        mind_place_archive::archive_id(&validated.provider, &validated.conversation_id)
+        abadika_archive::archive_id(&validated.provider, &validated.conversation_id)
     );
     assert_eq!(
         receipt.snapshot_id,
-        mind_place_archive::snapshot_identity(&validated).unwrap()
+        abadika_archive::snapshot_identity(&validated).unwrap()
     );
 }
 
@@ -219,7 +219,7 @@ fn interrupted_capture_publication_reuses_only_matching_authenticated_evidence()
         let identity = format!("capture/{}/{}", first.id, first.snapshot_id);
         let storage = ImmutableVaultStorage::new(&root, &vault, &gate, lease).unwrap();
         let mut original = capture("2026-10-26T03:00:00Z");
-        mind_place_archive::validate_capture(&mut original).unwrap();
+        abadika_archive::validate_capture(&mut original).unwrap();
         let object = storage
             .write_immutable(
                 &gate,
@@ -451,8 +451,8 @@ fn fresh_vault(
     SecurityGate,
     UnlockLease,
     CryptoVault,
-    mind_place_security::vault::RecoverySecret,
-    mind_place_security::vault::VaultManifest,
+    abadika_security::vault::RecoverySecret,
+    abadika_security::vault::VaultManifest,
     std::path::PathBuf,
 ) {
     let home = tempfile::tempdir().unwrap();
@@ -569,12 +569,12 @@ fn claude_and_gemini_automatic_dom_inline_png_becomes_an_encrypted_vault_asset()
     drop(state);
     let verified = CryptoVault::restore_with_recovery(&gate, lease, &manifest, &recovery).unwrap();
     let backup = home.path().join("portable-bundle");
-    mind_place_index::vault_online_backup::VaultOnlineBackup::create(
+    abadika_index::vault_online_backup::VaultOnlineBackup::create(
         &gate, lease, &verified, &root, &backup, 1,
     )
     .unwrap();
     let destination = home.path().join("restored-vault");
-    mind_place_index::vault_online_backup::VaultOnlineBackup::restore(
+    abadika_index::vault_online_backup::VaultOnlineBackup::restore(
         &gate,
         lease,
         &backup,
@@ -622,7 +622,7 @@ fn an_unreferenced_vault_asset_object_still_fails_the_backup_tree_check() {
         )
         .unwrap();
     assert!(
-        mind_place_index::vault_online_backup::VaultOnlineBackup::create(
+        abadika_index::vault_online_backup::VaultOnlineBackup::create(
             &gate,
             lease,
             &verified,
@@ -668,7 +668,7 @@ fn backup_verification_fails_when_a_live_capture_asset_is_missing_or_corrupted()
             "{damage}: the asset object must exist first"
         );
         // Baseline: the undamaged vault backs up.
-        mind_place_index::vault_online_backup::VaultOnlineBackup::create(
+        abadika_index::vault_online_backup::VaultOnlineBackup::create(
             &gate,
             lease,
             &verified,
@@ -687,7 +687,7 @@ fn backup_verification_fails_when_a_live_capture_asset_is_missing_or_corrupted()
             }
         }
         assert!(
-            mind_place_index::vault_online_backup::VaultOnlineBackup::create(
+            abadika_index::vault_online_backup::VaultOnlineBackup::create(
                 &gate,
                 lease,
                 &verified,

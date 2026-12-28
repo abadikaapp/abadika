@@ -725,7 +725,7 @@ mod dpapi {
         Ok(None)
     }
 }
-/// A format 1 file as Mind Place wrote it before MP-SEC-13. Tests only.
+/// A format 1 file as Abadika wrote it before MP-SEC-13. Tests only.
 #[cfg(test)]
 pub(crate) fn legacy_manifest(vault: &CryptoVault, manifest: &VaultManifest) -> VaultManifest {
     let mut old = manifest.portable();

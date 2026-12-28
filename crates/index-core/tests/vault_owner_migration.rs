@@ -1,14 +1,12 @@
 #![cfg(all(feature = "sqlcipher-preview", windows))]
-use mind_place_archive::{ArchiveStore, Capture};
-use mind_place_index::{
-    vault_archive::VaultCaptureStore, vault_owner_migration::OfflineLegacyRoot,
-};
-use mind_place_security::{
+use abadika_archive::{ArchiveStore, Capture};
+use abadika_index::{vault_archive::VaultCaptureStore, vault_owner_migration::OfflineLegacyRoot};
+use abadika_security::{
     vault::{CryptoVault, VaultManifest},
     vault_migration::ExplicitMigrationConsent,
     SecurityGate,
 };
-use mind_place_state::StateStore;
+use abadika_state::StateStore;
 use std::{collections::BTreeMap, fs, path::Path};
 
 fn inventory(root: &Path) -> BTreeMap<std::path::PathBuf, Vec<u8>> {
@@ -115,7 +113,7 @@ fn live_sqlite_or_capture_writer_blocks_offline_owner_action() {
         .write(true)
         .open(root.join("archive-v1/.archive.lock"))
         .unwrap();
-    mind_place_security::vault_migration::lock_legacy_archive(&lock).unwrap();
+    abadika_security::vault_migration::lock_legacy_archive(&lock).unwrap();
     assert!(OfflineLegacyRoot::acquire(&root, &gate, lease).is_err());
     drop(lock);
     let offline = OfflineLegacyRoot::acquire(&root, &gate, lease).unwrap();
@@ -270,7 +268,7 @@ fn confirm_fixture() -> (
 
 #[test]
 fn owner_resume_fails_closed_on_dirty_wal_forged_shm_and_live_writers() {
-    use mind_place_security::vault_fence::VaultWriterFence;
+    use abadika_security::vault_fence::VaultWriterFence;
 
     let consent =
         ExplicitMigrationConsent::from_owner_typed_confirmation("ENCRYPT MY LEGACY VAULT").unwrap();
@@ -324,7 +322,7 @@ fn owner_resume_fails_closed_on_dirty_wal_forged_shm_and_live_writers() {
             .unwrap();
         let mut raw = [0u8; 32];
         raw.copy_from_slice(derived.as_ref());
-        mind_place_state::CipherKey::new(raw, &gate, lease)
+        abadika_state::CipherKey::new(raw, &gate, lease)
             .unlock(&db)
             .unwrap();
         db.execute_batch("BEGIN").unwrap();

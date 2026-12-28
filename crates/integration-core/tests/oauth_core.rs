@@ -2,16 +2,16 @@
 //! Gate C cases C2–C7 and C14 at the core level, plus T11 and T13.
 //! Deterministic: an injected `ManualClock`, no sleeps, no sockets, synthetic
 //! clients only.
-use mind_place_integration::oauth::{
+use abadika_integration::oauth::{
     pkce_s256, AuthorizeError, AuthorizeRequest, Budget, ClientClass, ClientMode, ConnectionFacts,
     ConsentDecision, ConsentOutcome, GatewayHost, LimitDecision, LimitKey, Limits, ManualClock,
     OAuthCore, RegisteredClient, TokenAuthMethod, TokenError, TokenRequest, TokenResponse, Window,
     ACCESS_TOKEN_TTL_MS, AUTH_CODE_TTL_MS, CONSENT_NOTICE_PREFIX, MAX_STATE_PARAM_LEN,
     PENDING_TTL_MS, REFRESH_TOKEN_TTL_MS,
 };
-use mind_place_integration::ClientAuthority;
-use mind_place_security::SecurityGate;
-use mind_place_state::{ClientCapability, StateStore};
+use abadika_integration::ClientAuthority;
+use abadika_security::SecurityGate;
+use abadika_state::{ClientCapability, StateStore};
 use std::sync::Arc;
 use zeroize::Zeroizing;
 

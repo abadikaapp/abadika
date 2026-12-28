@@ -1,5 +1,5 @@
 /**
- * MP-R1-WP06: Mind Place curation agent kit helper. Used by the `mind-place-curate` skill (Claude Code,
+ * MP-R1-WP06: Abadika curation agent kit helper. Used by the `abadika-curate` skill (Claude Code,
  * Antigravity) and its workers; see docs/implementation-plan/2026-12-03-mp-r1-wp06-curation-agent-kit-design.md.
  *
  *   node scripts/curation-kit.mjs plan --topic <slug|id> [--profile exact|detailed|brief] [--source <src>]... [--include-covered] [--max-shards N] [--proposal <run>]
@@ -12,8 +12,8 @@
  *   node scripts/curation-kit.mjs score                                < plan_summary + shard_summary + audit_verdict lines
  *   node scripts/curation-kit.mjs kit render | kit check | kit install <claude-code|antigravity> --dir <project>
  *
- * Talks to Mind Place on 127.0.0.1 only (`--url`, default http://127.0.0.1:43731/mcp). The key is read from the
- * environment variable named by `--token-env` (default MIND_PLACE_MCP_TOKEN) and is never printed. Nothing here
+ * Talks to Abadika on 127.0.0.1 only (`--url`, default http://127.0.0.1:43731/mcp). The key is read from the
+ * environment variable named by `--token-env` (default ABADIKA_MCP_TOKEN) and is never printed. Nothing here
  * publishes: records are staged for the owner.
  */
 import fs from 'node:fs';
@@ -175,7 +175,7 @@ async function main(argv) {
         if (!KIT_CLIENTS.includes(clientName)) throw new Error(`kit install needs a client: ${KIT_CLIENTS.join(' or ')}`);
         if (!o.dir) throw new Error('kit install needs --dir <project-folder>');
         for (const f of installKit(clientName, path.resolve(o.dir))) print(`wrote ${f}`);
-        print('Add the Mind Place MCP server to that app as "mind-place", then ask: "generate curated data untuk topik <topic>".');
+        print('Add the Abadika MCP server to that app as "abadika", then ask: "generate curated data untuk topik <topic>".');
       } else {
         throw new Error('kit render | kit check | kit install <client> --dir <folder>');
       }

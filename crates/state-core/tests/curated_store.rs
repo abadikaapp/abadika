@@ -1,5 +1,5 @@
-use mind_place_state::SourceScope;
-use mind_place_state::{
+use abadika_state::SourceScope;
+use abadika_state::{
     AssertionSource, AttrValue, ClaimEvidence, CnfRecord, CuratedEdgeRel, CuratedEdgeStatus,
     CuratedNodeKind, CuratedNodeStatus, CurationProfile, EvidenceSpan, GenerationStatus,
     MemoryClaim, NewCurationGeneration, NewTopic, NewTopicMembership, SourceDescriptor, SourceKey,
@@ -836,7 +836,7 @@ fn v9_forward_migration_creates_backup_unifies_projects_and_rolls_back_on_error(
     assert!(old_project_topic.is_project);
     assert_eq!(
         old_project_topic.work_status,
-        Some(mind_place_state::TopicWorkStatus::Archived)
+        Some(abadika_state::TopicWorkStatus::Archived)
     );
     let legacy_topic = upgraded.get_topic("topic:legacy").unwrap().unwrap();
     assert_eq!(legacy_topic.slug, "legacy-research");
@@ -1541,7 +1541,7 @@ fn publish_rechecks_topic_scope_for_ops_staged_by_an_older_build() {
 /// it are not listed, so the three reads agree with each other.
 #[test]
 fn curated_reads_serve_only_active_nodes_and_never_leak_superseded_ones() {
-    use mind_place_state::{CuratedEdgesRequest, CuratedNodeReadRequest, CuratedTopicsRequest};
+    use abadika_state::{CuratedEdgesRequest, CuratedNodeReadRequest, CuratedTopicsRequest};
     let (_dir, db, topic_id, s1, s2) = fixture();
     stage_and_publish(
         &db,

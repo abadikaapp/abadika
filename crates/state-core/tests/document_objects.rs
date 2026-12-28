@@ -1,4 +1,4 @@
-use mind_place_state::{
+use abadika_state::{
     DocumentMetadata, DocumentObjectStore, StateError, StateStore, VirtualDocumentPath,
 };
 use rusqlite::Connection;

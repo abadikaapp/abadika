@@ -1,8 +1,8 @@
 //! Phase 2A: bounded, provider-neutral retrieval over the disposable FTS projection.
 //! No derived rowid is returned as a durable source reference.
 use crate::{assert_projection_current, IndexError, IndexStore, Result, SourceVisibility};
-use mind_place_archive::parse_rfc3339;
-use mind_place_state::SourceScope;
+use abadika_archive::parse_rfc3339;
+use abadika_state::SourceScope;
 use rusqlite::params;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;

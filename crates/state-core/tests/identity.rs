@@ -1,4 +1,4 @@
-use mind_place_state::{
+use abadika_state::{
     canonical_source_id, MemoryClaim, SourceDescriptor, SourceKey, StateError, StateStore,
     APPLICATION_ID, SCHEMA_VERSION,
 };

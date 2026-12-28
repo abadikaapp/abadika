@@ -23,7 +23,7 @@
 //! index or document databases.
 use crate::forget_commands::{commit_serialized_with_lock, index_error, Hooks, LockAuthority};
 use crate::{begin_unlocked, finish_unlocked, owner_vault, security_error, AppState};
-use mind_place_index::{
+use abadika_index::{
     vault_archive::VaultCaptureStore, vault_state_migration::StateMigrationReceipt, IndexError,
 };
 use serde::Serialize;
@@ -154,8 +154,8 @@ pub(super) async fn migrate_vault_state_with_backup(
 mod tests {
     use super::*;
     use crate::lock_document_authority;
-    use mind_place_security::{vault::CryptoVault, SecurityGate, UnlockLease};
-    use mind_place_state::{APPLICATION_ID, SCHEMA_VERSION};
+    use abadika_security::{vault::CryptoVault, SecurityGate, UnlockLease};
+    use abadika_state::{APPLICATION_ID, SCHEMA_VERSION};
     use rusqlite::{Connection, OpenFlags};
     use sha2::{Digest, Sha256};
     use std::{

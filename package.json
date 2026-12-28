@@ -1,5 +1,5 @@
 {
-  "name": "mind-place",
+  "name": "abadika",
   "private": true,
   "license": "MIT",
   "version": "1.0.0",
@@ -14,7 +14,7 @@
     "verify:distribution-license": "node scripts/verify-release-license.mjs",
     "sanitize:import": "node scripts/import-sanitizer/cli.mjs",
     "test:web": "node --import tsx --test --test-concurrency=1 test/*.test.mjs test/*.test.ts",
-    "test:rust": "cargo test -p mind-place-archive -p mind-place-capture-host -p mind-place-security -p mind-place-state -p mind-place-index -p mind-place-integration -p mind-place-documents",
+    "test:rust": "cargo test -p abadika-archive -p abadika-capture-host -p abadika-security -p abadika-state -p abadika-index -p abadika-integration -p abadika-documents",
     "test": "npm run verify:repo && npm run test:web && npm run test:rust",
     "dist": "node scripts/tauri.mjs build",
     "dist:win": "node scripts/tauri.mjs build --bundles nsis",

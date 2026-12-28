@@ -1,6 +1,6 @@
 //! A note or link hidden by a forgotten chat stays exactly as it was: publishing
 //! holds back staged ops that touch it, and the rest of the draft still applies.
-use mind_place_state::{
+use abadika_state::{
     AssertionSource, ClientCapability, CnfRecord, CurationProfile, CurationRunStage,
     CurationWriteFence, NewCurationGeneration, NewTopic, SourceDescriptor, SourceKey, SourceScope,
     StageTopicPackage, StagedGenerationReview, StateStore, TopicPackageTarget,
@@ -353,7 +353,7 @@ fn a_package_drops_ops_that_build_on_a_withheld_one() {
 #[test]
 fn the_submission_snapshot_leaves_hidden_and_out_of_scope_records_out() {
     let fx = Fixture::new();
-    let link = |snapshot: &mind_place_state::PublishedTopicSnapshot| {
+    let link = |snapshot: &abadika_state::PublishedTopicSnapshot| {
         snapshot
             .active_edges
             .iter()

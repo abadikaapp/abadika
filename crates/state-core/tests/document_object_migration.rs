@@ -1,4 +1,4 @@
-use mind_place_state::{StateStore, APPLICATION_ID, SCHEMA_VERSION};
+use abadika_state::{StateStore, APPLICATION_ID, SCHEMA_VERSION};
 use rusqlite::Connection;
 use sha2::{Digest, Sha256};
 use std::fs;

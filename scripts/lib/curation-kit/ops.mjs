@@ -139,7 +139,7 @@ export async function findChats(client, { queries, limit = 40 }) {
 
 /**
  * `propose`: one draft package (`topic_propose`) for a new topic (`newTopic: {slug, name, description?}`) or for
- * chats that are not yet in an existing `topic` (slug or id). Mind Place stages the topic and the chats with the
+ * chats that are not yet in an existing `topic` (slug or id). Abadika stages the topic and the chats with the
  * records; only the owner publishes, and can remove any chat first. Returns the same lines as `plan`.
  */
 export async function proposeRun(client, { topic, newTopic, sources, profile, maxShards, model }) {

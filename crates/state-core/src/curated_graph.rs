@@ -292,7 +292,7 @@ pub struct StagedGenerationReview {
     pub conflict_count: usize,
     pub exception_total: usize,
     /// Items hidden because they cite a removed package member or a source the
-    /// owner asked Mind Place to forget.
+    /// owner asked Abadika to forget.
     pub withheld: usize,
     /// The part of `withheld` that only a record hidden by a forgotten chat
     /// holds back. These never stop the rest from being published.

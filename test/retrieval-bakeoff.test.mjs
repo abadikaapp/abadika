@@ -18,8 +18,8 @@ test('MP-10B scorer integration accepts four distinct strategy receipts', () => 
   const result = buildReport(markerRuns(), suite);
   assert.equal(result.schema, 'mind-place-retrieval-bakeoff/v1');
   assert.equal(result.fixture_sha256.corpus, suite.fixture_sha256.corpus);
-  assert.equal(result.rankings.lexical_fts5.engine, 'MIND_PLACE_FTS5_ISOLATED_INDEX');
-  assert.equal(result.rankings.project_graph_api.engine, 'MIND_PLACE_GRAPH_API_SYNTHETIC_PROJECTION');
+  assert.equal(result.rankings.lexical_fts5.engine, 'ABADIKA_FTS5_ISOLATED_INDEX');
+  assert.equal(result.rankings.project_graph_api.engine, 'ABADIKA_GRAPH_API_SYNTHETIC_PROJECTION');
   assert.match(result.deployment_decision, /NOT_AUTHORIZED/);
   assert.equal(result.rankings.lexical_fts5.summary.privacy_violation_count, 0);
 });

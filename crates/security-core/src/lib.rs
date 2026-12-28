@@ -69,15 +69,15 @@ pub type Result<T> = std::result::Result<T, SecurityError>;
 
 #[derive(Debug, thiserror::Error)]
 pub enum SecurityError {
-    #[error("Mind Place security state is unavailable")]
+    #[error("Abadika security state is unavailable")]
     Io(#[from] std::io::Error),
-    #[error("Mind Place security state is invalid")]
+    #[error("Abadika security state is invalid")]
     InvalidConfig,
-    #[error("Mind Place security state uses an unsupported schema")]
+    #[error("Abadika security state uses an unsupported schema")]
     UnsupportedSchema,
-    #[error("Mind Place security state is already configured")]
+    #[error("Abadika security state is already configured")]
     AlreadyConfigured,
-    #[error("Mind Place security state is not configured")]
+    #[error("Abadika security state is not configured")]
     NotConfigured,
     #[error("A new password needs 12 characters or more, at most 256 bytes, and cannot be whitespace-only")]
     WeakSecret,
@@ -85,7 +85,7 @@ pub enum SecurityError {
     InvalidCredentials,
     #[error("Unlock is temporarily rate limited")]
     RateLimited { retry_after_ms: u64 },
-    #[error("Mind Place is locked")]
+    #[error("Abadika is locked")]
     Locked,
     #[error("Security path cannot be a symbolic link or reparse point")]
     UnsafePath,

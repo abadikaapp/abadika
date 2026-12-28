@@ -22,12 +22,12 @@ manifest.background.service_worker = 'qa-worker.mjs';
 fs.writeFileSync(path.join(extension, 'manifest.json'), JSON.stringify(manifest));
 fs.writeFileSync(path.join(extension, 'qa-worker.mjs'), "import {initAutomaticSaving} from './automatic.mjs'; globalThis.__qaAuto=initAutomaticSaving(chrome);\n");
 const requests = [], errors = [];
-const host = path.join(project, 'target/release/mind-place-capture-host.exe');
+const host = path.join(project, 'target/release/abadika-capture-host.exe');
 function roundtrip(request) {
   const bytes = Buffer.from(JSON.stringify(request)), header = Buffer.alloc(4);
   header.writeUInt32LE(bytes.length);
   const result = spawnSync(host, [origin], { input: Buffer.concat([header, bytes]),
-    env: { ...process.env, MIND_PLACE_DATA_DIR: archive }, windowsHide: true, timeout: 15000, maxBuffer: 1024 * 1024 });
+    env: { ...process.env, ABADIKA_DATA_DIR: archive }, windowsHide: true, timeout: 15000, maxBuffer: 1024 * 1024 });
   assert.equal(result.status, 0, `Native host failed: ${result.error ?? result.stderr}`);
   assert.equal(result.stdout.readUInt32LE(0), result.stdout.length - 4);
   const receipt = JSON.parse(result.stdout.subarray(4));
@@ -50,7 +50,7 @@ async function waitFor(check, label) {
   while (!check() && Date.now() < deadline) await new Promise(resolve => setTimeout(resolve, 50));
   assert.ok(check(), label);
 }
-const executable = process.env.MIND_PLACE_QA_CHROMIUM;
+const executable = process.env.ABADIKA_QA_CHROMIUM;
 const context = await chromium.launchPersistentContext(path.join(output, 'profile'), { ...(executable ? { executablePath: executable } : {}),
   channel: 'chromium', headless: true, viewport: { width: 1000, height: 800 },
   args: [`--disable-extensions-except=${extension}`, `--load-extension=${extension}`] });

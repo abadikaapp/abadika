@@ -10,7 +10,7 @@ use crate::{
     document_write_scope::DocumentWriteScope, DocumentMetadata, DocumentObjectStore,
     DocumentStepTimings, Result, StateError, StateStore, StepClock, VirtualDocumentPath,
 };
-use mind_place_security::{vault::CryptoVault, SecurityGate, UnlockLease};
+use abadika_security::{vault::CryptoVault, SecurityGate, UnlockLease};
 use serde::Serialize;
 use std::sync::Arc;
 use std::{

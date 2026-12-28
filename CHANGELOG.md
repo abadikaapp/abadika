@@ -1,12 +1,20 @@
 # Changelog
 
-All notable user-facing changes to Mind Place are documented here.
+All notable user-facing changes to Abadika (called Mind Place before 1.0.0) are documented here.
 
 The project follows Semantic Versioning. The browser extension has an independent version because Chrome extension updates may ship without changing the desktop binary.
 
 ## 1.0.0 — Release 1 candidate (not published)
 
 Release 1 is accepted only after the owner's Gate L, the 100K qualification and the final review. Until then this version exists only as a workflow artifact.
+
+### Renamed from Mind Place to Abadika
+
+- The app, installer, browser extension, commands and repository are now called Abadika. The repository is `abadikaapp/abadika`.
+- **Abadika starts with a new, empty archive** in `%APPDATA%\Abadika`. It does not read, move or delete `%APPDATA%\Mind Place`, and it installs next to Mind Place instead of replacing it.
+- Set up again after installing: register the browser and load the new extension folder in Connections, then create new access for each AI app. The local MCP server is now called `abadika`, the key variable is `ABADIKA_MCP_TOKEN`, and the curation skill is `abadika-curate`.
+- Environment variables that started with `MIND_PLACE_` now start with `ABADIKA_`.
+- Labels inside the archive format and its encryption keep their original names, so the data format does not change.
 
 ### Added
 
@@ -22,9 +30,9 @@ Release 1 is accepted only after the owner's Gate L, the 100K qualification and 
 
 - **The password now protects the archive key.** Unlocking needs the password and this Windows account, or the recovery code. New passwords need at least 12 characters; older, shorter ones still unlock. A copy of an older encrypted archive made before the upgrade can still be opened without the password by the same Windows account, so keep such a copy somewhere safe and delete it when you no longer need it. Only an archive created with this version has the full guarantee.
 - Local AI apps you add can read all saved chats. Remove apps you no longer use in Connections.
-- A browser that is still connected to a different copy of Mind Place says so in Connections. You can switch it to this copy after you confirm.
+- A browser that is still connected to a different copy of Abadika says so in Connections. You can switch it to this copy after you confirm.
 - Backups let you choose the folder in the Windows folder window.
-- Mind Place is a single window: opening it twice brings the first window forward.
+- Abadika is a single window: opening it twice brings the first window forward.
 - Extension version 1.4.2. Load it again from the folder shown in Connections.
 
 ### Removed

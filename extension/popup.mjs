@@ -149,7 +149,7 @@ export function initPopup({ chromeApi = globalThis.chrome, documentRef = globalT
       renderProvider(provider, response.enabled, undefined, response.error);
     }).catch(async error => {
       if (requesting) toggle.box.checked = false;
-      const detail = error?.message === 'MIND_PLACE_TIMEOUT' ? t('settingTimeout') : String(error?.message ?? error).slice(0, 300);
+      const detail = error?.message === 'ABADIKA_TIMEOUT' ? t('settingTimeout') : String(error?.message ?? error).slice(0, 300);
       setRow(provider, t('tag.error'), 'warn', t('changeFailed', { stage: activationStage, detail }));
       if (!requesting) {
         try {
@@ -182,7 +182,7 @@ export function initPopup({ chromeApi = globalThis.chrome, documentRef = globalT
     const deadline = Date.now() + saveTimeoutMs;
     const bounded = (startRequest) => {
       const remainingMs = deadline - Date.now();
-      if (remainingMs <= 0) return Promise.reject(new Error('MIND_PLACE_TIMEOUT'));
+      if (remainingMs <= 0) return Promise.reject(new Error('ABADIKA_TIMEOUT'));
       try {
         return withTimeout(Promise.resolve(startRequest()), remainingMs);
       } catch (error) {
@@ -255,7 +255,7 @@ export function initPopup({ chromeApi = globalThis.chrome, documentRef = globalT
       const request = { protocol: 1, operation: 'save', capture };
       receipt = await bounded(() => chromeApi.runtime.sendNativeMessage(NATIVE_HOST, request));
     } catch (error) {
-      if (error?.message === 'MIND_PLACE_TIMEOUT') {
+      if (error?.message === 'ABADIKA_TIMEOUT') {
         showFailure(t('saveTimeout'));
       } else {
         showFailure(t('hostUnavailable'));

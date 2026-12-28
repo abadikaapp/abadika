@@ -1,5 +1,5 @@
-//! Synthetic-only MP-8L2 diagnostic: cargo run --release -p mind-place-archive --example mp8l2_archive_profile -- <synthetic archive-v1 directory>
-use mind_place_archive::ArchiveStore;
+//! Synthetic-only MP-8L2 diagnostic: cargo run --release -p abadika-archive --example mp8l2_archive_profile -- <synthetic archive-v1 directory>
+use abadika_archive::ArchiveStore;
 use std::{env, path::PathBuf, time::Instant};
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {

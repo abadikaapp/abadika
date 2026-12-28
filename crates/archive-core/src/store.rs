@@ -13,9 +13,9 @@ use std::{
 /// Owner-issued import authority plus the independently established job context.
 /// This authorizes only legacy plaintext archives; vault markers still fail closed.
 pub struct HistoricalImportAuthorization<'a> {
-    pub gate: &'a mind_place_security::SecurityGate,
-    pub lease: mind_place_security::UnlockLease,
-    pub capability: &'a mind_place_security::ImportAuthorizationCapability,
+    pub gate: &'a abadika_security::SecurityGate,
+    pub lease: abadika_security::UnlockLease,
+    pub capability: &'a abadika_security::ImportAuthorizationCapability,
     pub job_id: &'a str,
     pub inventory: &'a ImportSourceInventory,
 }
@@ -719,7 +719,7 @@ fn parsed_timestamp(time: &str) -> Option<time::OffsetDateTime> {
 
 /// The date a chat itself carries (provider update time, else newest authored
 /// message, else provider creation time) with where it came from. Never the
-/// time Mind Place saved it, and never invented.
+/// time Abadika saved it, and never invented.
 pub fn original_conversation_date(capture: &Capture) -> (Option<String>, Option<String>) {
     if let Some(updated_at) = capture
         .conversation_updated_at
@@ -877,10 +877,7 @@ impl ArchiveStore {
     }
 
     /// An unlocked gate for another profile must never authorize this archive.
-    pub(crate) fn require_same_owner(
-        &self,
-        gate: &mind_place_security::SecurityGate,
-    ) -> Result<()> {
+    pub(crate) fn require_same_owner(&self, gate: &abadika_security::SecurityGate) -> Result<()> {
         let expected_config = self
             .root
             .parent()

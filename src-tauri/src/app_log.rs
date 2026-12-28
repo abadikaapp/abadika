@@ -13,7 +13,7 @@ use std::{
     time::{SystemTime, UNIX_EPOCH},
 };
 
-pub(crate) const FILE_NAME: &str = "mind-place.log";
+pub(crate) const FILE_NAME: &str = "abadika.log";
 const MAX_BYTES: u64 = 64 * 1024;
 const MAX_WORD: usize = 64;
 

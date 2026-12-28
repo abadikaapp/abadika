@@ -1,5 +1,5 @@
-use mind_place_archive::{extension_id, ArchiveStore};
-use mind_place_capture_host::serve_one;
+use abadika_archive::{extension_id, ArchiveStore};
+use abadika_capture_host::serve_one;
 use serde_json::{json, Value};
 use std::io::Cursor;
 use tempfile::tempdir;

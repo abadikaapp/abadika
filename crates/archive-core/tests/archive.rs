@@ -1,4 +1,4 @@
-use mind_place_archive::{ArchiveStore, Attachment, Capture, Message};
+use abadika_archive::{ArchiveStore, Attachment, Capture, Message};
 use std::{fs, sync::Arc, thread};
 use tempfile::tempdir;
 
@@ -750,11 +750,11 @@ fn plaintext_store_ids_match_the_shared_identity_golden_values() {
     );
     assert_eq!(
         receipt.id,
-        mind_place_archive::archive_id(&capture.provider, &capture.conversation_id)
+        abadika_archive::archive_id(&capture.provider, &capture.conversation_id)
     );
     assert_eq!(
         receipt.snapshot_id,
-        mind_place_archive::snapshot_identity(&capture).unwrap()
+        abadika_archive::snapshot_identity(&capture).unwrap()
     );
 }
 

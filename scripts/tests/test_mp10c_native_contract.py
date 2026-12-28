@@ -12,7 +12,7 @@ import mp10c_ci_gate as gate
 import mp10c_native_contract as native_contract
 import mp10c_prerequisite_wait as coordinator
 
-REPO = "KaisAbiyyi/mind-place"
+REPO = "abadikaapp/abadika"
 HEAD = "a" * 40
 BASE = "b" * 40
 CHECKOUT = "c" * 40

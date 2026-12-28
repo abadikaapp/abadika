@@ -7,11 +7,11 @@
 //!
 //! - the per-user (HKCU) default value is a string naming a manifest on a local
 //!   drive that is either missing, or a regular file outside this installation
-//!   that declares our own native host name (another Mind Place); and
+//!   that declares our own native host name (another Abadika); and
 //! - nothing conflicts in the machine-wide (HKLM) scope.
 //!
 //! Everything else keeps failing closed: any HKLM conflict, a missing, non-string
-//! or empty value, network paths, reparse points, files that are not a Mind Place
+//! or empty value, network paths, reparse points, files that are not an Abadika
 //! manifest, and an unexpected file where our own manifest belongs. The other
 //! installation's manifest is only read; it is never rewritten or deleted.
 //!
@@ -32,7 +32,7 @@ use winreg::{
     RegKey,
 };
 
-use mind_place_archive::NATIVE_HOST_NAME;
+use abadika_archive::NATIVE_HOST_NAME;
 
 static REGISTRATION_GATE: Mutex<()> = Mutex::new(());
 const REPARSE_POINT: u32 = 0x400;
@@ -43,7 +43,7 @@ const MAX_MANIFEST_BYTES: u64 = 64 * 1024;
 const UNSUPPORTED: &str = "MP_BROWSER_UNSUPPORTED:Choose Chrome, Edge or Brave";
 /// The only state the owner may replace, after confirming it.
 const OTHER_INSTALL: &str =
-    "MP_BROWSER_OTHER_INSTALL:The browser is connected to another Mind Place installation";
+    "MP_BROWSER_OTHER_INSTALL:The browser is connected to another Abadika installation";
 const CHANGED: &str = "MP_BROWSER_CHANGED:The browser connection changed; nothing was replaced";
 const MACHINE_CONFLICT: &str =
     "MP_BROWSER_MACHINE_CONFLICT:A machine-wide registration conflicts with this installation";
@@ -68,7 +68,7 @@ struct RegistryRoots<'a> {
     machine: &'a RegKey,
 }
 
-/// Another Mind Place installation this user's browser points to.
+/// Another Abadika installation this user's browser points to.
 struct OtherInstall {
     pointer: String,
     /// Digest of the pointer and of the manifest it names. It identifies the
@@ -151,7 +151,7 @@ fn key_pointer(key: &RegKey) -> Result<String, String> {
     Ok(path)
 }
 
-/// Accepts a pointer as "another Mind Place", or fails closed.
+/// Accepts a pointer as "another Abadika", or fails closed.
 fn other_install(pointer: String) -> Result<OtherInstall, String> {
     let path = Path::new(&pointer);
     let on_disk = matches!(
@@ -270,7 +270,7 @@ fn publish_manifest(target: &Path, expected: &serde_json::Value) -> Result<(), S
 }
 
 fn expected_manifest(host: &Path) -> Result<serde_json::Value, String> {
-    mind_place_archive::native_host_manifest(host).map_err(|_| HOST_MISSING.to_owned())
+    abadika_archive::native_host_manifest(host).map_err(|_| HOST_MISSING.to_owned())
 }
 
 fn register_at(
@@ -433,8 +433,8 @@ mod browser_registration_tests {
     use super::*;
     use std::time::{SystemTime, UNIX_EPOCH};
 
-    const SHARED: &str = r"NativeMessagingHosts\com.mindplace.capture";
-    const EDGE: &str = r"EdgeNativeMessagingHosts\com.mindplace.capture";
+    const SHARED: &str = r"NativeMessagingHosts\com.abadika.capture";
+    const EDGE: &str = r"EdgeNativeMessagingHosts\com.abadika.capture";
 
     struct Fixture {
         _dir: tempfile::TempDir,
@@ -451,7 +451,7 @@ mod browser_registration_tests {
             let host = dir.path().join("bundled-capture-host.exe");
             fs::write(&host, b"synthetic executable only").unwrap();
             let base = format!(
-                r"Software\MindPlace_BRAVE_REG_01_Tests\{}-{}",
+                r"Software\Abadika_BRAVE_REG_01_Tests\{}-{}",
                 std::process::id(),
                 SystemTime::now()
                     .duration_since(UNIX_EPOCH)
@@ -515,18 +515,18 @@ mod browser_registration_tests {
                 before,
             )
         }
-        /// A manifest from another Mind Place folder, with its own helper path.
+        /// A manifest from another Abadika folder, with its own helper path.
         fn other_manifest(&self, folder: &str) -> PathBuf {
             let path = self._dir.path().join(folder).join("chrome.json");
             fs::create_dir_all(path.parent().unwrap()).unwrap();
-            let mut value = mind_place_archive::native_host_manifest(&self.host).unwrap();
-            value["path"] = serde_json::json!("C:\\old\\mind-place-capture-host.exe");
+            let mut value = abadika_archive::native_host_manifest(&self.host).unwrap();
+            value["path"] = serde_json::json!("C:\\old\\abadika-capture-host.exe");
             fs::write(&path, serde_json::to_vec(&value).unwrap()).unwrap();
             path
         }
         fn visible(&self, browser: &str) -> bool {
             let registry = if browser == "edge" { EDGE } else { SHARED };
-            let expected = mind_place_archive::native_host_manifest(&self.host).unwrap();
+            let expected = abadika_archive::native_host_manifest(&self.host).unwrap();
             inspect(
                 &self.roots(),
                 registry,
@@ -551,7 +551,7 @@ mod browser_registration_tests {
         }
         fn expected_file(&self, path: &Path) {
             fs::create_dir_all(path.parent().unwrap()).unwrap();
-            let expected = mind_place_archive::native_host_manifest(&self.host).unwrap();
+            let expected = abadika_archive::native_host_manifest(&self.host).unwrap();
             fs::write(path, serde_json::to_vec_pretty(&expected).unwrap()).unwrap();
         }
     }

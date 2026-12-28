@@ -200,9 +200,9 @@ for (const provider of ['claude', 'gemini']) {
       assert.equal(result.capture.capture_method, 'automatic-dom');
       assert.match(result.capture.warnings[0], /automatic.*no scrolling/i);
       assert.equal(read({ automatic: true, loadHistory: true }).ok, false);
-      window.__mindPlaceManualScroll = { operationId: 'manual' };
+      window.__abadikaManualScroll = { operationId: 'manual' };
       assert.match(read({ automatic: true }).error, /paused/);
-      delete window.__mindPlaceManualScroll;
+      delete window.__abadikaManualScroll;
       const marker = window.document.createElement('div');
       marker.setAttribute('role', 'status');
       marker.textContent = 'Temporary chat';
@@ -224,10 +224,10 @@ for (const provider of ['claude', 'gemini']) {
 }
 
 const observers = {
-  claude: { file: 'auto-observer-claude.js', global: '__mindPlaceAutoObserverClaude', answer: '[data-message-id="a1"] p',
+  claude: { file: 'auto-observer-claude.js', global: '__abadikaAutoObserverClaude', answer: '[data-message-id="a1"] p',
     replacement: '<div data-testid="user-message" data-message-id="new-u">New conversation</div>',
     other: 'https://claude.ai/chat/223e4567-e89b-12d3-a456-426614174000' },
-  gemini: { file: 'auto-observer-gemini.js', global: '__mindPlaceAutoObserverGemini', answer: '.markdown p',
+  gemini: { file: 'auto-observer-gemini.js', global: '__abadikaAutoObserverGemini', answer: '.markdown p',
     replacement: '<user-query data-message-id="new-u"><div class="query-text">New conversation</div></user-query>',
     other: 'https://gemini.google.com/app/ZyXw9876vuTs5432' },
 };
@@ -260,11 +260,11 @@ for (const provider of ['claude', 'gemini']) {
       const answer = fake.window.document.querySelector(observers[provider].answer);
       for (const text of ['A', 'An', 'Answer changed']) answer.textContent = text;
       await until(() => fake.calls.length === 2, 'batched loaded changes must be observed');
-      fake.window.__mindPlaceManualScroll = { operationId: 'manual' };
+      fake.window.__abadikaManualScroll = { operationId: 'manual' };
       answer.textContent = 'During manual job';
       await pause(60);
       assert.equal(fake.calls.length, 2, 'observer pauses during manual history loading');
-      delete fake.window.__mindPlaceManualScroll;
+      delete fake.window.__abadikaManualScroll;
       await until(() => fake.calls.length === 3, 'observer resumes after the manual job');
       assert.deepEqual([...fake.window.document.querySelectorAll('[style]')].map(element => element.tagName), [], 'observer must not edit page styles');
     } finally { fake.window.close(); }

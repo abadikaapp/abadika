@@ -1,7 +1,7 @@
 //! Authenticated owner-local capture IPC. The native host never loads a DEK.
+use abadika_archive::{extension_id, ArchiveError, Capture, Result, MAX_CAPTURE_BYTES};
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine as _};
 use hmac::{Hmac, Mac};
-use mind_place_archive::{extension_id, ArchiveError, Capture, Result, MAX_CAPTURE_BYTES};
 use serde::{Deserialize, Serialize};
 use sha2::Sha256;
 use std::{
@@ -151,10 +151,10 @@ fn invalid(message: &str) -> ArchiveError {
 }
 
 /// Shown to the person as is: it carries no path, key or operating-system code.
-pub const LOCKED_MESSAGE: &str = "Mind Place is locked or closed. Unlock Mind Place to save chats.";
+pub const LOCKED_MESSAGE: &str = "Abadika is locked or closed. Unlock Abadika to save chats.";
 pub const UNCONFIRMED_MESSAGE: &str =
-    "Mind Place did not confirm the save. Check the Archive before retrying.";
-pub const STORAGE_MESSAGE: &str = "Mind Place could not read or write its local storage.";
+    "Abadika did not confirm the save. Check the Archive before retrying.";
+pub const STORAGE_MESSAGE: &str = "Abadika could not read or write its local storage.";
 
 fn sign(key: &[u8; 32], nonce: &[u8], origin: &str, capture: &Capture) -> Result<Vec<u8>> {
     let payload = serde_json::to_vec(&(VERSION, nonce, origin, capture))?;

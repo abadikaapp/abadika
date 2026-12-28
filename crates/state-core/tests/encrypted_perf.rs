@@ -1,8 +1,8 @@
 #![cfg(feature = "sqlcipher-preview")]
 //! Synthetic SQLCipher vs plaintext Rust StateStore measurement; NOT a native
 //! owner-device SLA and not a replacement for independent security review.
-use mind_place_security::SecurityGate;
-use mind_place_state::{SourceDescriptor, SourceKey, StateStore};
+use abadika_security::SecurityGate;
+use abadika_state::{SourceDescriptor, SourceKey, StateStore};
 use std::{fs, path::Path, time::Instant};
 
 const COUNT: usize = 160;

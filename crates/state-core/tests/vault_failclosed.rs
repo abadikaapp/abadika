@@ -1,5 +1,5 @@
 //! MP-9B fail-closed compatibility: marker-present vaults cannot write cleartext SQLite.
-use mind_place_state::StateStore;
+use abadika_state::StateStore;
 use std::fs;
 
 #[test]

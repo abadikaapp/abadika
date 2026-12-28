@@ -22,22 +22,20 @@ mod vault_commands;
 
 use document_refresh::DocumentRefreshRegistry;
 
-use mind_place_archive::{
+use abadika_archive::{
     ArchiveStore, AssetResult, Conversation, ConversationSummary, ExportResult,
     GenericImportReceipt, ImportReceipt, SnapshotSummary, NATIVE_HOST_NAME,
 };
-use mind_place_index::documents::{
-    DocumentHit, DocumentIndex, DocumentIndexReport, DocumentPreview,
-};
-use mind_place_index::{
+use abadika_index::documents::{DocumentHit, DocumentIndex, DocumentIndexReport, DocumentPreview};
+use abadika_index::{
     vault_archive::{MemoryEvidenceChat, VaultCaptureStore},
     ContextInspection, ContextPack, ContextRequest, FetchInspection, FetchRequest, FetchResponse,
     GraphDirection, GraphKind, GraphNeighborhoodRequest, GraphNodeRef, IndexError, IndexStats,
     IndexStore, RetrievalRequest, RetrievalResponse, SearchHit, SearchInspection,
 };
-use mind_place_integration::transport::LocalMcpServer;
-use mind_place_security::{SecurityError, SecurityGate, SecurityStatus, UnlockLease};
-use mind_place_state::{DocumentRoot, MemoryInspectionDetail, RankedClaim, StateStore};
+use abadika_integration::transport::LocalMcpServer;
+use abadika_security::{SecurityError, SecurityGate, SecurityStatus, UnlockLease};
+use abadika_state::{DocumentRoot, MemoryInspectionDetail, RankedClaim, StateStore};
 use serde::Serialize;
 use std::{
     path::{Path, PathBuf},
@@ -76,7 +74,7 @@ struct AppState {
     // MP-R1-WP08 cloud-tier gateway session (listener + contained Funnel).
     gateway: Arc<Mutex<Option<cloud_gateway::GatewaySession>>>,
     // One authorization core per public name; keeps owner-only breakers.
-    gateway_oauth: Arc<Mutex<Option<Arc<mind_place_integration::oauth::OAuthCore>>>>,
+    gateway_oauth: Arc<Mutex<Option<Arc<abadika_integration::oauth::OAuthCore>>>>,
     gateway_sessions: Arc<std::sync::atomic::AtomicU64>,
     // Cancel flag of the owner import running in this process (MP-IMPORT-APP-01).
     running_import: import_commands::RunningImport,
@@ -104,7 +102,7 @@ struct SetupInfo {
     extension_id: String,
     native_host_name: String,
     registered_browsers: Vec<String>,
-    /// Browsers connected to another Mind Place that the owner may replace.
+    /// Browsers connected to another Abadika that the owner may replace.
     other_installs: Vec<OtherInstallInfo>,
     platform: String,
     legacy_available: bool,
@@ -153,7 +151,7 @@ fn owner_vault(state: &AppState) -> Option<Arc<VaultCaptureStore>> {
 fn open_owner_state(
     vault: &Option<Arc<VaultCaptureStore>>,
     path: &Path,
-) -> mind_place_index::Result<StateStore> {
+) -> abadika_index::Result<StateStore> {
     match vault {
         Some(vault) => vault.open_state_store(),
         None => Ok(StateStore::open(path)?),
@@ -163,7 +161,7 @@ fn open_owner_state(
 fn open_owner_index(
     vault: &Option<Arc<VaultCaptureStore>>,
     path: &Path,
-) -> mind_place_index::Result<IndexStore> {
+) -> abadika_index::Result<IndexStore> {
     match vault {
         Some(vault) => vault.open_index_store(),
         None => IndexStore::open(path),
@@ -173,7 +171,7 @@ fn open_owner_index(
 fn open_owner_document_index(
     vault: &Option<Arc<VaultCaptureStore>>,
     path: &Path,
-) -> mind_place_index::Result<DocumentIndex> {
+) -> abadika_index::Result<DocumentIndex> {
     match vault {
         Some(vault) => vault.open_document_index(),
         None => DocumentIndex::open(path),
@@ -186,7 +184,7 @@ fn open_owner_document_index(
 /// archive's own read fence; a source redaction cannot commit meanwhile.
 fn disclosure_fence(
     vault: &Option<Arc<VaultCaptureStore>>,
-) -> mind_place_index::Result<Option<mind_place_security::vault_fence::PrivacyReadGuard>> {
+) -> abadika_index::Result<Option<abadika_security::vault_fence::PrivacyReadGuard>> {
     vault
         .as_ref()
         .map(|vault| vault.disclosure_fence())
@@ -246,7 +244,7 @@ fn finish_unlocked(state: &AppState, lease: UnlockLease) -> Result<(), String> {
 }
 
 async fn blocking<T: Send + 'static>(
-    operation: impl FnOnce() -> mind_place_archive::Result<T> + Send + 'static,
+    operation: impl FnOnce() -> abadika_archive::Result<T> + Send + 'static,
 ) -> Result<T, String> {
     tauri::async_runtime::spawn_blocking(operation)
         .await
@@ -256,7 +254,7 @@ async fn blocking<T: Send + 'static>(
 
 async fn vaulted_blocking<T: Send + 'static>(
     state: &AppState,
-    operation: impl FnOnce(Arc<VaultCaptureStore>) -> mind_place_index::Result<T> + Send + 'static,
+    operation: impl FnOnce(Arc<VaultCaptureStore>) -> abadika_index::Result<T> + Send + 'static,
 ) -> Result<Option<T>, String> {
     let adapter = state
         .vault
@@ -281,7 +279,7 @@ async fn vaulted_blocking<T: Send + 'static>(
 
 async fn gated_blocking<T: Send + 'static>(
     state: &AppState,
-    operation: impl FnOnce() -> mind_place_archive::Result<T> + Send + 'static,
+    operation: impl FnOnce() -> abadika_archive::Result<T> + Send + 'static,
 ) -> Result<T, String> {
     let lease = begin_unlocked(state)?;
     let result = blocking(operation).await?;
@@ -291,7 +289,7 @@ async fn gated_blocking<T: Send + 'static>(
 
 async fn index_task<T: Send + 'static>(
     state: &AppState,
-    operation: impl FnOnce(UnlockLease, SecurityGate) -> mind_place_index::Result<T> + Send + 'static,
+    operation: impl FnOnce(UnlockLease, SecurityGate) -> abadika_index::Result<T> + Send + 'static,
 ) -> Result<T, String> {
     let lease = begin_unlocked(state)?;
     let security = state.security.clone();
@@ -309,8 +307,8 @@ fn serialized_archive_index_writer<T>(
     gate: &Mutex<()>,
     security: &SecurityGate,
     lease: UnlockLease,
-    operation: impl FnOnce() -> mind_place_index::Result<T>,
-) -> mind_place_index::Result<T> {
+    operation: impl FnOnce() -> abadika_index::Result<T>,
+) -> abadika_index::Result<T> {
     let _guard = gate.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
     security
         .validate_lease(lease)
@@ -329,8 +327,8 @@ fn read_pruning_stale_projection<T>(
     write_gate: &Mutex<()>,
     security: &SecurityGate,
     lease: UnlockLease,
-    read: impl Fn() -> mind_place_index::Result<T>,
-) -> mind_place_index::Result<T> {
+    read: impl Fn() -> abadika_index::Result<T>,
+) -> abadika_index::Result<T> {
     match read() {
         Err(IndexError::StaleGeneration) if vault.is_some() => {
             serialized_archive_index_writer(write_gate, security, lease, || {
@@ -355,7 +353,7 @@ fn read_pruning_stale_projection<T>(
 #[cfg(test)]
 mod legacy_redaction_gate_tests {
     use super::*;
-    use mind_place_state::{ClientCapability, SourceDescriptor, SourceKey};
+    use abadika_state::{ClientCapability, SourceDescriptor, SourceKey};
 
     #[test]
     fn legacy_archive_surfaces_are_refused_once_plaintext_state_has_a_tombstone() {
@@ -454,7 +452,7 @@ mod archive_index_writer_regression_tests {
 
 async fn read_memory_authority<T: Send + 'static>(
     state: &AppState,
-    operation: impl FnOnce(StateStore) -> mind_place_state::Result<T> + Send + 'static,
+    operation: impl FnOnce(StateStore) -> abadika_state::Result<T> + Send + 'static,
 ) -> Result<T, String> {
     let lease = begin_unlocked(state)?;
     let state_path = state.state_path.clone();
@@ -632,7 +630,7 @@ async fn read_archive_hive(
         // so visibility is enforced during seed resolution and traversal.
         let graph = open_owner_index(&vault, &index_path)?.graph_neighbors_visible_with_check(
             &query,
-            &mut mind_place_index::AuthorityVisibility(&authority),
+            &mut abadika_index::AuthorityVisibility(&authority),
             || {
                 security
                     .validate_lease(lease)
@@ -701,7 +699,7 @@ async fn get_archive_index_stats(state: State<'_, AppState>) -> Result<ArchiveIn
         // MP-9C: aggregates count visible sources only.
         let authority = open_owner_state(&vault, &state_path)?;
         let stats = open_owner_index(&vault, &index_path)?
-            .stats_visible(&mut mind_place_index::AuthorityVisibility(&authority))?;
+            .stats_visible(&mut abadika_index::AuthorityVisibility(&authority))?;
         Ok(ArchiveIndexStatus {
             stats,
             update: SEARCH.label(),
@@ -738,7 +736,7 @@ async fn search_archive_index(
                     &query,
                     include_history.unwrap_or(false),
                     limit.unwrap_or(20),
-                    &mut mind_place_index::AuthorityVisibility(&authority),
+                    &mut abadika_index::AuthorityVisibility(&authority),
                 )
             },
         )
@@ -769,7 +767,7 @@ async fn search_retrieval(
                 // Hidden rows never shape shortlist, ranking, scores or counts.
                 open_owner_index(&vault, &index_path)?.retrieve_filtered(
                     &request,
-                    &mut mind_place_index::AuthorityVisibility(&authority),
+                    &mut abadika_index::AuthorityVisibility(&authority),
                 )
             },
         )
@@ -879,7 +877,7 @@ async fn inspect_retrieval(
                             .validate_lease(lease)
                             .map_err(|_| IndexError::Revoked)
                     },
-                    &mut mind_place_index::AuthorityVisibility(&authority),
+                    &mut abadika_index::AuthorityVisibility(&authority),
                 )
             },
         )
@@ -1199,7 +1197,7 @@ async fn unlock_security(
             }
             if !vault_root.exists()
                 && matches!(
-                    mind_place_security::vault_first_run::FirstRunJournal::can_resume(
+                    abadika_security::vault_first_run::FirstRunJournal::can_resume(
                         &vault_root,
                         secret.as_bytes(),
                     ),
@@ -1715,7 +1713,7 @@ fn setup_info(state: &AppState) -> SetupInfo {
         archive_path: state.archive_root.display().to_string(),
         extension_path: state.extension_path.display().to_string(),
         host_path: state.host_path.display().to_string(),
-        extension_id: mind_place_archive::extension_id(),
+        extension_id: abadika_archive::extension_id(),
         native_host_name: NATIVE_HOST_NAME.into(),
         registered_browsers,
         other_installs,
@@ -1737,7 +1735,7 @@ fn register_extension(state: State<'_, AppState>, browser: String) -> Result<Set
     change_registration(&state, &browser, None)
 }
 
-/// The owner confirmed that this browser should leave the other Mind Place it is
+/// The owner confirmed that this browser should leave the other Abadika it is
 /// connected to. `token` comes from `other_installs`; a different state is refused.
 #[tauri::command]
 fn replace_extension_registration(
@@ -1796,15 +1794,15 @@ mod browser_registration_tests {
     fn native_host_registry_paths_are_browser_specific_and_unknown_browsers_rejected() {
         assert_eq!(
             registry_path("brave").as_deref(),
-            Some("Software\\Google\\Chrome\\NativeMessagingHosts\\com.mindplace.capture")
+            Some("Software\\Google\\Chrome\\NativeMessagingHosts\\com.abadika.capture")
         );
         assert_eq!(
             registry_path("chrome").as_deref(),
-            Some("Software\\Google\\Chrome\\NativeMessagingHosts\\com.mindplace.capture")
+            Some("Software\\Google\\Chrome\\NativeMessagingHosts\\com.abadika.capture")
         );
         assert_eq!(
             registry_path("edge").as_deref(),
-            Some("Software\\Microsoft\\Edge\\NativeMessagingHosts\\com.mindplace.capture")
+            Some("Software\\Microsoft\\Edge\\NativeMessagingHosts\\com.abadika.capture")
         );
         assert_eq!(registry_path("opera"), None);
         assert_eq!(registry_path("brave\\NativeMessagingHosts"), None);
@@ -1827,7 +1825,7 @@ fn require_nested_data_dir(root: &std::path::Path) -> Result<(), String> {
         .and_then(std::path::Path::parent)
         .is_none()
     {
-        return Err("MIND_PLACE_DATA_DIR must be at least two directories deep, for example D:\\mp-test\\profile\\archive-v1".into());
+        return Err("ABADIKA_DATA_DIR must be at least two directories deep, for example D:\\mp-test\\profile\\archive-v1".into());
     }
     Ok(())
 }
@@ -1857,7 +1855,7 @@ fn open_profile(root: PathBuf) -> Result<Profile, startup::StartFailure> {
     // pending an explicitly consented migration.
     let legacy_exists = root.exists() || state_path.exists() || index_path.exists();
     let vault_exists = data_dir.join("vault-v1.json").exists()
-        || mind_place_security::vault_first_run::FirstRunJournal::has_vault_evidence(&vault_root)
+        || abadika_security::vault_first_run::FirstRunJournal::has_vault_evidence(&vault_root)
             .map_err(|e| fail(e.code()))?;
     let store = if legacy_exists && !vault_exists {
         Some(ArchiveStore::open(&root).map_err(|_| fail("MP_START_ARCHIVE"))?)
@@ -1902,9 +1900,9 @@ fn open_window(app: &mut tauri::App, profile: Profile) -> Result<(), Box<dyn std
         .parent()
         .unwrap()
         .join(if cfg!(windows) {
-            "mind-place-capture-host.exe"
+            "abadika-capture-host.exe"
         } else {
-            "mind-place-capture-host"
+            "abadika-capture-host"
         });
     let extension_path = if cfg!(debug_assertions) {
         PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../extension")
@@ -1945,7 +1943,7 @@ fn open_window(app: &mut tauri::App, profile: Profile) -> Result<(), Box<dyn std
         legacy_path,
     });
     tauri::WebviewWindowBuilder::from_config(app, &app.config().app.windows[0])?
-        // Mind Place has no form that a browser should remember.
+        // Abadika has no form that a browser should remember.
         .general_autofill_enabled(false)
         // A saved chat may hold any link. No window opens inside the app.
         .on_new_window(|url, _features| {
@@ -1970,7 +1968,7 @@ fn main() {
     if let Some(code) = hosted_tunnel::maybe_run_supervisor_from_args() {
         std::process::exit(code);
     }
-    let root = mind_place_archive::data_root()
+    let root = abadika_archive::data_root()
         .unwrap_or_else(|_| startup::StartFailure::new("MP_START_DATA_FOLDER", None).exit());
     if require_nested_data_dir(&root).is_err() {
         startup::StartFailure::new("MP_START_DATA_FOLDER", Some(&root)).exit();
@@ -2240,8 +2238,8 @@ mod document_authority_regression_tests {
 #[cfg(test)]
 pub(crate) mod shutdown_race_regression_tests {
     use super::*;
-    use mind_place_capture_host::ipc::SessionDescriptor;
-    use mind_place_security::vault::{CryptoVault, RecoverySecret, VaultManifest};
+    use abadika_capture_host::ipc::SessionDescriptor;
+    use abadika_security::vault::{CryptoVault, RecoverySecret, VaultManifest};
     use std::{sync::mpsc, thread, time::Duration};
 
     const PASSWORD: &[u8] = b"synthetic-shutdown-concurrent-unlock";

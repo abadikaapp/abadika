@@ -92,7 +92,7 @@ jobs:
       - name: Check Rust format
         run: cargo fmt --all -- --check
       - name: Qualify real authorized document scale
-        run: cargo test --release -p mind-place-index --test document_scale_qualification qualifies_document_scale -- --ignored --exact --nocapture
+        run: cargo test --release -p abadika-index --test document_scale_qualification qualifies_document_scale -- --ignored --exact --nocapture
       - name: Validate exact-tier receipt
         shell: pwsh
         run: |
@@ -220,7 +220,7 @@ jobs:
         run: cargo fmt --all -- --check
       - name: Qualify real authorized document scale
         if: steps.recheck.outputs.run-heavy == 'true'
-        run: cargo test --release -p mind-place-index --test document_scale_qualification qualifies_document_scale -- --ignored --exact --nocapture
+        run: cargo test --release -p abadika-index --test document_scale_qualification qualifies_document_scale -- --ignored --exact --nocapture
       - name: Validate exact-tier receipt
         id: full-receipt
         if: steps.recheck.outputs.run-heavy == 'true'
@@ -328,7 +328,7 @@ jobs:
           rustup toolchain install 1.90.0 --profile minimal --component rustfmt --no-self-update
           rustup default 1.90.0
       - name: Measure encrypted document scale
-        run: cargo test --release --locked -p mind-place-index --features sqlcipher-preview --test document_scale_qualification reports_encrypted_document_scale -- --ignored --exact --nocapture
+        run: cargo test --release --locked -p abadika-index --features sqlcipher-preview --test document_scale_qualification reports_encrypted_document_scale -- --ignored --exact --nocapture
       - name: Upload encrypted report
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:

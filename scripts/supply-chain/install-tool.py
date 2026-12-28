@@ -31,7 +31,7 @@ def main():
     parser.add_argument("--destination", required=True, type=Path)
     args = parser.parse_args()
     pin = json.loads(Path(__file__).with_name("tools.json").read_text())[args.tool]
-    request = urllib.request.Request(pin["url"], headers={"User-Agent": "MindPlace-supply-chain"})
+    request = urllib.request.Request(pin["url"], headers={"User-Agent": "Abadika-supply-chain"})
     with urllib.request.urlopen(request, timeout=120) as response:
         payload = response.read(MAX_ARCHIVE + 1)
     binary = verified_binary(payload, pin)

@@ -6,7 +6,7 @@
  *   node scripts/mcp-local-read-setup.mjs guides [--check]
  *
  * `write` never overwrites an existing file and never writes a key: the configs only name the environment
- * variable (MIND_PLACE_MCP_TOKEN) that the user sets in their own shell.
+ * variable (ABADIKA_MCP_TOKEN) that the user sets in their own shell.
  */
 import fs from 'node:fs';
 import path from 'node:path';
@@ -16,7 +16,7 @@ import { GUIDE_FILES, LOCAL_READ_CLIENTS, assertReadOnlySetup, localReadSetup, r
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
 export function defaultBridgePath(env = process.env) {
-  return env.LOCALAPPDATA ? path.join(env.LOCALAPPDATA, 'MindPlace', 'bin', 'mcp-stdio-bridge.mjs') : null;
+  return env.LOCALAPPDATA ? path.join(env.LOCALAPPDATA, 'Abadika', 'bin', 'mcp-stdio-bridge.mjs') : null;
 }
 
 function option(args, name) {

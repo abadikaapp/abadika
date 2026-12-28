@@ -23,8 +23,8 @@ pub use registry::{
 
 use crate::mcp::{CloudAuthenticator, CloudPrincipal};
 use crate::{IntegrationError, Result};
-use mind_place_security::SecurityGate;
-use mind_place_state::{ClientCapability, StateStore};
+use abadika_security::SecurityGate;
+use abadika_state::{ClientCapability, StateStore};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 use std::collections::HashMap;
@@ -172,7 +172,7 @@ fn hex(bytes: &[u8]) -> String {
 /// operating system's random generator by [`random_token`], so there is nothing
 /// to guess offline. No password, PIN, name or other owner-chosen text can get
 /// here: any other shape is refused before hashing. The owner password is
-/// handled only by `mind-place-security` (Argon2id).
+/// handled only by `abadika-security` (Argon2id).
 fn random_token_hash(prefix: &str, token: &str) -> Option<String> {
     let digits = token.strip_prefix(prefix)?;
     if digits.len() != 64
@@ -786,7 +786,7 @@ impl OAuthCore {
         client_state_id: &str,
     ) -> Result<()> {
         if registry::parse_state_id(client_state_id).is_none() {
-            return Err(mind_place_state::StateError::InvalidValue.into());
+            return Err(abadika_state::StateError::InvalidValue.into());
         }
         // Purge first so no token outlives the registration, even briefly.
         self.inner()?.revoke_client(client_state_id);
@@ -841,7 +841,7 @@ impl OAuthCore {
             "resource": self.host.resource(),
             "authorization_servers": [self.host.issuer()],
             "bearer_methods_supported": ["header"],
-            "resource_name": "Mind Place"
+            "resource_name": "Abadika"
         })
     }
 

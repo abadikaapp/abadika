@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import { parseArgs } from 'node:util';
 import { sanitize } from './sanitize.mjs';
 
-const HELP = `Mind Place import sanitizer: structure-preserving, content-free copy of a real export.
+const HELP = `Abadika import sanitizer: structure-preserving, content-free copy of a real export.
 
 Usage:
   node scripts/import-sanitizer/cli.mjs --input <export> --output <sanitized> [options]
@@ -89,7 +89,7 @@ try {
   const { report } = result;
 
   const out = [];
-  out.push(`Mind Place import sanitizer: ${report.provider} ${report.inputKind}`);
+  out.push(`Abadika import sanitizer: ${report.provider} ${report.inputKind}`);
   out.push(`${bar('MEMBER')} ${bar('KIND')} ${bar('OUTPUT')} STATUS`);
   for (const member of report.members.slice(0, 200)) {
     const records = member.structure?.paths?.$?.array ? member.structure.records : null;

@@ -1,8 +1,8 @@
 //! Trusted desktop owner controls; never exposed through MCP.
 use super::{begin_unlocked, finish_unlocked, legacy_archive, owner_vault, AppState};
-use mind_place_integration::{transport::LocalMcpServer, ClientAuthority};
-use mind_place_security::{SecurityGate, UnlockLease};
-use mind_place_state::{ClientCapability, ClientRecord, StateError, StateStore};
+use abadika_integration::{transport::LocalMcpServer, ClientAuthority};
+use abadika_security::{SecurityGate, UnlockLease};
+use abadika_state::{ClientCapability, ClientRecord, StateError, StateStore};
 use serde::Serialize;
 use std::time::{Duration, Instant};
 use tauri::State;
@@ -86,7 +86,7 @@ fn open_with_bounded_wait<T>(
     security: &SecurityGate,
     lease: UnlockLease,
     wait: Duration,
-    mut open: impl FnMut() -> mind_place_index::Result<T>,
+    mut open: impl FnMut() -> abadika_index::Result<T>,
 ) -> Result<T, String> {
     let deadline = Instant::now() + wait;
     loop {
@@ -95,7 +95,7 @@ fn open_with_bounded_wait<T>(
             .map_err(super::security_error)?;
         match open() {
             Ok(authority) => return Ok(authority),
-            Err(mind_place_index::IndexError::State(StateError::Busy)) => {
+            Err(abadika_index::IndexError::State(StateError::Busy)) => {
                 let remaining = deadline.saturating_duration_since(Instant::now());
                 if remaining.is_zero() {
                     return Err("MP_MCP_AUTHORITY:Unavailable".into());
@@ -158,7 +158,7 @@ pub(super) async fn issue_local_mcp_reader(
     state: State<'_, AppState>,
     display_name: String,
 ) -> Result<McpReaderCredential, String> {
-    if mind_place_integration::clients::is_reserved_hosted_tunnel_name(&display_name) {
+    if abadika_integration::clients::is_reserved_hosted_tunnel_name(&display_name) {
         return Err("MP_MCP_CLIENT:This display name is reserved for the hosted tunnel".to_owned());
     }
     let lease = begin_unlocked(&state)?;
@@ -357,10 +357,8 @@ pub(super) async fn list_web_sharing_chats(
     let chats: Vec<SharingChat> = conversations
         .iter()
         .filter_map(|summary| {
-            let source_id = mind_place_index::conversation_source_id(
-                &summary.provider,
-                &summary.conversation_id,
-            )?;
+            let source_id =
+                abadika_index::conversation_source_id(&summary.provider, &summary.conversation_id)?;
             Some(SharingChat {
                 private: private.contains(&source_id),
                 source_id,
@@ -425,8 +423,7 @@ pub(super) async fn get_chat_private(
     provider: String,
     conversation_id: String,
 ) -> Result<Option<bool>, String> {
-    let Some(source_id) = mind_place_index::conversation_source_id(&provider, &conversation_id)
-    else {
+    let Some(source_id) = abadika_index::conversation_source_id(&provider, &conversation_id) else {
         return Ok(None);
     };
     let lease = begin_unlocked(&state)?;
@@ -446,7 +443,7 @@ pub(super) async fn set_chat_private(
     conversation_id: String,
     private: bool,
 ) -> Result<(), String> {
-    let source_id = mind_place_index::conversation_source_id(&provider, &conversation_id)
+    let source_id = abadika_index::conversation_source_id(&provider, &conversation_id)
         .ok_or("MP_MCP_GRANT:Cannot change private chats")?;
     let lease = begin_unlocked(&state)?;
     with_owner_authority(&state, lease, move |authority, security| {
@@ -467,7 +464,7 @@ pub(super) async fn set_chat_private(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use mind_place_index::IndexError;
+    use abadika_index::IndexError;
     use std::sync::atomic::{AtomicUsize, Ordering};
     use std::sync::Arc;
 
@@ -651,7 +648,7 @@ pub(super) async fn list_local_mcp_grantable_chats(
         with_owner_authority(&state, lease, move |authority, security| {
             let authority = ClientAuthority::new(authority, security);
             let unreadable = |_| "MP_MCP_GRANT:Could not list read access".to_string();
-            let private = if mind_place_integration::clients::is_cloud_client_id(&client_id) {
+            let private = if abadika_integration::clients::is_cloud_client_id(&client_id) {
                 authority.private_sources().map_err(unreadable)?
             } else {
                 Default::default()
@@ -671,7 +668,7 @@ pub(super) async fn list_local_mcp_grantable_chats(
         // Providers without a canonical source namespace are not readable
         // through MCP at all, so they are not offered.
         let Some(source_id) =
-            mind_place_index::conversation_source_id(&summary.provider, &summary.conversation_id)
+            abadika_index::conversation_source_id(&summary.provider, &summary.conversation_id)
         else {
             continue;
         };

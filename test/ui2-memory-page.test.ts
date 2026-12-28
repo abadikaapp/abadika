@@ -10,21 +10,21 @@ import { fenceUi2EpochInvoke, mountUi2Shell } from "../src/ui2/shell/shell.js";
 import { createUi2Pages } from "../src/ui2/shell/pages.js";
 
 const ARCHIVE_ID = `archive:v1:${"d".repeat(64)}`;
-const KEY_A = "mind-place/decision/host-rust";
+const KEY_A = "abadika/decision/host-rust";
 const KEY_B = "research/fact/eeg-order";
-const KEY_C = "mind-place/decision/host-go";
+const KEY_C = "abadika/decision/host-go";
 
 const LIST: CuratedMemoryList = {
   topics: [
-    { slug: "mind-place", name: "Mind Place", is_project: true, node_count: 2 },
+    { slug: "abadika", name: "Abadika", is_project: true, node_count: 2 },
     { slug: "research", name: "EEG Study", is_project: false, node_count: 1 },
   ],
   topics_truncated: false,
   items: [
     {
       key: KEY_A,
-      topic_slug: "mind-place",
-      topic_name: "Mind Place",
+      topic_slug: "abadika",
+      topic_name: "Abadika",
       kind: "decision",
       title: "Keep the capture host in Rust",
       summary: "Memory safety and low overhead.",
@@ -53,8 +53,8 @@ function detailOf(key: string): NodeDetail | null {
   if (key === KEY_A) {
     return {
       key: KEY_A,
-      topic_slug: "mind-place",
-      topic_name: "Mind Place",
+      topic_slug: "abadika",
+      topic_name: "Abadika",
       kind: "decision",
       title: "Keep the capture host in Rust",
       summary: "Memory safety and low overhead.",
@@ -192,14 +192,14 @@ function rig(options: RigOptions = {}) {
   return { dom, doc, page, calls, i18n, settle, rows, button, visibleText, details, navigated };
 }
 
-const RAW_ID = /src:v1:|archive:v1:|mind-place\/decision|research\/fact|[0-9a-f]{32,}|claude-haiku/;
+const RAW_ID = /src:v1:|archive:v1:|abadika\/decision|research\/fact|[0-9a-f]{32,}|claude-haiku/;
 
 test("lists curated memories in plain words, with topic chips and no raw identifiers", async () => {
   const r = rig();
   await r.settle();
-  assert.match(r.page.element.textContent ?? "", /What Mind Place has learned from your chats, in plain words/);
+  assert.match(r.page.element.textContent ?? "", /What Abadika has learned from your chats, in plain words/);
   assert.equal(r.rows().length, 2);
-  assert.match(r.rows()[0]!.textContent ?? "", /Keep the capture host in Rust.*Decision · Mind Place · Memory safety/s);
+  assert.match(r.rows()[0]!.textContent ?? "", /Keep the capture host in Rust.*Decision · Abadika · Memory safety/s);
   assert.equal(r.rows()[0]!.querySelector(".ui2-tag"), null, "an active memory carries no status tag");
   assert.match(r.rows()[1]!.querySelector(".ui2-tag")!.textContent ?? "", /Replaced/);
   assert.match(r.page.element.textContent ?? "", /2 memories/);
@@ -286,7 +286,7 @@ test("a memory opens in full from the same curated node: chats behind it, detail
   assert.equal(r.button("Suggest a correction (coming later)")!.disabled, true);
   const tech = detail.querySelector<HTMLDetailsElement>("[data-ui2-technical-details]")!;
   assert.equal(tech.open, false);
-  assert.match(tech.textContent ?? "", /mind-place\/decision\/host-rust/);
+  assert.match(tech.textContent ?? "", /abadika\/decision\/host-rust/);
   assert.doesNotMatch(text, RAW_ID);
   assert.doesNotMatch(r.doc.body.innerHTML.replace(tech.outerHTML, ""), RAW_ID);
   assert.equal(r.details.at(-1)?.title, "Keep the capture host in Rust");
@@ -442,7 +442,7 @@ test("destroy() clears the page, cancels a pending search and ignores late answe
 test("Memory speaks Indonesian and the shell mounts it at /memory", async () => {
   const r = rig({ locale: "id" });
   await r.settle();
-  assert.match(r.page.element.textContent ?? "", /Yang dipelajari Mind Place dari chatmu/);
+  assert.match(r.page.element.textContent ?? "", /Yang dipelajari Abadika dari chatmu/);
   assert.match(r.rows()[1]!.textContent ?? "", /Sudah diganti/);
   r.rows()[0]!.click();
   await r.settle();

@@ -150,7 +150,7 @@ async function retryDownload(operation) {
 async function request(url, accept, fetcher) {
   let response;
   try {
-    response = await fetcher(url, { headers: { Accept: accept, 'User-Agent': 'MindPlace-build' }, signal: AbortSignal.timeout(120_000) });
+    response = await fetcher(url, { headers: { Accept: accept, 'User-Agent': 'Abadika-build' }, signal: AbortSignal.timeout(120_000) });
   } catch (error) {
     throw new TransientDownloadError('Helper request failed', { cause: error });
   }

@@ -1,7 +1,7 @@
 //! Explicit Windows owner maintenance runtime. Never called by app startup,
 //! MCP, capture or a folder association. All desktop/daemon instances must exit.
 use crate::vault_legacy_migration::LegacyEncryptedConversion;
-use mind_place_security::{
+use abadika_security::{
     vault::{CryptoVault, RecoverySecret, VaultManifest},
     vault_migration::{ExplicitMigrationConsent, LegacyMigrationPreflight},
     Result, SecurityError, SecurityGate, UnlockLease,
@@ -27,14 +27,14 @@ impl OfflineLegacyRoot {
         if !root.is_absolute() {
             return Err(SecurityError::UnsafePath);
         }
-        mind_place_security::vault_migration::validate_owner_migration_path(root)?;
+        abadika_security::vault_migration::validate_owner_migration_path(root)?;
         let root = root.canonicalize()?;
         let mut handles = Vec::new();
         // FILE_SHARE_READ excludes every existing/future writer and replacement
         // handle. Converter readers use SQLite immutable read-only connections.
         for name in ["state.sqlite3", "index.sqlite3", "document-index.sqlite3"] {
             let path = root.join(name);
-            mind_place_security::vault_migration::validate_owner_migration_path(&path)?;
+            abadika_security::vault_migration::validate_owner_migration_path(&path)?;
             if path.exists() {
                 let file = OpenOptions::new().read(true).share_mode(1).open(path)?;
                 if !file.metadata()?.is_file() {
@@ -46,10 +46,10 @@ impl OfflineLegacyRoot {
             }
         }
         let archive = root.join("archive-v1");
-        mind_place_security::vault_migration::validate_owner_migration_path(&archive)?;
+        abadika_security::vault_migration::validate_owner_migration_path(&archive)?;
         if archive.exists() {
             let lock = archive.join(".archive.lock");
-            mind_place_security::vault_migration::validate_owner_migration_path(&lock)?;
+            abadika_security::vault_migration::validate_owner_migration_path(&lock)?;
             // Never create/repair legacy data as part of an offline preflight.
             let file = OpenOptions::new()
                 .read(true)
@@ -59,7 +59,7 @@ impl OfflineLegacyRoot {
             if !file.metadata()?.is_file() || file.metadata()?.len() != 0 {
                 return Err(SecurityError::InvalidConfig);
             }
-            mind_place_security::vault_migration::lock_legacy_archive(&file)?;
+            abadika_security::vault_migration::lock_legacy_archive(&file)?;
             handles.push(file);
         }
         Ok(Self {

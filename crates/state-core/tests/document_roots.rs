@@ -1,4 +1,4 @@
-use mind_place_state::{StateError, StateStore, VirtualDocumentPath, SCHEMA_VERSION};
+use abadika_state::{StateError, StateStore, VirtualDocumentPath, SCHEMA_VERSION};
 use rusqlite::Connection;
 use sha2::{Digest, Sha256};
 use std::{fs, path::Path};
@@ -308,7 +308,7 @@ fn schema_v3_migrates_without_adopting_historical_approved_roots() {
     let home = tempfile::tempdir().unwrap();
     let path = home.path().join("state.sqlite3");
     let db = Connection::open(&path).unwrap();
-    db.pragma_update(None, "application_id", mind_place_state::APPLICATION_ID)
+    db.pragma_update(None, "application_id", abadika_state::APPLICATION_ID)
         .unwrap();
     for (version, sql) in [
         (1, include_str!("../src/schema_v1.sql")),

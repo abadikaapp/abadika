@@ -1,6 +1,6 @@
 /**
  * Real provider-client drivers. Each driver launches the ACTUAL vendor client
- * (not a reimplementation) pointed at a Mind Place endpoint (normally the
+ * (not a reimplementation) pointed at an Abadika endpoint (normally the
  * recording proxy) and returns what the client printed. Evidence of what the
  * client did comes from the proxy log, not from the client's own words.
  *
@@ -17,7 +17,7 @@ import { safePreview, writeDebugArtifact } from './hygiene.mjs';
 import { ANTIGRAVITY_FILES, CLAUDE_CODE_FILES, antigravitySetup, assertReadOnlySetup, claudeCodeSetup } from '../lib/mcp-local-read-setup.mjs';
 
 export const TOKEN_ENV = 'MP_CONFORMANCE_TOKEN';
-// Distinct from any connector the account may already have (for example a hosted "mind_place" app).
+// Distinct from any connector the account may already have (for example a hosted "abadika" app).
 const SERVER_NAME = 'mpconformance';
 const BRIDGE_PATH = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', 'mcp-stdio-bridge.mjs');
 
@@ -55,7 +55,7 @@ export function antigravityHarnessSetup(url, bridgePath = BRIDGE_PATH) {
  * server mpconformance (only memory_fetch is available)" and sent zero tools/call requests, even though
  * tools/list was served. The default lazy mode (schema cached on disk, called through call_mcp_tool) works
  * for the unchanged tool catalog and is what a plain user configuration gets. Which tools may run is still
- * decided only by the session allowlist below and by Mind Place grants.
+ * decided only by the session allowlist below and by Abadika grants.
  */
 export function antigravityWorkspaceConfig(url, bridgePath = BRIDGE_PATH) {
   return antigravityHarnessSetup(url, bridgePath).files[ANTIGRAVITY_FILES.mcp];
@@ -63,7 +63,7 @@ export function antigravityWorkspaceConfig(url, bridgePath = BRIDGE_PATH) {
 
 /**
  * Antigravity session-only permission allowlist restricted strictly to the three
- * read-only Mind Place tools (never wildcard MCP access and never auto-approve all tools).
+ * read-only Abadika tools (never wildcard MCP access and never auto-approve all tools).
  */
 export function antigravitySessionSettings(url = 'http://127.0.0.1:43731/mcp') {
   return antigravityHarnessSetup(url).files[ANTIGRAVITY_FILES.settings];
@@ -81,7 +81,7 @@ function writeSetupFiles(setup, workDir) {
 /**
  * Gemini CLI project settings for one run. `trust` is explicitly false: provider-side per-server trust
  * (skipping the client's own tool-call confirmation) must never stand in for the owner's consent. What a
- * client may read is decided only by Mind Place's per-chat grants. The key is referenced by environment
+ * client may read is decided only by Abadika's per-chat grants. The key is referenced by environment
  * variable name, never written.
  */
 export function geminiProjectSettings(url) {
@@ -290,7 +290,7 @@ export const DRIVERS = {
       const allSecrets = [o.token, ...(o.secrets ?? [])];
       const env = { ...process.env, ...UPDATE_PAUSE_ENV.antigravity, [TOKEN_ENV]: o.token };
       // Workspace-only .agents/mcp_config.json pointing to the loopback stdio bridge (no global config writes,
-      // no CLI credential flags). Session-only --settings allowlists only the 3 read-only Mind Place tools.
+      // no CLI credential flags). Session-only --settings allowlists only the 3 read-only Abadika tools.
       // Both files come from the setup source, in the layout the user guide installs.
       const setup = antigravityHarnessSetup(o.url);
       writeSetupFiles(setup, o.workDir);

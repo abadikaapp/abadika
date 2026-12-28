@@ -2,11 +2,9 @@
 //! Only a disposable staging marker is mutated; evidence never includes extracted text.
 #[cfg(windows)]
 fn main() {
-    use mind_place_documents::{
-        extract_bytes, extract_with_check, DocumentFormat, ExtractionLimits,
-    };
-    use mind_place_index::documents::DocumentIndex;
-    use mind_place_state::{
+    use abadika_documents::{extract_bytes, extract_with_check, DocumentFormat, ExtractionLimits};
+    use abadika_index::documents::DocumentIndex;
+    use abadika_state::{
         DocumentObjectStore, DocumentScanner, ScanPolicy, StateStore, VirtualDocumentPath,
     };
     use serde_json::{json, Value};
@@ -69,13 +67,13 @@ fn main() {
         });
         let label = match &checked {
             Ok(_) => "checked_ok",
-            Err(mind_place_documents::ExtractionError::Limit("elapsed_millis")) => {
+            Err(abadika_documents::ExtractionError::Limit("elapsed_millis")) => {
                 "checked_elapsed_limit"
             }
-            Err(mind_place_documents::ExtractionError::Limit(_)) => "checked_other_limit",
-            Err(mind_place_documents::ExtractionError::Revoked) => "checked_revoked",
-            Err(mind_place_documents::ExtractionError::Invalid) => "checked_invalid",
-            Err(mind_place_documents::ExtractionError::Unsupported) => "checked_unsupported",
+            Err(abadika_documents::ExtractionError::Limit(_)) => "checked_other_limit",
+            Err(abadika_documents::ExtractionError::Revoked) => "checked_revoked",
+            Err(abadika_documents::ExtractionError::Invalid) => "checked_invalid",
+            Err(abadika_documents::ExtractionError::Unsupported) => "checked_unsupported",
         };
         item[label] = json!(item[label].as_u64().unwrap_or(0) + 1);
         item["checked_auth_calls"] =

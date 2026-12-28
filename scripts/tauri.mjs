@@ -34,7 +34,7 @@ export function stageProduct(source,output,extension,notices,license,helper,opti
  const verifiedBundle=helper?readVerifiedHelperBundle(helper.directory,helper.pin):null;
  fs.mkdirSync(output,{recursive:true});
  const exe=process.platform==='win32'?'.exe':'';
- for(const name of [`mind-place${exe}`,`mind-place-capture-host${exe}`]){
+ for(const name of [`abadika${exe}`,`abadika-capture-host${exe}`]){
   const file=path.join(source,name);if(!fs.statSync(file).isFile())throw new Error(`Missing product ${name}`);
   fs.copyFileSync(file,path.join(output,name));
  }
@@ -78,10 +78,10 @@ async function main(){
  const version=spawnSync('rustc',['-vV'],{encoding:'utf8',windowsHide:true});if(version.status!==0)throw new Error('Rust compiler is unavailable');
  const triple=version.stdout.match(/^host:\s*(.+)$/m)?.[1].trim();if(!triple)throw new Error('Cannot determine Rust target');
  const profile=operation==='build'?'release':'debug';
- await run('cargo',['build','-p','mind-place-capture-host',...(profile==='release'?['--release']:[])]);
+ await run('cargo',['build','-p','abadika-capture-host',...(profile==='release'?['--release']:[])]);
  const exe=process.platform==='win32'?'.exe':'';
  const source=path.join(root,'target',profile);fs.mkdirSync(path.join(root,'src-tauri/binaries'),{recursive:true});
- fs.copyFileSync(path.join(source,`mind-place-capture-host${exe}`),path.join(root,'src-tauri/binaries',`mind-place-capture-host-${triple}${exe}`));
+ fs.copyFileSync(path.join(source,`abadika-capture-host${exe}`),path.join(root,'src-tauri/binaries',`abadika-capture-host-${triple}${exe}`));
  await run(process.execPath,[path.join(root,'scripts/generate-notices.mjs')]);
  await run(process.execPath,[path.join(root,'node_modules/@tauri-apps/cli/tauri.js'),operation,...args]);
  if(operation==='build')stageProduct(source,path.join(root,'release',`${process.platform}-${process.arch}`),path.join(root,'extension'),path.join(root,'THIRD-PARTY-NOTICES.txt'),path.join(root,'LICENSE'));

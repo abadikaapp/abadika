@@ -1,4 +1,4 @@
-use mind_place_state::{
+use abadika_state::{
     serialize_ranked_context, ClaimEvidence, ClaimTransition, MemoryClaim, RankingMode,
     RankingPolicy, RelationKind, SourceDescriptor, SourceKey, StateError, StateStore,
 };

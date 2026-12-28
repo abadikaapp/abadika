@@ -162,7 +162,7 @@ export async function runRealClient(clientId, { startSession, log = () => {} }) 
     identity = observedClientIdentity(proxy.exchanges);
     const handshaken = r0.exs.some((e) => e.status === 200);
     if (r0.exs.length === 0 || !handshaken) {
-      // The client never reached the server: nothing can be concluded about Mind Place, so do not report FAIL cells.
+      // The client never reached the server: nothing can be concluded about Abadika, so do not report FAIL cells.
       notConnected = sanitizeBlocked({
         reason: r0.exs.length === 0 ? 'no request reached the listener' : `every request was refused (${[...new Set(r0.exs.map((e) => e.status))].join(',')}); the client did not deliver a valid credential`,
         requestsSeen: r0.exs.length,

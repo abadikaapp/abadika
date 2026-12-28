@@ -19,7 +19,7 @@
 //! pushed by the shell through [`set_sign_in_notice_text`]; only the app
 //! name is filled in here. Until the page has sent them, nothing is shown.
 use super::{begin_unlocked, AppState};
-use mind_place_integration::oauth::{ConsentDecision, OAuthCore};
+use abadika_integration::oauth::{ConsentDecision, OAuthCore};
 use serde::Deserialize;
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
@@ -27,7 +27,7 @@ use zeroize::Zeroizing;
 
 /// The Windows application user model id the installer's shortcut carries
 /// (the bundle identifier in `tauri.conf.json`).
-pub(crate) const TOAST_APP_ID: &str = "com.kaisabiyyi.mindplace";
+pub(crate) const TOAST_APP_ID: &str = "com.abadika.desktop";
 const APP_PLACEHOLDER: &str = "{app}";
 const MAX_TEXT_CHARS: usize = 200;
 const MAX_APP_NAME_CHARS: usize = 64;

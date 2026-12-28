@@ -4,14 +4,14 @@
 //! The zip writer below is deliberately small and explicit so hostile archives (traversal names,
 //! overlapping entries, lying sizes, bombs, zip64, multi-disk) can be built byte by byte.
 
-use flate2::write::DeflateEncoder;
-use flate2::{Compression, Crc};
-use mind_place_archive::historical::{
+use abadika_archive::historical::{
     ImportJobLimits, ImportJobReceipt, ImportMember, ImportPoint, ImportProgress, ManifestLimits,
     MemberKind, NoProgress, SourceImportRequest, SourceManifest,
 };
-use mind_place_archive::{ArchiveError, ArchiveStore, Result};
-use mind_place_security::{ImportAuthorizationCapability, SecurityGate};
+use abadika_archive::{ArchiveError, ArchiveStore, Result};
+use abadika_security::{ImportAuthorizationCapability, SecurityGate};
+use flate2::write::DeflateEncoder;
+use flate2::{Compression, Crc};
 use sha2::{Digest, Sha256};
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -1270,7 +1270,7 @@ fn a_zip_source_reached_through_a_symlink_is_refused() {
 // ---------- large synthetic export (memory probe, run by hand) ----------
 
 /// Streams a large synthetic ChatGPT export zip to disk without holding it in memory, then
-/// imports it. Run with `cargo test --release -p mind-place-archive --test zip_source_import --
+/// imports it. Run with `cargo test --release -p abadika-archive --test zip_source_import --
 /// --ignored --nocapture large_synthetic` while sampling the process's peak working set.
 /// `MP_IMPORT_PROBE_CONVERSATIONS` (default 20000) and `MP_IMPORT_PROBE_TEXT_BYTES` (default
 /// 16384) size the export.

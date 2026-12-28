@@ -1,8 +1,8 @@
 #![cfg(feature = "sqlcipher-preview")]
 //! MP-9B: prove product StateStore writes encrypted SQLCipher pages, not just an
 //! application-layer cipher that leaves SQLite and its WAL in plaintext.
-use mind_place_security::SecurityGate;
-use mind_place_state::{StateError, StateStore, VirtualDocumentPath};
+use abadika_security::SecurityGate;
+use abadika_state::{StateError, StateStore, VirtualDocumentPath};
 use std::fs;
 
 #[test]

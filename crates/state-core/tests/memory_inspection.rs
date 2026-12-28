@@ -1,4 +1,4 @@
-use mind_place_state::{
+use abadika_state::{
     ClaimEvidence, ClaimTransition, ClientCapability, MemoryClaim, MemoryWrite, RelationKind,
     SourceDescriptor, SourceKey, StateStore,
 };
@@ -240,7 +240,7 @@ fn ui2_bg02_unknown_malformed_and_forgotten_claims_all_answer_empty() {
 #[test]
 fn ui2_bg02_output_is_bounded() {
     let (_dir, db, _source) = fixture();
-    let evidence: Vec<ClaimEvidence> = (0..(mind_place_state::MAX_EVIDENCE_CONVERSATIONS + 5))
+    let evidence: Vec<ClaimEvidence> = (0..(abadika_state::MAX_EVIDENCE_CONVERSATIONS + 5))
         .map(|i| ClaimEvidence {
             source_ref: conversation(&db, &format!("mp-ui2-bg02-many-{i:02}")),
             evidence_kind: "support".into(),
@@ -261,6 +261,6 @@ fn ui2_bg02_output_is_bounded() {
         db.memory_evidence_conversations("claim:many")
             .unwrap()
             .len(),
-        mind_place_state::MAX_EVIDENCE_CONVERSATIONS
+        abadika_state::MAX_EVIDENCE_CONVERSATIONS
     );
 }

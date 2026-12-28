@@ -1,12 +1,12 @@
 [package]
-name = "mind-place-archive"
+name = "abadika-archive"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 
 [dependencies]
-mind-place-security = { path = "../security-core" }
+abadika-security = { path = "../security-core" }
 html5gum = { version = "=0.8.0", default-features = false }
 serde.workspace = true
 serde_json = { workspace = true, features = ["raw_value"] }

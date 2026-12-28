@@ -2,9 +2,9 @@
 //! This does not enable legacy archive, native capture or plaintext fallback.
 //! No remote MCP endpoints call these commands.
 use super::AppState;
-use mind_place_security::vault::RecoverySecret;
-use mind_place_security::{vault_first_run::FirstRunJournal, SecurityError};
-use mind_place_state::vault_bootstrap::PreparedFirstRunVault;
+use abadika_security::vault::RecoverySecret;
+use abadika_security::{vault_first_run::FirstRunJournal, SecurityError};
+use abadika_state::vault_bootstrap::PreparedFirstRunVault;
 use std::sync::{Arc, Mutex};
 use tauri::State;
 use zeroize::Zeroizing;
@@ -36,7 +36,7 @@ pub(super) async fn begin_vault_setup(
         let configured = security.status().configured;
         // Checked before anything is written, so a short password cannot
         // leave an intent that only it could resume.
-        if !configured && secret.chars().count() < mind_place_security::MIN_NEW_SECRET_CHARS {
+        if !configured && secret.chars().count() < abadika_security::MIN_NEW_SECRET_CHARS {
             return Err(super::security_error(SecurityError::WeakSecret));
         }
         if configured {
@@ -193,7 +193,7 @@ pub(super) async fn create_vault_online_backup(
     state: State<'_, AppState>,
     destination: String,
     generation: u64,
-) -> Result<mind_place_security::vault_backup::BackupMetadata, String> {
+) -> Result<abadika_security::vault_backup::BackupMetadata, String> {
     if state.store.is_some() {
         return Err("MP_VAULT_ENCRYPTED_OWNER_ONLY".into());
     }

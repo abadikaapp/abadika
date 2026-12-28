@@ -18,7 +18,7 @@ for(const line of tree.stdout.split(/\r?\n/)){
  if(match)activeCrates.add(`${match[1]}@${match[2]}`);
 }
 const packages=JSON.parse(metadata.stdout).packages.filter(p=>p.source&&activeCrates.has(`${p.name}@${p.version}`));
-const sections=[`Mind Place ${product.version} — third-party source and license notices\n\nRust dependencies include locked product/build dependencies for the target platform. Frontend notices include the production dependency closure. Development-only tooling is not distributed.`];
+const sections=[`Abadika ${product.version} — third-party source and license notices\n\nRust dependencies include locked product/build dependencies for the target platform. Frontend notices include the production dependency closure. Development-only tooling is not distributed.`];
 function licenseFiles(dir,depth=0){
  const out=[];
  for(const entry of fs.readdirSync(dir,{withFileTypes:true})){

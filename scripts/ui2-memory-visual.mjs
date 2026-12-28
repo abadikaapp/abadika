@@ -69,7 +69,7 @@ const PAGE_HTML = `<!DOCTYPE html>
     };
     const chats = [
       { id: "archive:v1:" + "a".repeat(64), provider: "chatgpt", title: "Capture host: Rust or Go?", captured_at: "2026-11-09T10:00:00Z", message_count: 12, evidence_kind: "support" },
-      { id: "archive:v1:" + "b".repeat(64), provider: "claude", title: "Mind-place save testing", captured_at: "2026-10-24T10:00:00Z", message_count: 4, evidence_kind: "support" },
+      { id: "archive:v1:" + "b".repeat(64), provider: "claude", title: "Abadika save testing", captured_at: "2026-10-24T10:00:00Z", message_count: 4, evidence_kind: "support" },
     ];
     const node = {
       key: "sibambo/decision/rust-port", topic_slug: "sibambo", topic_name: "Sibambo", kind: "decision",

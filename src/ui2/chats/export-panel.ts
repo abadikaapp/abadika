@@ -46,7 +46,7 @@ function trimTrailingDotsAndSpaces(value: string): string {
 
 function suggestedFileName(title: string): string {
   const cleaned = trimTrailingDotsAndSpaces(title.replace(/[<>:"/\\|?*\u0000-\u001f]/g, "_")).slice(0, 80);
-  return (cleaned || "mind-place") + ".md";
+  return (cleaned || "abadika") + ".md";
 }
 
 /**

@@ -41,7 +41,7 @@ const PAGE_HTML = `<!DOCTYPE html>
     const claim = (n, statement, at) => ({ claim: { id: id(n), statement, revision: 1, status: "active", recorded_at_ms: at, evidence: [] } });
     const chat = (n, title, provider, captured_at, completeness = "complete") => ({ id: id(n), provider, title, captured_at, completeness });
     const MEMS = [
-      claim(1, "Mind Place keeps everything on this computer unless you share it.", Date.parse("2026-11-20")),
+      claim(1, "Abadika keeps everything on this computer unless you share it.", Date.parse("2026-11-20")),
       claim(2, "The capture host stays in Rust for memory safety.", Date.parse("2026-11-18")),
       claim(3, "Thesis draft is due in March; the methods chapter comes first.", Date.parse("2026-11-12")),
       claim(4, "Prefer a calm monochrome palette with one soft amber for warnings.", Date.parse("2026-11-02")),
@@ -63,7 +63,7 @@ const PAGE_HTML = `<!DOCTYPE html>
         case "get_setup": return { registered_browsers: empty ? [] : ["chrome"] };
         case "get_local_mcp_status": return { running: false };
         case "search_archive_index": return CHATS.filter((c) => has(c.title)).map((c, n) => ({ archive_id: id(n), title: c.title, snippet: "Stay with Rust. The host runs briefly and handles untrusted input from the browser." }));
-        case "read_constellation": return { nodes: q.includes("rust") ? [{ title: "Capture host in Rust", topic_name: "Mind Place" }] : [] };
+        case "read_constellation": return { nodes: q.includes("rust") ? [{ title: "Capture host in Rust", topic_name: "Abadika" }] : [] };
         case "search_document_index": return q.includes("rust") ? [{ uri: "docs/" + id(9) + "/Papers/rust-safety-notes.md", snippet: "Rust prevents use-after-free at compile time." }] : [];
         case "get_cloud_gateway_status": return { waiting: [] };
         default: return undefined;

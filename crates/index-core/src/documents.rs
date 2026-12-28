@@ -2,13 +2,13 @@
 //! Only explicit owner-triggered rescans create generations; searches revalidate
 //! current authoritative heads AND live source bytes before disclosing snippets.
 use crate::{configure, safe_path, IndexError, Result};
-use mind_place_documents::{
+use abadika_documents::{
     extract_with_check, DocumentFormat, ExtractionError, ExtractionLimits, EXTRACTOR_REVISION,
 };
-use mind_place_security::{
+use abadika_security::{
     vault::CryptoVault, vault_fence::VaultWriterFence, SecurityGate, UnlockLease,
 };
-use mind_place_state::{
+use abadika_state::{
     CipherKey, DocumentObjectStore, DocumentScanner, DocumentStepTimings, ScanPolicy, StateError,
     StateStore, StepClock, VirtualDocumentPath,
 };
@@ -220,8 +220,8 @@ impl DocumentIndex {
     pub fn open_encrypted(
         path: impl AsRef<Path>,
         raw_key: [u8; 32],
-        gate: &mind_place_security::SecurityGate,
-        lease: mind_place_security::UnlockLease,
+        gate: &abadika_security::SecurityGate,
+        lease: abadika_security::UnlockLease,
     ) -> Result<Self> {
         Self::open_internal(path, Some(CipherKey::new(raw_key, gate, lease)))
     }
@@ -279,7 +279,7 @@ impl DocumentIndex {
         path: impl AsRef<Path>,
         cipher_key: Option<std::sync::Arc<CipherKey>>,
     ) -> Result<Self> {
-        let reports = mind_place_security::database_damage_reports();
+        let reports = abadika_security::database_damage_reports();
         let path = path.as_ref().to_owned();
         let parent = path.parent().ok_or(IndexError::UnsafePath)?;
         safe_path(parent)?;

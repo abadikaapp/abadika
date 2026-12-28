@@ -1,4 +1,4 @@
-use mind_place_archive::{ArchiveStore, ImportReceipt};
+use abadika_archive::{ArchiveStore, ImportReceipt};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 use std::{fs, path::PathBuf};

@@ -3,14 +3,14 @@
 //! Synthetic data only. This proves the server contract through
 //! `mcp::dispatch`; it is not evidence about a real Claude client (the real
 //! client L-gate is separate and NOT_RUN here).
-use mind_place_archive::{ArchiveStore, Capture, Message};
-use mind_place_index::{conversation_source_id, IndexStore};
-use mind_place_integration::{
+use abadika_archive::{ArchiveStore, Capture, Message};
+use abadika_index::{conversation_source_id, IndexStore};
+use abadika_integration::{
     extract_char_span, mcp, register_issued_plan, sha256_span_digest, write_tool_catalog,
     ClientAuthority, IntegrationCore, IssuedClient, WriteToolName,
 };
-use mind_place_security::SecurityGate;
-use mind_place_state::{
+use abadika_security::SecurityGate;
+use abadika_state::{
     AssertionSource, ClientCapability, CnfRecord, CuratedNodeKind, CurationProfile,
     CurationRunStage, CurationWriteFence, EvidenceSpan, GenerationStatus, NewTopic,
     NewTopicMembership, StateStore, TopicMemberKind, TopicMemberRole, MAX_OPEN_DRAFTS_PER_CLIENT,

@@ -2,9 +2,7 @@
 //! so a tombstone committed there could race an in-flight legacy read. Source
 //! redaction and every forget step therefore refuse plaintext state outright;
 //! no tombstone can appear under a running legacy read.
-use mind_place_state::{
-    ClientCapability as Cap, SourceDescriptor, SourceKey, StateError, StateStore,
-};
+use abadika_state::{ClientCapability as Cap, SourceDescriptor, SourceKey, StateError, StateStore};
 
 #[test]
 fn plaintext_state_refuses_redaction_and_every_forget_step() {

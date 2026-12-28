@@ -1,14 +1,14 @@
-use mind_place_archive::{ArchiveStore, Capture, Message};
-use mind_place_index::{conversation_source_id, IndexStore};
-use mind_place_integration::{
+use abadika_archive::{ArchiveStore, Capture, Message};
+use abadika_index::{conversation_source_id, IndexStore};
+use abadika_integration::{
     build_curation_plan, compute_plan_sha256, extract_char_span, ingest_curation_submissions, mcp,
     sha256_span_digest, tool_catalog, ClientAuthority, ConflictReason, CurationIngestRequest,
     CurationPlanRequest, CurationSubmission, IntegrationCore, IntegrationError, RejectionReason,
     ToolName,
 };
-use mind_place_security::SecurityGate;
-use mind_place_state::SourceScope;
-use mind_place_state::{
+use abadika_security::SecurityGate;
+use abadika_state::SourceScope;
+use abadika_state::{
     AssertionSource, AttrValue, ClientCapability, CnfRecord, CuratedEdgeRel, CuratedNodeKind,
     CurationProfile, EvidenceSpan, GenerationStatus, NewTopic, NewTopicMembership, StateStore,
     TopicIndexRequest, TopicMemberKind, TopicMemberRole,
@@ -949,8 +949,8 @@ fn parallel_shards_converge_by_key_and_alias_and_detect_base_rev_conflicts() {
 #[cfg(feature = "vault-mcp")]
 #[test]
 fn vault_redacted_source_is_excluded_from_plan_index_and_rejected_at_ingest() {
-    use mind_place_index::vault_archive::VaultCaptureStore;
-    use mind_place_security::vault::CryptoVault;
+    use abadika_index::vault_archive::VaultCaptureStore;
+    use abadika_security::vault::CryptoVault;
 
     let temp = tempfile::tempdir().unwrap();
     let security = SecurityGate::open(temp.path().join("security.json")).unwrap();
@@ -1045,7 +1045,7 @@ fn vault_redacted_source_is_excluded_from_plan_index_and_rejected_at_ingest() {
             proposal: None,
         },
         &mut || Ok(()),
-        &mut mind_place_index::AuthorityVisibility(&state),
+        &mut abadika_index::AuthorityVisibility(&state),
         None,
     )
     .unwrap();
@@ -1498,7 +1498,7 @@ fn hosted_tunnel_client_cannot_receive_a_curation_grant() {
         assert!(matches!(
             owner.grant_curation_topic(&tunnel.client.id, TOPIC),
             Err(IntegrationError::Authority(
-                mind_place_state::StateError::InvalidValue
+                abadika_state::StateError::InvalidValue
             ))
         ));
     }
@@ -1536,7 +1536,7 @@ fn hosted_tunnel_client_cannot_receive_a_curation_grant() {
     assert!(matches!(
         owner.grant_curation_topic(&worker.client.id, TOPIC),
         Err(IntegrationError::Authority(
-            mind_place_state::StateError::InvalidValue
+            abadika_state::StateError::InvalidValue
         ))
     ));
     assert!(owner.curation_topics(&worker.client.id).unwrap().is_empty());

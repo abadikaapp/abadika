@@ -157,9 +157,9 @@ function rig(options: RigOptions = {}) {
 }
 
 function oneChat(over: Partial<ConversationSummary> = {}, messages?: Message[], captureOver: Partial<Capture> = {}) {
-  const s = summary(1, { title: "Mind-place save testing", provider: "claude", ...over });
+  const s = summary(1, { title: "Abadika save testing", provider: "claude", ...over });
   const msgs = messages ?? [
-    msg(1, "user", "this chat is for mind-place save testing"),
+    msg(1, "user", "this chat is for abadika save testing"),
     msg(2, "assistant", "Claude responded: Got it, this chat is set aside for your testing.\n\nWhat would you like to try first?\njust now"),
   ];
   return { s, conv: conversation(s, msgs, captureOver, snap(11)) };
@@ -175,7 +175,7 @@ test("lists saved chats with provider chips, one calm row each, and no identifie
   const r = rig({
     summaries: [
       summary(1, { provider: "chatgpt", title: "Capture host: Rust or Go?" }),
-      summary(2, { provider: "claude", title: "Mind-place save testing", completeness: "partial" }),
+      summary(2, { provider: "claude", title: "Abadika save testing", completeness: "partial" }),
       summary(3, { provider: "chatgpt", title: "K-Means notes" }),
     ],
   });
@@ -185,7 +185,7 @@ test("lists saved chats with provider chips, one calm row each, and no identifie
   const chips = [...r.page.element.querySelectorAll<HTMLButtonElement>(".ui2-chip")].map((c) => c.textContent);
   assert.deepEqual(chips, ["All", "ChatGPT", "Claude", "Gemini"]);
   assert.equal(r.rows().length, 3);
-  assert.match(r.rows()[1]!.textContent ?? "", /Mind-place save testing.*Claude · Nov 1, 2026.*Partial/s);
+  assert.match(r.rows()[1]!.textContent ?? "", /Abadika save testing.*Claude · Nov 1, 2026.*Partial/s);
   assert.equal(r.page.element.querySelectorAll(".ui2-tag").length, 1, "only the partial chat carries a tag");
   assert.doesNotMatch(r.doc.body.innerHTML, /src:v1:|sha256|rev_|conv-/);
   assert.match(text, /Showing 1 to 3 of 3/);
@@ -404,7 +404,7 @@ test("a lock during the import is refused by the epoch fence and shown in plain 
   current = false; // the owner locks while the import runs
   release();
   await settle();
-  assert.match(dlg.textContent ?? "", /Import did not finish.*Mind Place locked/s);
+  assert.match(dlg.textContent ?? "", /Import did not finish.*Abadika locked/s);
   assert.doesNotMatch(doc.body.innerHTML, /MP_UI_SESSION_EXPIRED/);
   // Once locked, the fence refuses any further call before it reaches the backend.
   const before = calls.length;
@@ -603,10 +603,10 @@ test("the reader is a chat: owner on the right, assistant on the left, provider 
   await openFirst(r);
   const reader = r.page.element.querySelector(".ui2-chats-reader")!;
   assert.ok(reader, "reader mounted");
-  assert.equal(reader.querySelector("h1")?.textContent, "Mind-place save testing");
+  assert.equal(reader.querySelector("h1")?.textContent, "Abadika save testing");
   assert.equal(reader.querySelectorAll(".ui2-chats-user").length, 1);
   assert.equal(reader.querySelectorAll(".ui2-chats-ai").length, 1);
-  assert.match(reader.querySelector(".ui2-chats-user")?.textContent ?? "", /this chat is for mind-place save testing/);
+  assert.match(reader.querySelector(".ui2-chats-user")?.textContent ?? "", /this chat is for abadika save testing/);
   assert.equal(reader.querySelector(".ui2-chats-avatar")?.textContent, "C");
   const aiText = reader.querySelector(".ui2-chats-ai")?.textContent ?? "";
   assert.match(aiText, /Got it, this chat is set aside/);
@@ -616,7 +616,7 @@ test("the reader is a chat: owner on the right, assistant on the left, provider 
   assert.match(conv.capture.messages[1]!.text, /^Claude responded: Got it/);
   assert.match(conv.capture.messages[1]!.text, /just now$/);
   // The shell was told the title; the list is hidden but kept.
-  assert.equal(r.details.at(-1)?.title, "Mind-place save testing");
+  assert.equal(r.details.at(-1)?.title, "Abadika save testing");
   assert.equal(r.page.element.querySelector<HTMLElement>(".ui2-stack[hidden]") !== null, true);
   // Default view carries no ids: they live only inside Technical details.
   const leaves = [...r.doc.querySelectorAll("*")].filter((e) => e.children.length === 0 && /src:v1:|[0-9a-f]{64}/.test(e.textContent ?? ""));
@@ -776,7 +776,7 @@ test("a partial copy: one banner sentence, and Why? opens Info on Completeness t
   const aside = r.page.element.querySelector<HTMLElement>(".ui2-chats-aside")!;
   assert.equal(aside.hidden, false);
   assert.equal(r.doc.activeElement?.textContent, "Completeness");
-  assert.match(aside.textContent ?? "", /Mind Place never scrolls on its own/);
+  assert.match(aside.textContent ?? "", /Abadika never scrolls on its own/);
   // Notes written while saving are only inside Technical details.
   const note = [...aside.querySelectorAll("code")].find((c) => /dom-not-fully-loaded/.test(c.textContent ?? ""))!;
   assert.ok(note.closest("[data-ui2-technical-details]"));
@@ -877,7 +877,7 @@ test("Copy copies the same words the reader shows and says Copied; a failed copy
   ok.button("Copy")!.click();
   await ok.settle();
   assert.equal(ok.written.length, 1);
-  assert.match(ok.written[0]!, /^You\nthis chat is for mind-place save testing\n\nAssistant\nGot it/);
+  assert.match(ok.written[0]!, /^You\nthis chat is for abadika save testing\n\nAssistant\nGot it/);
   assert.doesNotMatch(ok.written[0]!, /Claude responded|just now/);
   assert.ok(ok.button("Copied"), "label confirms the copy");
   ok.page.destroy();
@@ -992,7 +992,7 @@ test("a language change repaints list and reader in place without reading the ar
   assert.ok(r.button("Kenapa?"));
   assert.match(r.page.element.textContent ?? "", /Salinan ini mungkin kehilangan beberapa pesan/);
   assert.equal(r.calls.filter((c) => c.command === "read_conversation").length, readsBefore);
-  assert.match(r.page.element.querySelector(".ui2-chats-user")?.textContent ?? "", /this chat is for mind-place save testing/, "chat text is never translated");
+  assert.match(r.page.element.querySelector(".ui2-chats-user")?.textContent ?? "", /this chat is for abadika save testing/, "chat text is never translated");
   r.page.destroy();
 });
 
@@ -1040,18 +1040,18 @@ test("inside the shell: breadcrumb reads Home > Archive > title, the page owns t
 
   doc.querySelector<HTMLButtonElement>("button.ui2-list-row")!.click();
   await settle();
-  assert.deepEqual(crumbs(), ["Home", "Archive", "Mind-place save testing"]);
+  assert.deepEqual(crumbs(), ["Home", "Archive", "Abadika save testing"]);
   assert.equal(doc.querySelectorAll("h1").length, 1, "one heading: the chat title");
-  assert.equal(doc.querySelector("h1")?.textContent, "Mind-place save testing");
+  assert.equal(doc.querySelector("h1")?.textContent, "Abadika save testing");
   assert.equal(doc.activeElement, doc.querySelector("h1"), "focus lands on the chat title");
   assert.equal(shell.getRoute().path, "/archive", "no chat id in the route");
-  assert.doesNotMatch(dom.window.location.href, /src:v1:|Mind-place/);
+  assert.doesNotMatch(dom.window.location.href, /src:v1:|Abadika/);
 
   // The Archive crumb goes back to the list.
   doc.querySelectorAll<HTMLButtonElement>(".ui2-breadcrumb-link")[1]!.click();
   assert.deepEqual(crumbs(), ["Home", "Archive"]);
   assert.equal(doc.querySelector("h1")?.textContent, "Archive");
-  assert.equal(doc.activeElement?.textContent?.includes("Mind-place save testing"), true, "focus returns to the chat row");
+  assert.equal(doc.activeElement?.textContent?.includes("Abadika save testing"), true, "focus returns to the chat row");
 
   // Choosing Archive in the sidebar while a chat is open also returns to the list.
   doc.querySelector<HTMLButtonElement>("button.ui2-list-row")!.click();

@@ -55,7 +55,7 @@ const PAGE_HTML = `<!DOCTYPE html>
     const clients = [
       { id: "client:v1:1", display_name: "Claude Code", state: "enabled", policy_revision: 2 },
       { id: "client:v1:2", display_name: "Antigravity", state: "enabled", policy_revision: 1 },
-      { id: "client:v1:tunnel", display_name: "Mind Place hosted tunnel (ephemeral read-only)", state: "enabled", policy_revision: 1 },
+      { id: "client:v1:tunnel", display_name: "Abadika hosted tunnel (ephemeral read-only)", state: "enabled", policy_revision: 1 },
       { id: "client:v1:old", display_name: "Old experiment", state: "revoked", policy_revision: 4 },
     ];
     const remoteClients = [

@@ -1,4 +1,4 @@
-use mind_place_state::{
+use abadika_state::{
     AssertionSource, CnfRecord, CurationProfile, DocumentMetadata, DocumentObjectStore,
     EvidenceSpan, MembershipStatus, MemoryClaim, NewCurationGeneration, NewTopic,
     NewTopicMembership, SourceDescriptor, SourceKey, StateError, StateStore, TopicMemberKind,
@@ -119,9 +119,9 @@ fn project_is_unified_topic_with_work_state_without_duplicates() {
     let (_dir, db, _, _) = setup();
     let proj_topic = db
         .create_topic(&NewTopic {
-            id: "topic:mind-place",
-            slug: "mind-place",
-            name: "Mind Place",
+            id: "topic:abadika",
+            slug: "abadika",
+            name: "Abadika",
             parent_topic_id: None,
             is_project: true,
             work_status: Some(TopicWorkStatus::Active),
@@ -131,11 +131,11 @@ fn project_is_unified_topic_with_work_state_without_duplicates() {
     assert!(proj_topic.is_project);
     assert_eq!(proj_topic.work_status, Some(TopicWorkStatus::Active));
     assert_eq!(
-        db.get_project("topic:mind-place").unwrap().unwrap().name,
-        "Mind Place"
+        db.get_project("topic:abadika").unwrap().unwrap().name,
+        "Abadika"
     );
     assert_eq!(
-        db.get_topic_by_slug("mind-place").unwrap(),
+        db.get_topic_by_slug("abadika").unwrap(),
         Some(proj_topic.clone())
     );
 
@@ -272,7 +272,7 @@ fn many_to_many_topic_memberships_enforce_provenance_fks_and_supersession() {
         "shard-0",
         &[CnfRecord::Upsert {
             key: "sibambo/concept/bom-core".into(),
-            kind: mind_place_state::CuratedNodeKind::Concept,
+            kind: abadika_state::CuratedNodeKind::Concept,
             title: "BOM Core".into(),
             summary: "Core calculation engine".into(),
             body: None,

@@ -52,7 +52,7 @@ function isRemoteClient(client: { id: string }): boolean {
 }
 
 /** Reserved ephemeral hosted-tunnel credential (Amendment A L4): keeps default-deny per-chat grants. */
-const HOSTED_TUNNEL_CLIENT_NAME = "mind place hosted tunnel (ephemeral read-only)";
+const HOSTED_TUNNEL_CLIENT_NAME = "abadika hosted tunnel (ephemeral read-only)";
 function isHostedTunnelClient(client: { display_name: string }): boolean {
   return client.display_name.trim().toLowerCase() === HOSTED_TUNNEL_CLIENT_NAME;
 }
@@ -62,7 +62,7 @@ function isHostedTunnelClient(client: { display_name: string }): boolean {
  * credential handling are the same as the classic screen: the key is shown
  * once, never stored, and cleared when the page is left or the app locks
  * (the shell destroys the page). A running listener is "sharing is on", never
- * "connected": nothing here verifies a client actually reached Mind Place.
+ * "connected": nothing here verifies a client actually reached Abadika.
  */
 export function createAiAccessSection(deps: AiAccessDeps): ConnectionsSection {
   const { doc, i18n, invoke } = deps;

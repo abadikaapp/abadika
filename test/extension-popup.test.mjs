@@ -87,7 +87,7 @@ test('only an explicit click performs a one-shot DOM read and sends the native s
 
   assert.equal(fake.injected, 1);
   assert.equal(fake.nativeRequests.length, 1);
-  assert.equal(fake.nativeRequests[0].host, 'com.mindplace.capture');
+  assert.equal(fake.nativeRequests[0].host, 'com.abadika.capture');
   assert.deepEqual(Object.keys(fake.nativeRequests[0].request).sort(), ['capture', 'operation', 'protocol']);
   assert.equal(fake.nativeRequests[0].request.protocol, 1);
   assert.equal(fake.nativeRequests[0].request.operation, 'save');
@@ -276,7 +276,7 @@ test('reports missing native host setup and uncertain acknowledgement truthfully
   first.dom.window.document.querySelector('#save').click();
   await first.controller.whenIdle();
   assert.match(first.dom.window.document.querySelector('#status').textContent, /native host is unavailable/i);
-  assert.match(first.dom.window.document.querySelector('#status').textContent, /Mind Place/i);
+  assert.match(first.dom.window.document.querySelector('#status').textContent, /Abadika/i);
 
   const neverAcknowledges = new Promise(() => {});
   const uncertain = makeChrome({ page, nativeReply: neverAcknowledges });

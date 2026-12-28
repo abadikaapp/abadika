@@ -11,20 +11,20 @@ import { renderGateStartupFailure } from "./security.js";
 import type { ArchiveUpdates } from "./ui2/chats/page.js";
 
 const root = document.querySelector<HTMLElement>("#app");
-if (!root) throw new Error("Mind Place reader root was not found.");
+if (!root) throw new Error("Abadika reader root was not found.");
 
 const tauriInvoke: Invoke = <T>(command: string, args?: Record<string, unknown>) => invoke<T>(command, args);
 
 // Emitted by the desktop after a browser capture commits (see native_capture_ipc.rs).
 const archiveUpdates: ArchiveUpdates = (listener) => {
   // Without the signal the list still reloads with its Refresh button.
-  const stop = listen("mind-place://archive-updated", () => listener()).catch(() => () => {});
+  const stop = listen("abadika://archive-updated", () => listener()).catch(() => () => {});
   return () => { void stop.then((unlisten) => unlisten()); };
 };
 
 // Emitted by the desktop after it locks on its own (see auto_lock.rs).
 const autoLocks = (listener: () => void) => {
-  const stop = listen("mind-place://auto-locked", () => listener()).catch(() => () => {});
+  const stop = listen("abadika://auto-locked", () => listener()).catch(() => () => {});
   return () => { void stop.then((unlisten) => unlisten()); };
 };
 

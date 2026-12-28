@@ -24,7 +24,7 @@ function exchange({ id = turnKey, position = 0, unitAttribute = 'data-content-se
 }
 
 function run(html) {
-  const dom = new JSDOM(`<title>Mind Place Plan</title>${html}`, { url, runScripts: 'outside-only' });
+  const dom = new JSDOM(`<title>Abadika Plan</title>${html}`, { url, runScripts: 'outside-only' });
   dom.window.TextEncoder = TextEncoder;
   try { return dom.window.eval(`(${captureConversation.toString()})()`); }
   finally { dom.window.close(); }

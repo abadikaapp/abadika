@@ -1,4 +1,4 @@
-use mind_place_state::{
+use abadika_state::{
     ClaimEvidence, ClaimTransition, MemoryClaim, SourceDescriptor, SourceKey, StateError,
     StateStore,
 };

@@ -1,5 +1,5 @@
 [package]
-name = "mind-place-documents"
+name = "abadika-documents"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

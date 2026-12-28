@@ -108,7 +108,7 @@ export function renderMatrixMarkdown(matrix) {
   lines.push('');
   lines.push(`Source SHA: \`${matrix.sha}\` · generated ${matrix.generated_at}`);
   lines.push('');
-  lines.push(`Product under test: mind-place.exe sha256 \`${matrix.executable_sha256}\`, product source tree id \`${matrix.product_tree_id}\`, conformance harness tree id \`${matrix.harness_tree_id ?? 'n/a'}\`. Every PASS or FAIL cell ran at exactly this commit with exactly this harness and product (enforced by the validator). The commit that records this matrix adds only the documentation and receipts under \`docs/qualification/mcp-parity/\`.`);
+  lines.push(`Product under test: abadika.exe sha256 \`${matrix.executable_sha256}\`, product source tree id \`${matrix.product_tree_id}\`, conformance harness tree id \`${matrix.harness_tree_id ?? 'n/a'}\`. Every PASS or FAIL cell ran at exactly this commit with exactly this harness and product (enforced by the validator). The commit that records this matrix adds only the documentation and receipts under \`docs/qualification/mcp-parity/\`.`);
   lines.push('');
   lines.push('Store under test: packaged encrypted vault populated with disposable synthetic captures.');
   lines.push('');

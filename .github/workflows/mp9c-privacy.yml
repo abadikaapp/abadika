@@ -36,22 +36,22 @@ jobs:
       - name: Formatting
         run: cargo fmt --all -- --check
       - name: Cross-process privacy lock regressions
-        run: cargo test --locked -p mind-place-security --lib vault_fence -- --nocapture
+        run: cargo test --locked -p abadika-security --lib vault_fence -- --nocapture
       - name: Source redaction and evidence persistence
-        run: cargo test --locked -p mind-place-state --features sqlcipher-preview --test source_redaction -- --nocapture
+        run: cargo test --locked -p abadika-state --features sqlcipher-preview --test source_redaction -- --nocapture
       - name: State-core full regression (identity, memory, private scopes)
-        run: cargo test --locked -p mind-place-state -- --nocapture
+        run: cargo test --locked -p abadika-state -- --nocapture
       - name: Owner-bound one-time forget, shared source and restart regressions
-        run: cargo test --locked -p mind-place-state --features sqlcipher-preview --test source_forget -- --nocapture
+        run: cargo test --locked -p abadika-state --features sqlcipher-preview --test source_forget -- --nocapture
       - name: Deterministic encrypted capture/redaction interleaving and restart
-        run: cargo test --locked -p mind-place-index --features sqlcipher-preview --lib privacy_capture_race_tests -- --nocapture
+        run: cargo test --locked -p abadika-index --features sqlcipher-preview --lib privacy_capture_race_tests -- --nocapture
       - name: Existing encrypted archive interruption and readback
-        run: cargo test --locked -p mind-place-index --features sqlcipher-preview --test vault_capture_encrypted -- --nocapture
+        run: cargo test --locked -p abadika-index --features sqlcipher-preview --test vault_capture_encrypted -- --nocapture
       - name: Encrypted MCP synthetic capability and revocation
-        run: cargo test --locked -p mind-place-integration --features vault-mcp --test mcp_vault -- --nocapture
+        run: cargo test --locked -p abadika-integration --features vault-mcp --test mcp_vault -- --nocapture
       - name: MCP stale-index redaction filter (no existence oracle) and client authority
-        run: cargo test --locked -p mind-place-integration --test clients -- --nocapture
+        run: cargo test --locked -p abadika-integration --test clients -- --nocapture
       - name: Legacy encrypted migration interruption and restart
-        run: cargo test --locked -p mind-place-index --features sqlcipher-preview --test vault_migration_restart -- --nocapture
+        run: cargo test --locked -p abadika-index --features sqlcipher-preview --test vault_migration_restart -- --nocapture
       - name: Archive Hive custody and search/count visibility regressions
-        run: cargo test --locked -p mind-place-index --features sqlcipher-preview --test privacy_visibility -- --nocapture
+        run: cargo test --locked -p abadika-index --features sqlcipher-preview --test privacy_visibility -- --nocapture

@@ -54,7 +54,7 @@ const PAGE_HTML = `<!DOCTYPE html>
 
     const topics = [
       { slug: "pour-over", name: "V60 Pour-over", is_project: false, node_count: 3 },
-      { slug: "mind-place", name: "Mind Place", is_project: true, node_count: 1 },
+      { slug: "abadika", name: "Abadika", is_project: true, node_count: 1 },
     ];
     const graph = {
       topics,
@@ -63,7 +63,7 @@ const PAGE_HTML = `<!DOCTYPE html>
         { key: "pour-over/decision/ratio", topic_slug: "pour-over", topic_name: "V60 Pour-over", kind: "decision", title: "1:16 brew ratio", summary: "15 g coffee to 240 ml water at 93 C.", status: "active", degree: 2 },
         { key: "pour-over/fact/bloom", topic_slug: "pour-over", topic_name: "V60 Pour-over", kind: "fact", title: "45-second bloom", summary: "Start with 45 ml water to degas light roasts.", status: "active", degree: 1 },
         { key: "pour-over/concept/grind", topic_slug: "pour-over", topic_name: "V60 Pour-over", kind: "concept", title: "Medium-fine grind", summary: "Target a 2:45 to 3:00 total drawdown.", status: "superseded", degree: 1 },
-        { key: "mind-place/decision/rust", topic_slug: "mind-place", topic_name: "Mind Place", kind: "decision", title: "Keep capture host in Rust", summary: "Predictable memory use and single native binary.", status: "active", degree: 0 },
+        { key: "abadika/decision/rust", topic_slug: "abadika", topic_name: "Abadika", kind: "decision", title: "Keep capture host in Rust", summary: "Predictable memory use and single native binary.", status: "active", degree: 0 },
       ],
       edges: [
         { from_key: "pour-over/decision/ratio", rel: "depends_on", to_key: "pour-over/fact/bloom" },

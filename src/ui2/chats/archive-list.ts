@@ -11,7 +11,7 @@ import { providerKey, providerName } from "./format.js";
 export const ARCHIVE_PAGE_SIZE = 50;
 
 /**
- * "chat": when the conversation happened. "saved": when Mind Place last saved it.
+ * "chat": when the conversation happened. "saved": when Abadika last saved it.
  */
 export type ArchiveSort = "chat" | "saved";
 

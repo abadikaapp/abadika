@@ -40,7 +40,7 @@ test("first run confirms and creates a secret before opening the reader", async 
   };
 
   await mountSecurityGate({ root, invoke, onUnlocked: () => { opened += 1; } });
-  assert.match(root.textContent ?? "", /Protect Mind Place/);
+  assert.match(root.textContent ?? "", /Protect Abadika/);
   assert.match(root.textContent ?? "", /new archive is encrypted with your password. It cannot stop malware/i);
 
   const input = root.querySelector<HTMLInputElement>("#security-secret")!;
@@ -379,7 +379,7 @@ test("MP-UI2-12: reload while unlocked revokes the orphaned vault session, then 
   assert.equal(backend.state.locked, true, "the gate is only shown over a confirmed native lock");
   assert.equal(backend.state.sessionPresent, false);
   assert.equal(opened, 0, "a reload never reopens the archive without the secret");
-  assert.equal(root.querySelector("#security-title")?.textContent, "Mind Place is locked");
+  assert.equal(root.querySelector("#security-title")?.textContent, "Abadika is locked");
   assert.equal(root.querySelector<HTMLElement>("#security-confirm-row")?.hidden, true);
 
   root.querySelector<HTMLInputElement>("#security-secret")!.value = backend.secret;

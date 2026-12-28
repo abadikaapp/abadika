@@ -1,5 +1,5 @@
 //! MP-R1-WP07: Constellation projection, node detail and staged-generation review.
-use mind_place_state::{
+use abadika_state::{
     AssertionSource, CnfRecord, ConstellationGraph, ConstellationQuery, CuratedEdgeRel,
     CuratedMemoryQuery, CuratedNodeKind, CuratedNodeStatus, CurationProfile, EvidenceSpan,
     NewCurationGeneration, NewTopic, ReviewChange, ReviewReason, SourceDescriptor, SourceKey,

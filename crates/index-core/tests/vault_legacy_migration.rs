@@ -1,15 +1,15 @@
 #![cfg(feature = "sqlcipher-preview")]
 //! Offline synthetic-only owner-consented recovery qualification.
-use mind_place_archive::{ArchiveStore, Capture};
-use mind_place_index::{
+use abadika_archive::{ArchiveStore, Capture};
+use abadika_index::{
     vault_archive::VaultCaptureStore, vault_legacy_migration::LegacyEncryptedConversion,
 };
-use mind_place_security::{
+use abadika_security::{
     vault::CryptoVault,
     vault_migration::{ExplicitMigrationConsent, LegacyMigrationPreflight},
     SecurityGate,
 };
-use mind_place_state::StateStore;
+use abadika_state::StateStore;
 use sha2::{Digest, Sha256};
 use std::fs;
 

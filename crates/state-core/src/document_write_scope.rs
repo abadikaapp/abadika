@@ -219,8 +219,7 @@ mod tests {
     #[test]
     fn a_reused_encrypted_connection_checks_the_unlock_epoch() {
         let dir = tempfile::tempdir().unwrap();
-        let gate =
-            mind_place_security::SecurityGate::open(dir.path().join("security.json")).unwrap();
+        let gate = abadika_security::SecurityGate::open(dir.path().join("security.json")).unwrap();
         let secret = b"synthetic full-length secret";
         gate.initialize(secret).unwrap();
         let lease = gate.require_unlocked().unwrap();

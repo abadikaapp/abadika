@@ -19,8 +19,8 @@ export function parseGeminiConversationUrl(value) {
 export function captureGeminiConversation(options = {}) {
   const fail = error => ({ ok: false, error });
   if (options.automatic && options.loadHistory) return fail('Automatic saving is loaded-only and cannot scroll.');
-  if (options.automatic && globalThis.__mindPlaceManualScroll) return fail('Automatic saving is paused during manual history loading.');
-  if (!options.loadHistory && globalThis.__mindPlaceManualScroll) return fail('A manual capture is already in progress.');
+  if (options.automatic && globalThis.__abadikaManualScroll) return fail('Automatic saving is paused during manual history loading.');
+  if (!options.loadHistory && globalThis.__abadikaManualScroll) return fail('A manual capture is already in progress.');
   if (globalThis.self !== globalThis.top) return fail('Only top-frame capture is allowed.');
   if (!globalThis.document || !globalThis.location) return fail('No readable Gemini conversation is active.');
   const MAX_MESSAGES = 10_000;
@@ -98,7 +98,7 @@ export function captureGeminiConversation(options = {}) {
     if (['span', 'small'].includes(tag) && node !== root && relativeClock.test(node.textContent?.trim() ?? '')) return true;
     if (['script', 'style', 'noscript', 'button', 'input', 'textarea', 'select', 'time', 'template'].includes(tag)) return true;
     // Screen-reader-only speaker labels ("You said", "Gemini said") are not authored text.
-    if (node.hasAttribute('inert') || node.matches('.sr-only,.cdk-visually-hidden,.visually-hidden,[class*="visually-hidden" i],.screen-reader-only,[data-mind-place-capture]')) return true;
+    if (node.hasAttribute('inert') || node.matches('.sr-only,.cdk-visually-hidden,.visually-hidden,[class*="visually-hidden" i],.screen-reader-only,[data-abadika-capture]')) return true;
     // The whole turn is read, so its toolbars, avatar, icons and footer are excluded here.
     if (node.matches('message-actions,model-thoughts,bard-avatar,tts-control,mat-icon,.avatar-gutter,.response-container-footer,.action-button,.feedback-buttons,.mat-icon-button,hallucination-disclaimer,[class*="disclaimer" i],[data-test-id*="disclaimer" i],[data-test-id^="action" i],[data-test-id*="-action" i]')) return true;
     if (node.matches('[data-testid*="timestamp" i],[data-testid*="relative-time" i],[data-testid*="message-time" i],[data-state="tooltip"],[role="tooltip"]')) return true;
@@ -389,7 +389,7 @@ export function captureGeminiConversation(options = {}) {
     const info = chipInfo(chip);
     return info.artifact ? `[Artifact: ${info.label.replace(/[[\]]/g, '')}]` : '';
   };
-  const excluded = 'nav,aside,.thoughts,.model-thoughts,model-thoughts,message-actions,bard-avatar,.avatar-gutter,.response-container-footer,[data-test-id*="thought" i],[aria-label*="thinking" i],[contenteditable="true"],[data-mind-place-capture]';
+  const excluded = 'nav,aside,.thoughts,.model-thoughts,model-thoughts,message-actions,bard-avatar,.avatar-gutter,.response-container-footer,[data-test-id*="thought" i],[aria-label*="thinking" i],[contenteditable="true"],[data-abadika-capture]';
 
   // ---- Message discovery and identity ----------------------------------------
   const surface = () => [...document.querySelectorAll('main,[role="main"],infinite-scroller,.conversation-container')]
@@ -399,7 +399,7 @@ export function captureGeminiConversation(options = {}) {
     if (!root) return [];
     const candidates = [];
     for (const element of root.querySelectorAll('user-query,model-response')) {
-      if (!visible(element) || element.closest('nav,aside,[data-mind-place-capture]')) continue;
+      if (!visible(element) || element.closest('nav,aside,[data-abadika-capture]')) continue;
       if (element.parentElement?.closest('user-query,model-response')) continue;
       candidates.push({ element, role: element.tagName.toLowerCase() === 'user-query' ? 'user' : 'assistant' });
     }
@@ -497,7 +497,7 @@ export function captureGeminiConversation(options = {}) {
     if (!messages.length) return fail('No readable Gemini turns were found (Gemini page structure may have changed); nothing was saved.');
     if (turnDerived) addWarning('Some Gemini identities are derived from rendered turn containers; provider message IDs are not verified.');
     if (fallback) addWarning('Some Gemini turns had no stable DOM ID; their identities are content fingerprints, so repeated identical turns or their order cannot be verified.');
-    if (messages.some(message => message.attachments.some(attachment => attachment.source_url))) addWarning('Remote media are stored as references only; Mind Place does not download them during capture.');
+    if (messages.some(message => message.attachments.some(attachment => attachment.source_url))) addWarning('Remote media are stored as references only; Abadika does not download them during capture.');
     if (messages.some(message => message.attachments.some(attachment => attachment.unavailable_reason))) addWarning('Some media could not be copied and are recorded with an unavailable reason.');
     let title = (document.title ?? '').replace(/\s*[-–|]\s*(?:Google\s+)?Gemini\s*$/i, '').trim();
     if (!title || /^(?:Google\s+)?Gemini$/i.test(title)) title = messages.find(m => m.role === 'user')?.text.slice(0, 120) ?? 'Gemini conversation';
@@ -516,7 +516,7 @@ export function captureGeminiConversation(options = {}) {
   // ---- Bounded manual history job (MP-ADR-019 D3) ------------------------------
   // Everything needed by this async job stays in the serialized isolated-world function.
   return (async () => {
-    const stateKey = '__mindPlaceManualScroll';
+    const stateKey = '__abadikaManualScroll';
     if (globalThis[stateKey]) return fail('Another manual capture is already loading in this tab.');
     const operationId = String(options.operationId ?? 'manual');
     const state = { operationId, stop: false, cancelled: false };
@@ -648,7 +648,7 @@ export function captureGeminiConversation(options = {}) {
     // Spinners and skeletons are weak signs: they may belong to something else on the
     // page, so they extend the wait at the top only, and never past a fixed limit.
     const looksLoading = () => [...scroller.querySelectorAll('.animate-spin,.animate-pulse,[class*="spinner" i],[class*="skeleton" i],[data-testid*="loading" i]')]
-      .some(element => !element.closest('[data-mind-place-capture]') && element.getClientRects().length > 0 && getComputedStyle(element).visibility !== 'hidden');
+      .some(element => !element.closest('[data-abadika-capture]') && element.getClientRects().length > 0 && getComputedStyle(element).visibility !== 'hidden');
     // Ends early as soon as older messages arrive; otherwise it waits out the patience.
     // Returns true when the hard limit ended the wait. That limit keeps running across
     // visits to the top until a new message is collected, so a height that keeps
@@ -703,23 +703,23 @@ export function captureGeminiConversation(options = {}) {
     };
     try {
       panel = document.createElement('aside');
-      panel.setAttribute('data-mind-place-capture', operationId);
-      panel.setAttribute('aria-label', 'Mind Place manual capture');
+      panel.setAttribute('data-abadika-capture', operationId);
+      panel.setAttribute('aria-label', 'Abadika manual capture');
       const dark = Boolean(globalThis.matchMedia?.('(prefers-color-scheme: dark)').matches);
       const tone = dark ? { surface: '#111113', fg: '#f4f4f5', line: '#27272a', strong: '#3f3f46', accent: '#f4f4f5', onAccent: '#09090b' }
         : { surface: '#ffffff', fg: '#18181b', line: '#e4e4e7', strong: '#d4d4d8', accent: '#18181b', onAccent: '#fafafa' };
       panel.style.cssText = `box-sizing:border-box;position:fixed;z-index:2147483647;right:16px;bottom:16px;max-width:min(360px,calc(100vw - 32px));padding:16px;border:1px solid ${tone.line};border-radius:10px;background:${tone.surface};color:${tone.fg};font:14px/1.45 Inter,system-ui,sans-serif;box-shadow:0 12px 40px rgba(9,9,11,0.14);`;
       const heading = document.createElement('strong');
-      heading.textContent = labels.title ?? 'Mind Place · manual capture';
+      heading.textContent = labels.title ?? 'Abadika · manual capture';
       progress = document.createElement('p');
       progress.setAttribute('role', 'status');
       progress.setAttribute('aria-live', 'polite');
       const stop = document.createElement('button');
-      stop.setAttribute('data-mind-place-stop', '');
+      stop.setAttribute('data-abadika-stop', '');
       stop.textContent = labels.stop ?? 'Stop & save';
       stop.addEventListener('click', () => { state.stop = true; stop.disabled = true; });
       const cancel = document.createElement('button');
-      cancel.setAttribute('data-mind-place-cancel', '');
+      cancel.setAttribute('data-abadika-cancel', '');
       cancel.textContent = labels.cancel ?? 'Cancel';
       cancel.addEventListener('click', () => { state.cancelled = true; cancel.disabled = true; });
       for (const button of [stop, cancel]) button.style.cssText = `margin:4px 8px 0 0;padding:8px 12px;border:1px solid ${tone.strong};border-radius:7px;background:${tone.surface};color:${tone.fg};font:inherit;cursor:pointer;`;

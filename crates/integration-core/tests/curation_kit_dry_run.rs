@@ -4,16 +4,16 @@
 //! The kit side (`test/curation-kit.test.mjs`) turns the drafted records of
 //! `test/fixtures/curation-kit/dry-run.json` into CNF v1 lines (character
 //! spans, SHA-256, canonical keys) and pins them in `expected-cnf.json`. This
-//! test feeds exactly those lines to Mind Place: they must be accepted, the
+//! test feeds exactly those lines to Abadika: they must be accepted, the
 //! cross-shard duplicate must come back as a conflict (WP05 keeps the first),
 //! the owner publishes, and a one-node refresh stages a patch while a stale
 //! patch is held as a conflict. Synthetic data only; this is not evidence about
 //! a real Claude Code or Antigravity run (that `L` gate is separate).
-use mind_place_archive::{ArchiveStore, Capture, Message};
-use mind_place_index::{conversation_source_id, IndexStore};
-use mind_place_integration::{mcp, ClientAuthority, IntegrationCore, IssuedClient};
-use mind_place_security::SecurityGate;
-use mind_place_state::{
+use abadika_archive::{ArchiveStore, Capture, Message};
+use abadika_index::{conversation_source_id, IndexStore};
+use abadika_integration::{mcp, ClientAuthority, IntegrationCore, IssuedClient};
+use abadika_security::SecurityGate;
+use abadika_state::{
     AssertionSource, ClientCapability, NewTopic, NewTopicMembership, StateStore, TopicMemberKind,
     TopicMemberRole,
 };

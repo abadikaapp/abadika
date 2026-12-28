@@ -1,16 +1,16 @@
-//! How much disk Mind Place uses, and clearing the browser cache
+//! How much disk Abadika uses, and clearing the browser cache
 //! (MP-R1-WP09.8, D3).
 //!
 //! Clearing asks WebView2 to drop its own disk cache. It never deletes a file by
 //! path, so it cannot reach the archive, and it keeps the saved preferences.
 use crate::{index_task, AppState};
-use mind_place_index::IndexError;
+use abadika_index::IndexError;
 use serde::Serialize;
 use std::path::{Path, PathBuf};
 use tauri::{Manager, State};
 
 /// Bytes on disk. `search` is what a rebuild can make again; `archive` is
-/// everything else Mind Place keeps, older copies included.
+/// everything else Abadika keeps, older copies included.
 #[derive(Serialize)]
 pub(crate) struct StorageUse {
     archive: u64,

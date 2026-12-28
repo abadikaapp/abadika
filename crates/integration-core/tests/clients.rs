@@ -1,10 +1,10 @@
-use mind_place_archive::{ArchiveStore, Capture, Message};
-use mind_place_index::IndexStore;
-use mind_place_integration::{
+use abadika_archive::{ArchiveStore, Capture, Message};
+use abadika_index::IndexStore;
+use abadika_integration::{
     mcp::Tier, ClientAuthority, IntegrationCore, IntegrationError, ToolBatch, ToolCall, ToolName,
 };
-use mind_place_security::SecurityGate;
-use mind_place_state::{ClientCapability as Cap, StateStore};
+use abadika_security::SecurityGate;
+use abadika_state::{ClientCapability as Cap, StateStore};
 use serde_json::json;
 use sha2::Digest;
 
@@ -310,10 +310,10 @@ fn hosted_tunnel_client_display_name_is_reserved_for_ephemeral_path() {
     let f = Fixture::new();
     f.unlock();
     for reserved in [
-        mind_place_integration::clients::HOSTED_TUNNEL_CLIENT_NAME.to_owned(),
+        abadika_integration::clients::HOSTED_TUNNEL_CLIENT_NAME.to_owned(),
         format!(
             "  {}  ",
-            mind_place_integration::clients::HOSTED_TUNNEL_CLIENT_NAME.to_uppercase()
+            abadika_integration::clients::HOSTED_TUNNEL_CLIENT_NAME.to_uppercase()
         ),
     ] {
         assert!(f.owner().issue(&reserved, &[Cap::Read]).is_err());
@@ -322,12 +322,12 @@ fn hosted_tunnel_client_display_name_is_reserved_for_ephemeral_path() {
     let ephemeral = f.owner().issue_ephemeral_hosted_tunnel().unwrap();
     assert_eq!(
         ephemeral.client.display_name,
-        mind_place_integration::clients::HOSTED_TUNNEL_CLIENT_NAME
+        abadika_integration::clients::HOSTED_TUNNEL_CLIENT_NAME
     );
     assert_eq!(
         f.state
             .revoke_clients_by_display_name(
-                mind_place_integration::clients::HOSTED_TUNNEL_CLIENT_NAME,
+                abadika_integration::clients::HOSTED_TUNNEL_CLIENT_NAME,
                 &[]
             )
             .unwrap(),

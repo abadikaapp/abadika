@@ -62,7 +62,7 @@ try {
     $stderrPath = Join-Path $evidence 'native-stderr.log'
     $startInfo = New-Object System.Diagnostics.ProcessStartInfo
     $startInfo.FileName = $cargoExe
-    $startInfo.Arguments = 'run --locked -p mind-place-index --example qualify_corpus'
+    $startInfo.Arguments = 'run --locked -p abadika-index --example qualify_corpus'
     $startInfo.WorkingDirectory = $repo
     $startInfo.UseShellExecute = $false
     $startInfo.RedirectStandardOutput = $true
