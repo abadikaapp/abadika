@@ -2,7 +2,7 @@ import type { Invoke } from "../../reader.js";
 import { createI18nController, type Ui2I18nController, type Ui2TestLocale, type Ui2TranslationKey } from "../i18n/index.js";
 import {
   createUi2Breadcrumb, createUi2Button, createUi2EmptyState,
-  createUi2Icon, createUi2Segmented, ensureUi2IconSprite,
+  createUi2Icon, createUi2Logo, createUi2Segmented, ensureUi2IconSprite,
 } from "../ui-kit/index.js";
 import { UI2_SHELL_DESTINATIONS, readUi2Hash, ui2HashForPath, resolveUi2Route, type Ui2ResolvedRoute } from "./routes.js";
 import type { Ui2OpenRequest, Ui2PageDetail, Ui2PageHandle, Ui2PageMap } from "./page.js";
@@ -244,12 +244,15 @@ export function mountUi2Shell(root: HTMLElement, options: Ui2ShellOptions): Ui2S
     aside.setAttribute("aria-label", i18n.t("shell.navAria"));
     const brand = doc.createElement("div");
     brand.className = "ui2-shell-brand";
+    // One name for the whole header, also when collapsed hides the text.
+    brand.setAttribute("role", "img");
     brand.setAttribute("aria-label", i18n.t("app.name"));
-    const logo = doc.createElement("span");
-    logo.className = "ui2-shell-mark";
-    logo.setAttribute("aria-hidden", "true");
-    logo.textContent = "m";
-    brand.append(logo);
+    const logo = createUi2Logo(doc);
+    logo.classList.add("ui2-shell-mark");
+    const brandName = doc.createElement("span");
+    brandName.className = "ui2-shell-brand-name";
+    brandName.textContent = i18n.t("app.name");
+    brand.append(logo, brandName);
     aside.append(brand);
 
     const nav = doc.createElement("nav");

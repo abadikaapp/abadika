@@ -29,20 +29,32 @@
   height: var(--top-h);
   border-bottom: var(--hairline) solid var(--line);
   display: flex;
+  flex: 0 0 auto;
   align-items: center;
-  justify-content: center;
+  gap: var(--s2);
+  /* Nav padding + button padding: the logo starts where the icons start. */
+  padding: var(--s0) var(--s5);
 }
 
 .ui2-shell-mark {
-  display: grid;
-  place-items: center;
-  width: var(--touch-min);
-  height: var(--touch-min);
-  background: var(--accent);
-  color: var(--on-accent);
-  border-radius: var(--r);
-  font-size: var(--t-lg);
+  width: var(--s5);
+  height: var(--s5);
+}
+
+.ui2-shell-brand-name {
+  white-space: nowrap;
+  font-size: var(--t-md);
   font-weight: var(--w-semibold);
+  color: var(--fg);
+}
+
+.ui2-shell[data-collapsed="true"] .ui2-shell-brand {
+  justify-content: center;
+  padding: var(--s0);
+}
+
+.ui2-shell[data-collapsed="true"] .ui2-shell-brand-name {
+  display: none;
 }
 
 .ui2-shell-navigation {
@@ -76,7 +88,20 @@
 }
 
 .ui2-shell-nav-button[aria-current="page"] {
+  position: relative;
   font-weight: var(--w-medium);
+}
+
+/* A second cue next to the background and weight, in the logo's orange. */
+.ui2-shell-nav-button[aria-current="page"]::before {
+  content: "";
+  position: absolute;
+  top: var(--s2);
+  bottom: var(--s2);
+  left: var(--s0);
+  width: var(--ring-w);
+  border-radius: var(--r-pill);
+  background: var(--brand);
 }
 
 .ui2-shell-nav-button .ui2-icon {
@@ -247,6 +272,15 @@
 
   .ui2-shell[data-mobile-open="true"] .ui2-shell-sidebar {
     transform: translateX(0);
+  }
+
+  .ui2-shell[data-collapsed="true"] .ui2-shell-brand {
+    justify-content: flex-start;
+    padding: var(--s0) var(--s5);
+  }
+
+  .ui2-shell[data-collapsed="true"] .ui2-shell-brand-name {
+    display: inline;
   }
 
   .ui2-shell[data-collapsed="true"] .ui2-shell-navigation {

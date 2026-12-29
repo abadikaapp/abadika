@@ -2,6 +2,7 @@ import type { Invoke } from "../../reader.js";
 import { createI18nController, type Ui2I18nController, type Ui2TranslationKey } from "../i18n/index.js";
 import { createUi2Preferences } from "../shell/preferences.js";
 import { addStrengthHint, isLongEnough, NEW_SECRET_MIN, SECRET_MAX } from "./password.js";
+import { createUi2Logo } from "../ui-kit/logo.js";
 
 /**
  * MP-UI2 security gate (lock screen, first-run setup, offline recovery).
@@ -169,9 +170,8 @@ function gateFrame(doc: Document, i18n: Ui2I18nController, titleId: string): Gat
   main.setAttribute("aria-labelledby", titleId);
   const card = el(doc, "section", "ui2-card ui2-gate-card");
   const head = el(doc, "div", "ui2-gate-head");
-  const mark = el(doc, "span", "ui2-gate-mark");
-  mark.setAttribute("aria-hidden", "true");
-  mark.textContent = "m";
+  const mark = createUi2Logo(doc);
+  mark.classList.add("ui2-gate-mark");
   const brand = el(doc, "span", "ui2-visually-hidden");
   brand.textContent = i18n.t("app.name");
   const title = el(doc, "h1", "ui2-h2 ui2-gate-title");
