@@ -8,6 +8,10 @@ The project follows Semantic Versioning. The browser extension has an independen
 
 Release 1 is accepted only after the owner's Gate L, the 100K qualification and the final review. Until then this version exists only as a workflow artifact.
 
+### License
+
+- **The core and the desktop app are now under AGPL-3.0-or-later.** The user interface (`src/`) and the browser extension (`extension/`) stay under MIT. The installed app as a whole is under AGPL-3.0-or-later. Revisions already published under MIT stay under MIT. See [LICENSING.md](./LICENSING.md).
+
 ### Renamed from Mind Place to Abadika
 
 - The app, installer, browser extension, commands and repository are now called Abadika. The repository is `abadikaapp/abadika`.
@@ -51,9 +55,9 @@ Release 1 is accepted only after the owner's Gate L, the 100K qualification and 
 - Search uses the original text: a web app can learn that a masked word exists from whether a search finds it.
 - Recovery and the password do not protect against malware that runs while the archive is open.
 
-## 1.0.0 details — first rights-cleared MIT distribution (pending release gate)
+## 1.0.0 details (pending release gate)
 
-### License and attribution
+### License and attribution (October 2026, replaced by the AGPL change above)
 
 - Target first-party license: MIT, replacing AGPL-3.0-or-later for source revisions distributed after the relicensing rights and third-party review gate passes.
 - Existing AGPL-licensed source/binary distributions remain valid under their original grants; there is no retroactive revocation.

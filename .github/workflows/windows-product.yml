@@ -215,7 +215,7 @@ jobs:
     - name: Build desktop app
       run: npm run build
       if: steps.slot.outputs.native == 'true'
-    - name: Verify portable MIT license and third-party notices
+    - name: Verify portable license and third-party notices
       run: npm run verify:distribution-license
       if: steps.slot.outputs.native == 'true'
     - name: Record native proof

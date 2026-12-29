@@ -78,7 +78,7 @@ def ci_jobs():
             "Test", "Stage capture sidecar for native desktop tests",
             "Qualify Phase 3E simulated MCP and revocation boundary",
             "Test hosted tunnel desktop boundaries", "Build desktop app",
-            "Verify portable MIT license and third-party notices"), labels=("windows-latest",)),
+            "Verify portable license and third-party notices"), labels=("windows-latest",)),
         job("Native execution evidence", (
             "Capture native execution provenance", "Upload native execution evidence"),
             labels=("ubuntu-latest",)),
@@ -1099,7 +1099,7 @@ class SeparatedProductPrerequisiteTests(unittest.TestCase):
       - name: Test hosted tunnel desktop boundaries
       - name: Test owner import commands
       - name: Build desktop app
-      - name: Verify portable MIT license and third-party notices
+      - name: Verify portable license and third-party notices
       - name: Qualify native capture encrypted IPC and revoked owner epoch
       - name: Record native proof
       - name: Upload native proof
@@ -1170,7 +1170,7 @@ class SeparatedProductPrerequisiteTests(unittest.TestCase):
                 "Qualify Phase 3E simulated MCP and revocation boundary",
                 "Test hosted tunnel desktop boundaries", "Test owner import commands",
                 "Build desktop app",
-                "Verify portable MIT license and third-party notices",
+                "Verify portable license and third-party notices",
                 "Qualify native capture encrypted IPC and revoked owner epoch",
                 "Record native proof", "Upload native proof"),
                 labels=("windows-latest",)),

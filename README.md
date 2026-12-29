@@ -1,7 +1,7 @@
 # Abadika
 
 [![CI](https://github.com/abadikaapp/abadika/actions/workflows/ci.yml/badge.svg)](https://github.com/abadikaapp/abadika/actions/workflows/ci.yml)
-[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](./LICENSE)
+[![License: AGPL v3](https://img.shields.io/badge/License-AGPL_v3-blue.svg)](./LICENSING.md)
 
 Abadika (formerly Mind Place) is a local-first archive for AI conversations. It saves ChatGPT conversations into an immutable local archive, then lets you read, search, inspect revisions, copy, and export them from a small desktop app.
 
@@ -145,4 +145,11 @@ Abadika builds on lessons from the open-source AI tooling ecosystem, especially 
 
 ## License
 
-Abadika's rights-cleared first-party code in this revision is licensed under the [MIT License](./LICENSE). You may fork, modify, and distribute proprietary variants subject to the MIT notice and copyright conditions. Separate third-party components retain their own licenses and notices. See [license transition and provenance](./docs/licensing/MIT-TRANSITION.md). Earlier AGPL-licensed distributions remain available under their historical AGPL grants; this revision does not retroactively change those grants.
+| Part | License |
+| --- | --- |
+| Core, desktop app and everything not listed below | [AGPL-3.0-or-later](./LICENSE) |
+| `src/` (user interface) and `extension/` (browser extension) | [MIT](./src/LICENSE) |
+
+You may use, change, fork and sell Abadika. If you share a changed version of the AGPL parts, or let others use it over a network, you must offer them its source under the same license. The installed app as a whole is under AGPL-3.0-or-later.
+
+See [LICENSING.md](./LICENSING.md) for the details. Third-party components keep their own licenses.

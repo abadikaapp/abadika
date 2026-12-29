@@ -1,5 +1,7 @@
 # MP-LIC-00 — MIT transition, copyright provenance, and release gate
 
+> **Replaced on 29 December 2026** by [AGPL-TRANSITION.md](./AGPL-TRANSITION.md). This page is kept as the record of the October 2026 change.
+
 Status: **first-party MIT source transition proposed in PR #34; effective on the eventual merge commit, with no MIT release tag published yet.** Baseline: `main` commit `e9c1edd31a74318ba6b9266b01c56b7da3a8ee71` (22 October 2026), AGPL-3.0-or-later. Task: [#33](https://github.com/KaisAbiyyi/mind-place/issues/33).
 
 ## Provenance inventory
