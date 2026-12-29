@@ -2,8 +2,8 @@
 //! staged draft packages, per-reader SQL lifecycle visibility isolation,
 //! member removal + publish withhold/rebuild, slug conflict, cap enforcement,
 //! rejection/forget, v9/v10->v11 upgrades, and existing/project topic targets.
-use mind_place_state::SourceScope;
-use mind_place_state::{
+use abadika_state::SourceScope;
+use abadika_state::{
     canonical_source_id, AssertionSource, ClientCapability as Cap, CnfRecord, ConstellationQuery,
     CuratedEdgeRel, CuratedEdgesRequest, CuratedNodeKind, CuratedNodeReadRequest,
     CuratedTopicsRequest, CurationProfile, CurationRunStage, CurationWriteFence, EvidenceSpan,
@@ -712,7 +712,7 @@ fn p8_reject_generation_discards_staged_topic_and_memberships() {
 #[cfg(feature = "sqlcipher-preview")]
 #[test]
 fn p8_forgetting_a_chat_in_a_staged_package_withholds_its_ops_and_membership_on_publish() {
-    use mind_place_security::SecurityGate;
+    use abadika_security::SecurityGate;
 
     let dir = tempfile::tempdir().unwrap();
     let gate = SecurityGate::open(dir.path().join("security.json")).unwrap();
@@ -1206,7 +1206,7 @@ fn wp05a_part_b_staged_package_conversations_resolves_visible_members_and_skips_
 #[cfg(feature = "sqlcipher-preview")]
 #[test]
 fn wp05a_part_b_staged_package_conversations_hides_redacted_source() {
-    use mind_place_security::SecurityGate;
+    use abadika_security::SecurityGate;
 
     let dir = tempfile::tempdir().unwrap();
     let gate = SecurityGate::open(dir.path().join("security.json")).unwrap();
@@ -1268,7 +1268,7 @@ fn wp05a_part_b_staged_package_conversations_hides_redacted_source() {
 #[cfg(feature = "sqlcipher-preview")]
 #[test]
 fn wp05a_part_b_existing_topic_package_keeps_is_package_true_when_all_chats_forgotten() {
-    use mind_place_security::SecurityGate;
+    use abadika_security::SecurityGate;
 
     let dir = tempfile::tempdir().unwrap();
     let gate = SecurityGate::open(dir.path().join("security.json")).unwrap();

@@ -2,8 +2,8 @@
 //! MP-R1-WP03-F1: the forget preview counts the curated records a tombstone
 //! conceals, by the same rules the read surfaces use, and binds them into the
 //! preview hash. Runs on encrypted state (source forget refuses plaintext).
-use mind_place_security::SecurityGate;
-use mind_place_state::{
+use abadika_security::SecurityGate;
+use abadika_state::{
     AssertionSource, ClientCapability as Cap, CnfRecord, CuratedEdgeRel, CuratedForgetImpact,
     CuratedNodeKind, CurationProfile, EvidenceSpan, NewCurationGeneration, NewTopic,
     NewTopicMembership, SourceDescriptor, SourceKey, StateError, StateStore, TopicMemberKind,

@@ -29,7 +29,7 @@ async function fixture({ waitForRead, afterReadUrl, nativeReply = receipt, incog
       controls.push({ name: func.name, args });
       return [{ frameId: 0, result: true }];
     } },
-    runtime: { id: runtimeId, getURL: (file) => `chrome-extension://${runtimeId}/${file}`, connectNative: (name) => { assert.equal(name, 'com.mindplace.capture'); connections += 1; return port; } },
+    runtime: { id: runtimeId, getURL: (file) => `chrome-extension://${runtimeId}/${file}`, connectNative: (name) => { assert.equal(name, 'com.abadika.capture'); connections += 1; return port; } },
   };
   const listener = createCaptureWorker(chrome, { saveTimeoutMs: 60, captureTimeoutMs: 1000 });
   const send = (message, sender = popupSender) => new Promise((resolve) => {

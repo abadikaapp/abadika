@@ -128,7 +128,7 @@ test('claude: automatic saving watches the <main> that holds the chat', async ()
       'installAutomaticObserver({ quietMs: 20, maxWaitMs: 60, tickMs: 10 });'));
     await new Promise(resolve => setTimeout(resolve, 150));
     assert.ok(sent.includes('auto-capture'), sent.join(','));
-    dom.window.__mindPlaceAutoObserverClaude.stop();
+    dom.window.__abadikaAutoObserverClaude.stop();
   } finally { dom.window.close(); }
 });
 

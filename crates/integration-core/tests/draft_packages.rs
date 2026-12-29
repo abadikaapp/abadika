@@ -2,9 +2,9 @@
 //! tests for agent-proposed draft packages (`topic_propose`, `curation_plan(proposal)`,
 //! `curation_submit`), tier/principal boundaries, open-draft cap, slug conflict,
 //! owner member removal/forget withhold, and existing/project topic targets.
-use mind_place_archive::{ArchiveStore, Capture, Message};
-use mind_place_index::{conversation_source_id, IndexStore};
-use mind_place_integration::{
+use abadika_archive::{ArchiveStore, Capture, Message};
+use abadika_index::{conversation_source_id, IndexStore};
+use abadika_integration::{
     extract_char_span, mcp,
     oauth::{
         pkce_s256, AuthorizeRequest, ClientClass, ClientMode, ConsentOutcome, GatewayHost, Limits,
@@ -12,8 +12,8 @@ use mind_place_integration::{
     },
     sha256_span_digest, ClientAuthority, IntegrationCore, IssuedClient,
 };
-use mind_place_security::SecurityGate;
-use mind_place_state::{
+use abadika_security::SecurityGate;
+use abadika_state::{
     AssertionSource, ClientCapability, CnfRecord, CuratedNodeKind, EvidenceSpan, NewTopic,
     NewTopicMembership, StateError, StateStore, TopicMemberKind, TopicMemberRole,
     MAX_OPEN_DRAFTS_PER_CLIENT,
@@ -674,8 +674,8 @@ fn p7_p8_p10_cap_reject_unknown_source_and_existing_project_targets() {
 #[cfg(feature = "vault-mcp")]
 #[test]
 fn p8_vault_redacted_source_is_opaque_at_propose_and_withheld_at_publish() {
-    use mind_place_index::vault_archive::VaultCaptureStore;
-    use mind_place_security::vault::CryptoVault;
+    use abadika_index::vault_archive::VaultCaptureStore;
+    use abadika_security::vault::CryptoVault;
     use sha2::Digest;
 
     let temp = tempfile::tempdir().unwrap();

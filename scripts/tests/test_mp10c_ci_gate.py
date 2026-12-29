@@ -320,15 +320,15 @@ class DecisionTests(unittest.TestCase):
                             pr=128, repo="owner/repo", event="pull_request", effective="d"*64)
 
     def test_candidate_sqlcipher_requirements_are_explicit_not_file_inferred(self):
-        self.assertTrue(gate.native_contract.requires_sqlcipher("KaisAbiyyi/mind-place", 127))
-        self.assertFalse(gate.native_contract.requires_sqlcipher("KaisAbiyyi/mind-place", 129))
-        self.assertFalse(gate.native_contract.requires_sqlcipher("KaisAbiyyi/mind-place", 9001))
+        self.assertTrue(gate.native_contract.requires_sqlcipher("abadikaapp/abadika", 127))
+        self.assertFalse(gate.native_contract.requires_sqlcipher("abadikaapp/abadika", 129))
+        self.assertFalse(gate.native_contract.requires_sqlcipher("abadikaapp/abadika", 9001))
 
 
 class GovernanceIntegratedCandidateTests(unittest.TestCase):
     def test_integrated_governance_candidate_cannot_omit_vault_or_separated_product(self):
-        self.assertTrue(gate.native_contract.requires_sqlcipher("KaisAbiyyi/mind-place", 141))
-        self.assertTrue(gate.native_contract.requires_separated_product("KaisAbiyyi/mind-place", 141))
+        self.assertTrue(gate.native_contract.requires_sqlcipher("abadikaapp/abadika", 141))
+        self.assertTrue(gate.native_contract.requires_separated_product("abadikaapp/abadika", 141))
 
 
 class AcceptancePrerequisiteTests(unittest.TestCase):

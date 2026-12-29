@@ -24,9 +24,9 @@
 //! password re-verification and connection setup happen before the gate so
 //! Lock is never delayed by Argon2.
 use crate::{begin_unlocked, finish_unlocked, owner_vault, security_error, AppState};
-use mind_place_index::{vault_archive::VaultCaptureStore, IndexError};
-use mind_place_security::{SecurityGate, UnlockLease};
-use mind_place_state::{CuratedForgetImpact, ImportForgetImpact, SourceForgetProgress, StateError};
+use abadika_index::{vault_archive::VaultCaptureStore, IndexError};
+use abadika_security::{SecurityGate, UnlockLease};
+use abadika_state::{CuratedForgetImpact, ImportForgetImpact, SourceForgetProgress, StateError};
 use serde::Serialize;
 use std::{
     collections::HashMap,
@@ -114,7 +114,7 @@ pub(crate) fn index_error(error: IndexError) -> String {
         IndexError::Archive(_) => "encrypted archive operation failed",
         IndexError::State(state) => sanitized_state_detail(state),
         IndexError::UnsafePath => "unsafe index path",
-        IndexError::ForeignDatabase => "not a Mind Place derived index",
+        IndexError::ForeignDatabase => "not an Abadika derived index",
         IndexError::InvalidIndex => "unknown or damaged derived index",
         IndexError::InvalidEvidence => "archive integrity mismatch",
         IndexError::Revoked => "operation cancelled by security boundary",
@@ -346,8 +346,8 @@ pub(super) async fn get_source_forget_progress(
 mod tests {
     use super::*;
     use crate::lock_document_authority;
-    use mind_place_security::vault::{CryptoVault, RecoverySecret, VaultManifest};
-    use mind_place_state::{SourceDescriptor, SourceKey};
+    use abadika_security::vault::{CryptoVault, RecoverySecret, VaultManifest};
+    use abadika_state::{SourceDescriptor, SourceKey};
     use std::{
         sync::{mpsc, Barrier},
         thread,
@@ -816,18 +816,18 @@ mod tests {
 
     #[test]
     fn import_impact_hook_is_wired_and_confirm_cleans_up_paused_spool() {
-        use mind_place_archive::historical::{
+        use abadika_archive::historical::{
             ImportMember, ImportPoint, ImportProgress, ManifestLimits, MemberKind, NoProgress,
             SourceImportRequest, SourceManifest,
         };
-        use mind_place_index::vault_import::VaultImportRequest;
-        use mind_place_security::vault_spool::IMPORT_SPOOL_DIR;
+        use abadika_index::vault_import::VaultImportRequest;
+        use abadika_security::vault_spool::IMPORT_SPOOL_DIR;
 
         struct PauseVerified;
         impl ImportProgress for PauseVerified {
-            fn checkpoint(&self, point: ImportPoint) -> mind_place_archive::Result<()> {
+            fn checkpoint(&self, point: ImportPoint) -> abadika_archive::Result<()> {
                 if point == ImportPoint::Verified {
-                    return Err(mind_place_archive::ArchiveError::Invalid(
+                    return Err(abadika_archive::ArchiveError::Invalid(
                         "E_SYNTHETIC_PAUSE: pause after verified".to_owned(),
                     ));
                 }
@@ -885,7 +885,7 @@ mod tests {
         req.disk_space_factor = 1;
         let receipt = r.vault.import_authorized_source(&req).unwrap();
         assert_eq!(receipt.projected, 1);
-        let imported_source = mind_place_index::conversation_source_id("chatgpt", conv_id).unwrap();
+        let imported_source = abadika_index::conversation_source_id("chatgpt", conv_id).unwrap();
 
         // Stage a second job paused at Verified so import-spool exists.
         let paused_dir = r.home.path().join("paused-export");
@@ -965,7 +965,7 @@ mod tests {
         // Resuming the paused job must restage (after_source_forget marked it restage_required).
         struct TrackStaged(AtomicBool);
         impl ImportProgress for TrackStaged {
-            fn checkpoint(&self, point: ImportPoint) -> mind_place_archive::Result<()> {
+            fn checkpoint(&self, point: ImportPoint) -> abadika_archive::Result<()> {
                 if matches!(point, ImportPoint::Staged { .. }) {
                     self.0.store(true, Ordering::Release);
                 }

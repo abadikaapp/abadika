@@ -1,5 +1,5 @@
-use mind_place_archive::{extension_id, ArchiveStore, Capture};
-use mind_place_capture_host::serve_one;
+use abadika_archive::{extension_id, ArchiveStore, Capture};
+use abadika_capture_host::serve_one;
 use serde_json::{json, Value};
 use std::{collections::HashSet, fs, io::Cursor, path::Path};
 use tempfile::tempdir;
@@ -180,7 +180,7 @@ fn native_host_rejects_cross_provider_spoof_and_generic_browser_bypass_without_w
 /// inline raster image as an archive asset; SVG data and browser asset paths fail closed.
 #[test]
 fn claude_and_gemini_automatic_dom_store_safe_inline_png_and_refuse_unsafe_media() {
-    use mind_place_archive::Attachment;
+    use abadika_archive::Attachment;
     const PNG_1X1: &str = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
     for (provider, conversation_id, source_url) in [
         (

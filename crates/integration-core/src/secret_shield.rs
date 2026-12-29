@@ -101,7 +101,7 @@ fn rules() -> &'static [Rule] {
                     r"|\d{8,10}:[A-Za-z0-9_\-]{35}",
                     r"|[MNO][A-Za-z0-9_\-]{23,28}\.[A-Za-z0-9_\-]{6}\.[A-Za-z0-9_\-]{27,}",
                     r"|mpc_v1_[A-Za-z0-9_\-]{16,}",
-                    // Mind Place's own gateway OAuth secrets: access, refresh,
+                    // Abadika's own gateway OAuth secrets: access, refresh,
                     // authorization code, consent ticket and client secret.
                     r"|mpg_(?:at|rt|ac|cn|cs)_v1_[A-Za-z0-9_\-]{16,}",
                     r")"
@@ -323,7 +323,7 @@ mod tests {
             "http://10.0.0.5:9000/",
             "https://172.20.3.4/x",
             "https://nas.local/share",
-            "https://mind-place.tailnet-123.ts.net/mcp",
+            "https://abadika.tailnet-123.ts.net/mcp",
             "http://[::1]:3000/",
             "https://wiki.corp/page?id=1",
         ] {

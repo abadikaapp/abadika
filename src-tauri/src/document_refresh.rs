@@ -2,8 +2,8 @@
 //! A root is polled only after the owner explicitly indexes it. No boot scans,
 //! implicit client grants, persistent background work, or MCP exposure.
 use crate::AppState;
-use mind_place_index::IndexError;
-use mind_place_security::UnlockLease;
+use abadika_index::IndexError;
+use abadika_security::UnlockLease;
 use std::{
     collections::BTreeMap,
     sync::{

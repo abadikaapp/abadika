@@ -1,5 +1,5 @@
 [package]
-name = "mind-place-index"
+name = "abadika-index"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -11,7 +11,7 @@ path = "src/bin/mp-vault-migrate.rs"
 required-features = ["sqlcipher-preview"]
 
 [[example]]
-# Not `import_trio_local`: that is the plaintext harness of mind-place-archive,
+# Not `import_trio_local`: that is the plaintext harness of abadika-archive,
 # and examples of all workspace crates share target/<profile>/examples/.
 name = "import_trio_local_vault"
 required-features = ["sqlcipher-preview"]
@@ -21,10 +21,10 @@ name = "audit_benchmark"
 required-features = ["sqlcipher-preview"]
 
 [dependencies]
-mind-place-archive = { path = "../archive-core" }
-mind-place-state = { path = "../state-core" }
-mind-place-security = { path = "../security-core" }
-mind-place-documents = { path = "../document-core" }
+abadika-archive = { path = "../archive-core" }
+abadika-state = { path = "../state-core" }
+abadika-security = { path = "../security-core" }
+abadika-documents = { path = "../document-core" }
 rusqlite = { version = "=0.43.0", features = ["bundled"] }
 sha2.workspace = true
 serde.workspace = true
@@ -41,4 +41,4 @@ tempfile.workspace = true
 getrandom = "0.4.3"
 
 [features]
-sqlcipher-preview = ["mind-place-state/sqlcipher-preview", "rusqlite/bundled-sqlcipher-vendored-openssl"]
+sqlcipher-preview = ["abadika-state/sqlcipher-preview", "rusqlite/bundled-sqlcipher-vendored-openssl"]

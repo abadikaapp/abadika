@@ -17,11 +17,11 @@
 //!    nothing that comes from chat B, searches and fetches chat A masked and
 //!    within the cloud bounds, is refused the local-only tools, loses
 //!    everything on revoke and fails while locked.
-use mind_place_archive::importers::chatgpt_export::ChatGptExportParser;
-use mind_place_archive::importers::ReconciledItem;
-use mind_place_archive::ArchiveStore;
-use mind_place_index::{conversation_source_id, IndexStore};
-use mind_place_integration::{
+use abadika_archive::importers::chatgpt_export::ChatGptExportParser;
+use abadika_archive::importers::ReconciledItem;
+use abadika_archive::ArchiveStore;
+use abadika_index::{conversation_source_id, IndexStore};
+use abadika_integration::{
     extract_char_span,
     mcp::{self, Tier},
     oauth::{
@@ -30,8 +30,8 @@ use mind_place_integration::{
     },
     secret_shield, sha256_span_digest, ClientAuthority, IntegrationCore,
 };
-use mind_place_security::SecurityGate;
-use mind_place_state::{
+use abadika_security::SecurityGate;
+use abadika_state::{
     ClientCapability, CnfRecord, CuratedEdgeRel, CuratedNodeKind, EvidenceSpan, StateStore,
 };
 use serde_json::{json, Value};

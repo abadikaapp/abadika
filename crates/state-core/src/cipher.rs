@@ -1,5 +1,5 @@
 //! SQLCipher key material; fail closed when the binary lacks a codec.
-use mind_place_security::{SecurityGate, UnlockLease};
+use abadika_security::{SecurityGate, UnlockLease};
 use rusqlite::{Connection, OptionalExtension};
 use std::{fmt, sync::Arc};
 use zeroize::{Zeroize, Zeroizing};

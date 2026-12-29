@@ -7,17 +7,17 @@
 //! export members. See `docs/qualification/MP-R1-WP01-import-trio-local-runbook.md`.
 //!
 //! ```text
-//! cargo run --release -p mind-place-archive --example import_trio_local -- \
+//! cargo run --release -p abadika-archive --example import_trio_local -- \
 //!     <chatgpt|gemini|claude> <export folder or .zip> <new empty disposable directory>
 //! ```
 
-use mind_place_archive::historical::{
+use abadika_archive::historical::{
     ImportJobLimits, ImportMember, ManifestLimits, MemberKind, NoProgress, SourceImportRequest,
     SourceManifest,
 };
-use mind_place_archive::importers::gemini_takeout::GeminiTakeoutParser;
-use mind_place_archive::ArchiveStore;
-use mind_place_security::SecurityGate;
+use abadika_archive::importers::gemini_takeout::GeminiTakeoutParser;
+use abadika_archive::ArchiveStore;
+use abadika_security::SecurityGate;
 use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -29,7 +29,7 @@ fn main() -> Result<(), BoxError> {
     let args: Vec<String> = std::env::args().skip(1).collect();
     if args.iter().any(|a| a == "--vault") {
         return Err(
-            "For --vault encrypted-vault qualification, run the vault harness (a different example name):\n  cargo run --release -p mind-place-index --features sqlcipher-preview --example import_trio_local_vault -- --vault <chatgpt|gemini|claude> <export folder or .zip> <new empty directory>"
+            "For --vault encrypted-vault qualification, run the vault harness (a different example name):\n  cargo run --release -p abadika-index --features sqlcipher-preview --example import_trio_local_vault -- --vault <chatgpt|gemini|claude> <export folder or .zip> <new empty directory>"
                 .into(),
         );
     }
@@ -211,10 +211,10 @@ fn refuse_unless_disposable(scratch: &Path, source: &Path) -> Result<(), BoxErro
     if parent.starts_with(source) {
         return Err("the disposable directory must not be inside the export".into());
     }
-    if let Ok(real) = mind_place_archive::data_root() {
+    if let Ok(real) = abadika_archive::data_root() {
         if let Some(app) = real.parent().and_then(|p| std::fs::canonicalize(p).ok()) {
             if parent.starts_with(&app) {
-                return Err("refusing to write inside the real Mind Place data directory".into());
+                return Err("refusing to write inside the real Abadika data directory".into());
             }
         }
     }

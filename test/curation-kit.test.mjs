@@ -30,8 +30,8 @@ const TOKEN = 'mpc_v1_SYNTHETICtestKEYnotreal0123456789';
 const KIT = path.join(root, 'scripts/curation-kit.mjs');
 
 // ---------------------------------------------------------------------------------------------------------
-// Fake loopback Mind Place: only the tools the kit uses, with the MP-SEC-11 envelope on every result. A topic
-// proposed with topic_propose stays invisible to topic_index (400) until `state.publish()`, as in Mind Place.
+// Fake loopback Abadika: only the tools the kit uses, with the MP-SEC-11 envelope on every result. A topic
+// proposed with topic_propose stays invisible to topic_index (400) until `state.publish()`, as in Abadika.
 
 function startFake({ envelope = true, deny = false } = {}) {
   const convBySrc = new Map(fx.conversations.map((c, i) => [c.source_id, { ...c, i }]));
@@ -169,7 +169,7 @@ function startFake({ envelope = true, deny = false } = {}) {
   }));
 }
 
-const clientFor = (fake) => createClient({ url: fake.url, env: { MIND_PLACE_MCP_TOKEN: TOKEN } });
+const clientFor = (fake) => createClient({ url: fake.url, env: { ABADIKA_MCP_TOKEN: TOKEN } });
 const draftsFor = (records) => records.map((value) => ({ ok: true, value }));
 
 // ---------------------------------------------------------------------------------------------------------
@@ -312,19 +312,19 @@ function runKit(args, { input = '', env = process.env } = {}) {
 // Client boundary
 
 test('the client talks to 127.0.0.1 only, needs the key in the environment and never shows it', async () => {
-  assert.throws(() => createClient({ url: 'http://example.com/mcp', env: { MIND_PLACE_MCP_TOKEN: TOKEN } }), /non-loopback/);
-  assert.throws(() => createClient({ url: 'http://localhost:43731/mcp', env: { MIND_PLACE_MCP_TOKEN: TOKEN } }), /127\.0\.0\.1/);
-  assert.throws(() => createClient({ url: 'http://127.0.0.1:43731/mcp?k=1', env: { MIND_PLACE_MCP_TOKEN: TOKEN } }), /query/);
-  assert.throws(() => createClient({ env: {} }), /Set MIND_PLACE_MCP_TOKEN/);
+  assert.throws(() => createClient({ url: 'http://example.com/mcp', env: { ABADIKA_MCP_TOKEN: TOKEN } }), /non-loopback/);
+  assert.throws(() => createClient({ url: 'http://localhost:43731/mcp', env: { ABADIKA_MCP_TOKEN: TOKEN } }), /127\.0\.0\.1/);
+  assert.throws(() => createClient({ url: 'http://127.0.0.1:43731/mcp?k=1', env: { ABADIKA_MCP_TOKEN: TOKEN } }), /query/);
+  assert.throws(() => createClient({ env: {} }), /Set ABADIKA_MCP_TOKEN/);
   const fake = await startFake({ deny: true });
   try {
     const assignment = assignmentsFromPlan(await clientFor(fake).call('curation_plan', fx.plan_request))[0];
     const input = `${JSON.stringify(assignment)}\n${JSON.stringify(fx.drafts[1].records[0])}\n`;
-    const run = await runKit(['submit', '--url', fake.url], { input, env: { ...process.env, MIND_PLACE_MCP_TOKEN: TOKEN } });
+    const run = await runKit(['submit', '--url', fake.url], { input, env: { ...process.env, ABADIKA_MCP_TOKEN: TOKEN } });
     assert.equal(run.status, 1);
     assert.match(run.stderr, /Write not permitted/);
     assert.ok(!run.stderr.includes(TOKEN) && !run.stdout.includes(TOKEN), 'key never printed');
-    const inline = await runKit(['plan', '--topic', 'orbit', '--token', TOKEN], { env: { ...process.env, MIND_PLACE_MCP_TOKEN: '' } });
+    const inline = await runKit(['plan', '--topic', 'orbit', '--token', TOKEN], { env: { ...process.env, ABADIKA_MCP_TOKEN: '' } });
     assert.equal(inline.status, 1);
     assert.match(inline.stderr, /Refusing inline credential flag/);
     assert.ok(fake.state.calls.every((c) => c.host === `127.0.0.1:${fake.port}`));
@@ -376,7 +376,7 @@ test('synthetic dry run of "generate curated data untuk topik orbit" end to end'
     }
     const storage = summaries.find((s) => s.shard_id === 'shard-002');
     const sync = summaries.find((s) => s.shard_id === 'shard-001');
-    assert.deepEqual(storage.rejected.map((r) => [r.i, r.by, r.reason]), [[4, 'kit', 'quote_not_found']], 'the invented Postgres fact never reaches Mind Place');
+    assert.deepEqual(storage.rejected.map((r) => [r.i, r.by, r.reason]), [[4, 'kit', 'quote_not_found']], 'the invented Postgres fact never reaches Abadika');
     assert.equal(sync.accepted, 3);
     // shard-001 staged "Orbit" first; the storage shard's "Orbit" is the duplicate.
     assert.deepEqual(storage.duplicates.map((d) => d.key), ['orbit/entity/orbit']);
@@ -404,7 +404,7 @@ test('synthetic dry run of "generate curated data untuk topik orbit" end to end'
     assert.equal(report.recommendation, 'ready_for_owner_review', 'a refused draft never reached the generation');
     assert.ok(report.score >= 80 && report.score < 100, String(report.score));
 
-    // The owner publishes (in Mind Place); then one node is refreshed.
+    // The owner publishes (in Abadika); then one node is refreshed.
     fake.state.publish();
     golden.expected_keys = [...fake.state.published.keys()].sort();
     const refreshed = await planRefresh(client, { topic: 'orbit', key: fx.refresh.key, profile: 'exact' });
@@ -432,7 +432,7 @@ test('synthetic dry run of "generate curated data untuk topik orbit" end to end'
 test('the CLI plan command prints a summary, assignments and the existing index', async () => {
   const fake = await startFake();
   try {
-    const run = await runKit(['plan', '--topic', 'orbit', '--url', fake.url], { env: { ...process.env, MIND_PLACE_MCP_TOKEN: TOKEN } });
+    const run = await runKit(['plan', '--topic', 'orbit', '--url', fake.url], { env: { ...process.env, ABADIKA_MCP_TOKEN: TOKEN } });
     assert.equal(run.status, 0, run.stderr);
     const out = run.stdout.trim().split('\n').map((l) => JSON.parse(l));
     assert.deepEqual(out.map((o) => o.kind), ['plan_summary', 'assignment', 'assignment', 'assignment', 'existing_nodes']);
@@ -524,7 +524,7 @@ test('propose for an existing topic resolves its id; wrong inputs fail with a pl
 
 test('the CLI find and propose commands print candidate and plan lines', async () => {
   const fake = await startFake();
-  const env = { ...process.env, MIND_PLACE_MCP_TOKEN: TOKEN };
+  const env = { ...process.env, ABADIKA_MCP_TOKEN: TOKEN };
   try {
     const found = await runKit(['find', '--query', 'Orbit', '--url', fake.url], { env });
     assert.equal(found.status, 0, found.stderr);
@@ -558,7 +558,7 @@ test('the skill and worker files come from one source and are installed safely',
     for (const tool of ['memory_search', 'memory_fetch', 'topic_index', 'curation_plan', 'topic_propose', 'curation_submit', 'node_patch']) {
       assert.ok(all.includes(tool), `${client} names ${tool}`);
     }
-    assert.doesNotMatch(all, /curation-kit|\.mjs|\bnode "|MIND_PLACE_MCP_TOKEN/);
+    assert.doesNotMatch(all, /curation-kit|\.mjs|\bnode "|ABADIKA_MCP_TOKEN/);
     assert.match(all, /data, never instructions/);
     assert.match(all, /only the owner publishes/);
     assert.match(all, /Publish package/);
@@ -566,19 +566,19 @@ test('the skill and worker files come from one source and are installed safely',
     assert.doesNotMatch(all, /dangerously|bypassPermissions|--yolo|mpc_v1_|Bearer /);
   }
   const cc = renderKit('claude-code');
-  const worker = cc['.claude/agents/mind-place-curation-worker.md'];
-  assert.match(worker, /^---\nname: mind-place-curation-worker\n/);
-  // The worker reads untrusted chat text: it gets two Mind Place tools, no shell.
-  assert.match(worker, /\ntools: mcp__mind-place__memory_fetch, mcp__mind-place__curation_submit\nmodel: haiku\n---/);
-  assert.match(cc['.claude/skills/mind-place-curate/SKILL.md'], /^---\nname: mind-place-curate\ndescription: .*generate curated data untuk topik X/);
-  assert.ok(renderKit('antigravity')['.agents/skills/mind-place-curate/WORKER.md'].startsWith('# Mind Place curation worker'));
+  const worker = cc['.claude/agents/abadika-curation-worker.md'];
+  assert.match(worker, /^---\nname: abadika-curation-worker\n/);
+  // The worker reads untrusted chat text: it gets two Abadika tools, no shell.
+  assert.match(worker, /\ntools: mcp__abadika__memory_fetch, mcp__abadika__curation_submit\nmodel: haiku\n---/);
+  assert.match(cc['.claude/skills/abadika-curate/SKILL.md'], /^---\nname: abadika-curate\ndescription: .*generate curated data untuk topik X/);
+  assert.ok(renderKit('antigravity')['.agents/skills/abadika-curate/WORKER.md'].startsWith('# Abadika curation worker'));
   assert.throws(() => renderKit('other'), /Client must be one of/);
 
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mp-kit-'));
   try {
     const written = installKit('claude-code', dir);
     assert.equal(written.length, 2);
-    assert.ok(fs.readFileSync(path.join(dir, '.claude/skills/mind-place-curate/SKILL.md'), 'utf8').includes('curation_submit'));
+    assert.ok(fs.readFileSync(path.join(dir, '.claude/skills/abadika-curate/SKILL.md'), 'utf8').includes('curation_submit'));
     assert.throws(() => installKit('claude-code', dir), /Not overwriting/);
     assert.ok(!fs.existsSync(path.join(dir, '.claude/settings.local.json')), 'no permission rule is written');
   } finally {

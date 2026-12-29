@@ -1,6 +1,6 @@
 {
   "bundle": {
-    "externalBin": ["binaries/mind-place-capture-host"],
+    "externalBin": ["binaries/abadika-capture-host"],
     "resources": {
       "../extension/": "extension/",
       "../THIRD-PARTY-NOTICES.txt": "THIRD-PARTY-NOTICES.txt",

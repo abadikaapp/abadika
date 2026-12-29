@@ -16,7 +16,7 @@ const RAW_ID = /\b(?:MP|E)_[A-Z0-9_]{3,}\b|sha256:|rev_[0-9a-f]{3,}|[A-Za-z]:\\|
 
 function domRoot(locale?: "en" | "id") {
   const dom = new JSDOM("<!doctype html><html><body><div id='app'></div></body></html>", { url: "https://gate.test/" });
-  if (locale) dom.window.localStorage.setItem("mind_place.ui2.locale", locale);
+  if (locale) dom.window.localStorage.setItem("abadika.ui2.locale", locale);
   return { dom, root: dom.window.document.querySelector<HTMLElement>("#app")! };
 }
 

@@ -1,4 +1,4 @@
-use mind_place_state::{
+use abadika_state::{
     ClientCapability as Cap, StateError, StateStore, APPLICATION_ID, SCHEMA_VERSION,
 };
 use rusqlite::Connection;
@@ -116,7 +116,7 @@ fn credentialed_inventory_is_paginated_and_excludes_unprovisioned_legacy_rows() 
 fn revoke_ephemeral_clients_leaves_unrelated_clients_enabled() {
     let temp = tempfile::tempdir().unwrap();
     let store = StateStore::open(temp.path().join("state.sqlite3")).unwrap();
-    let ephemeral_name = "Mind Place hosted tunnel (ephemeral read-only)";
+    let ephemeral_name = "Abadika hosted tunnel (ephemeral read-only)";
     store
         .issue_client(
             "client:v1:ephemeral1",

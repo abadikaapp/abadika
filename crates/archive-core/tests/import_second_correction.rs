@@ -1,11 +1,11 @@
-use mind_place_archive::{
+use abadika_archive::{
     importers::{
         chatgpt_export::ChatGptExportParser, gemini_takeout::GeminiTakeoutParser, ReconciledItem,
     },
     validate_historical_capture, ArchiveStore, Capture, HistoricalImportAuthorization,
     ImportSourceInventory,
 };
-use mind_place_security::{ImportAuthorizationCapability, SecurityGate, UnlockLease};
+use abadika_security::{ImportAuthorizationCapability, SecurityGate, UnlockLease};
 use sha2::{Digest, Sha256};
 use std::time::Duration;
 

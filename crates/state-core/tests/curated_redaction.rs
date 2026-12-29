@@ -3,8 +3,8 @@
 //! redacted source. Redaction is refused on plaintext state, so this runs on a
 //! SQLCipher vault with synthetic keys (CI: `SQLCipher / ubuntu-24.04` and
 //! `SQLCipher / windows-2022`).
-use mind_place_security::SecurityGate;
-use mind_place_state::{
+use abadika_security::SecurityGate;
+use abadika_state::{
     AssertionSource, AttrValue, ClientCapability as Cap, CnfRecord, CuratedEdgeRel,
     CuratedNodeKind, CurationProfile, EvidenceSpan, NewCurationGeneration, NewTopic,
     SourceDescriptor, SourceKey, StateStore,

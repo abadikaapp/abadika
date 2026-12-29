@@ -2,8 +2,8 @@
 //! MP-9C: source redaction/forget is refused on plaintext state, so these
 //! regressions run against SQLCipher-encrypted vault state (synthetic keys).
 mod encrypted {
-    use mind_place_security::{SecurityGate, UnlockLease};
-    use mind_place_state::StateStore;
+    use abadika_security::{SecurityGate, UnlockLease};
+    use abadika_state::StateStore;
     use std::{
         collections::HashMap,
         path::{Path, PathBuf},
@@ -50,7 +50,7 @@ mod encrypted {
 }
 use encrypted::open_state;
 
-use mind_place_state::{
+use abadika_state::{
     ClaimEvidence, ClientCapability as Cap, MemoryClaim, MemoryWrite, RankingMode, RankingPolicy,
     SourceDescriptor, SourceKey, StateError, StateStore,
 };
@@ -249,7 +249,7 @@ fn redacted_relation_source_does_not_break_global_inspection_or_leak_hidden_neig
     db.add_claim_relation(
         "claim:public",
         "claim:secret",
-        mind_place_state::RelationKind::Supports,
+        abadika_state::RelationKind::Supports,
         &public,
         "Public link to secret claim",
     )
@@ -257,7 +257,7 @@ fn redacted_relation_source_does_not_break_global_inspection_or_leak_hidden_neig
     db.add_claim_relation(
         "claim:secret",
         "claim:third",
-        mind_place_state::RelationKind::Contradicts,
+        abadika_state::RelationKind::Contradicts,
         &extra_secret,
         "Secret link",
     )

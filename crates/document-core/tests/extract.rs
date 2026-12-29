@@ -1,8 +1,8 @@
-use crc32fast::hash;
-use flate2::{write::DeflateEncoder, Compression};
-use mind_place_documents::{
+use abadika_documents::{
     extract_bytes, extract_with_check, DocumentFormat, ExtractionError, ExtractionLimits,
 };
+use crc32fast::hash;
+use flate2::{write::DeflateEncoder, Compression};
 use std::io::Write;
 
 #[test]

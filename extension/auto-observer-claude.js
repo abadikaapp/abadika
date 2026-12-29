@@ -1,9 +1,9 @@
 // MP-ADR-019: runs only after optional claude.ai access and the explicit Claude opt-in.
 // This observer never scrolls, changes page styles, reads provider state, or opens a native port.
 function installAutomaticObserver({ quietMs = 1200, maxWaitMs = 5000, tickMs = 1000 } = {}) {
-  if (globalThis.__mindPlaceAutoObserverClaude) {
-    globalThis.__mindPlaceAutoObserverClaude.wake();
-    return globalThis.__mindPlaceAutoObserverClaude;
+  if (globalThis.__abadikaAutoObserverClaude) {
+    globalThis.__abadikaAutoObserverClaude.wake();
+    return globalThis.__abadikaAutoObserverClaude;
   }
   let stopped = false, active = false, root, observer, titleObserver, quietTimer, maxTimer, tickTimer;
   let observedUrl = location.href, lastRecords = [], staleRecords = null, dirty = false, wasManual = false;
@@ -20,7 +20,7 @@ function installAutomaticObserver({ quietMs = 1200, maxWaitMs = 5000, tickMs = 1
   // must not make retained old nodes look like a newly opened conversation.
   const records = () => [...(root?.querySelectorAll(selector) ?? [])].filter(node => visible(node)
     && !node.parentElement?.closest(selector)
-    && !node.closest('[data-mind-place-capture],[contenteditable="true"]'))
+    && !node.closest('[data-abadika-capture],[contenteditable="true"]'))
     .map((node, index) => {
       const stable = node.getAttribute('data-message-id');
       const role = node.getAttribute('data-testid') ?? node.getAttribute('data-message-author-role') ?? '';
@@ -33,7 +33,7 @@ function installAutomaticObserver({ quietMs = 1200, maxWaitMs = 5000, tickMs = 1
     observer?.disconnect(); titleObserver?.disconnect();
     chrome.runtime.onMessage.removeListener(onMessage);
     chrome.storage?.onChanged?.removeListener(onStorage);
-    if (globalThis.__mindPlaceAutoObserverClaude === controller) delete globalThis.__mindPlaceAutoObserverClaude;
+    if (globalThis.__abadikaAutoObserverClaude === controller) delete globalThis.__abadikaAutoObserverClaude;
   };
   const checkRoute = () => {
     if (location.href === observedUrl) return;
@@ -45,7 +45,7 @@ function installAutomaticObserver({ quietMs = 1200, maxWaitMs = 5000, tickMs = 1
     clearPending();
     if (!active || stopped) return;
     checkRoute();
-    if (globalThis.__mindPlaceManualScroll) { dirty = true; wasManual = true; return; }
+    if (globalThis.__abadikaManualScroll) { dirty = true; wasManual = true; return; }
     const current = records();
     if (!current.length || staleRecords?.some(old => current.some(item =>
       old.stable && item.stable ? old.key === item.key : old.node === item.node))) return;
@@ -59,7 +59,7 @@ function installAutomaticObserver({ quietMs = 1200, maxWaitMs = 5000, tickMs = 1
     if (!active || stopped) return;
     checkRoute(); dirty = true;
     if (staleRecords === null) lastRecords = records();
-    if (globalThis.__mindPlaceManualScroll) { wasManual = true; return; }
+    if (globalThis.__abadikaManualScroll) { wasManual = true; return; }
     clearTimeout(quietTimer); quietTimer = setTimeout(flush, quietMs);
     if (!maxTimer) maxTimer = setTimeout(flush, maxWaitMs);
   };
@@ -79,8 +79,8 @@ function installAutomaticObserver({ quietMs = 1200, maxWaitMs = 5000, tickMs = 1
         schedule();
       }
     }
-    if (!globalThis.__mindPlaceManualScroll && wasManual) { wasManual = false; schedule(); }
-    if (dirty && !quietTimer && !maxTimer && root && !globalThis.__mindPlaceManualScroll) schedule();
+    if (!globalThis.__abadikaManualScroll && wasManual) { wasManual = false; schedule(); }
+    if (dirty && !quietTimer && !maxTimer && root && !globalThis.__abadikaManualScroll) schedule();
   };
   const onMessage = message => {
     if (message?.type === 'auto-saving-disabled' && (message.provider === undefined || message.provider === 'claude')) stop();
@@ -90,7 +90,7 @@ function installAutomaticObserver({ quietMs = 1200, maxWaitMs = 5000, tickMs = 1
       && changes.automaticSavingProviders.newValue?.claude !== true) stop();
   };
   const controller = { stop, wake };
-  globalThis.__mindPlaceAutoObserverClaude = controller;
+  globalThis.__abadikaAutoObserverClaude = controller;
   chrome.runtime.onMessage.addListener(onMessage);
   chrome.storage?.onChanged?.addListener(onStorage);
   Promise.resolve(chrome.runtime.sendMessage({ type: 'auto-page-state' })).then(reply => {

@@ -1,6 +1,6 @@
 pub mod ipc;
 
-use mind_place_archive::{
+use abadika_archive::{
     extension_id, ArchiveError, ArchiveStore, Capture, Result, MAX_CAPTURE_BYTES,
 };
 use serde::Deserialize;
@@ -57,7 +57,7 @@ pub fn serve_one(input: impl Read, output: impl Write, root: &Path, origin: &str
     let result = (|| -> Result<Value> {
         if origin != format!("chrome-extension://{}/", extension_id()) {
             return Err(ArchiveError::Invalid(
-                "Native host accepts only the Mind Place Capture extension".into(),
+                "Native host accepts only the Abadika Capture extension".into(),
             ));
         }
         let request = read_request(input)?;

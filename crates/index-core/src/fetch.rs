@@ -2,8 +2,8 @@
 //! All fetches are resolved from a stable indexed source+snapshot, never from
 //! arbitrary filesystem paths or transient FTS row IDs.
 use crate::{verify_snapshot, CaptureArchiveReader, IndexError, IndexStore, Result};
-use mind_place_archive::{ArchiveStore, Conversation, Message};
-use mind_place_state::{canonical_source_id, SourceDescriptor, SourceKey};
+use abadika_archive::{ArchiveStore, Conversation, Message};
+use abadika_state::{canonical_source_id, SourceDescriptor, SourceKey};
 use rusqlite::{params, OptionalExtension};
 use serde::{Deserialize, Serialize};
 use std::time::{Duration, Instant};
@@ -289,7 +289,7 @@ impl IndexStore {
         if canonical != source_id {
             return Err(IndexError::InvalidEvidence);
         }
-        let expected_archive = mind_place_archive::archive_id(&provider, &conversation_id);
+        let expected_archive = abadika_archive::archive_id(&provider, &conversation_id);
         if expected_archive != archive_id {
             return Err(IndexError::InvalidEvidence);
         }

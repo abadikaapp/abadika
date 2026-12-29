@@ -24,7 +24,7 @@ export interface Ui2PreferencesController {
   attach(root: HTMLElement): () => void;
 }
 
-export const UI2_PREFERENCES_STORAGE_KEY = "mind_place.ui2.preferences";
+export const UI2_PREFERENCES_STORAGE_KEY = "abadika.ui2.preferences";
 const MAX_STORED_CHARS = 512;
 
 export const UI2_DEFAULT_PREFERENCES: Ui2Preferences = Object.freeze({

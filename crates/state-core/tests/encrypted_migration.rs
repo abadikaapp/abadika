@@ -1,8 +1,8 @@
 #![cfg(feature = "sqlcipher-preview")]
 //! MP-R1-WP03: Encrypted fixture-vault v9 -> v10 forward migration with
 //! verified encrypted backup outside the vault root.
-use mind_place_security::SecurityGate;
-use mind_place_state::{
+use abadika_security::SecurityGate;
+use abadika_state::{
     AssertionSource, ClientCapability as Cap, CnfRecord, CuratedNodeKind, CurationProfile,
     EvidenceSpan, NewCurationGeneration, NewTopic, NewTopicMembership, SourceDescriptor, SourceKey,
     StateError, StateStore, TopicMemberKind, TopicMemberRole, APPLICATION_ID, SCHEMA_VERSION,
@@ -403,21 +403,21 @@ fn seed_encrypted_v10_rich(db_path: &std::path::Path, key: &[u8; 32]) {
         )
         .unwrap();
     }
-    let src_1 = mind_place_state::canonical_source_id(&SourceDescriptor {
+    let src_1 = abadika_state::canonical_source_id(&SourceDescriptor {
         provider: "chatgpt",
         source_namespace: "ns",
         source_kind: "conversation",
         key: SourceKey::External("c1"),
     })
     .unwrap();
-    let src_2 = mind_place_state::canonical_source_id(&SourceDescriptor {
+    let src_2 = abadika_state::canonical_source_id(&SourceDescriptor {
         provider: "chatgpt",
         source_namespace: "ns",
         source_kind: "conversation",
         key: SourceKey::External("c2"),
     })
     .unwrap();
-    let src_3 = mind_place_state::canonical_source_id(&SourceDescriptor {
+    let src_3 = abadika_state::canonical_source_id(&SourceDescriptor {
         provider: "chatgpt",
         source_namespace: "ns",
         source_kind: "conversation",

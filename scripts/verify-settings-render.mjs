@@ -62,7 +62,7 @@ try {
         if (command === 'get_local_mcp_status') return { running: false, endpoint: '' };
         if (command === 'get_cloud_gateway_status') return { running: false, waiting: false };
         if (command === 'get_setup') return {
-          archive_path: 'D:\MindPlace\archive', extension_path: 'D:\extension', host_path: 'D:\native-host.exe',
+          archive_path: 'D:\Abadika\archive', extension_path: 'D:\extension', host_path: 'D:\native-host.exe',
           extension_id: 'synthetic-extension', native_host_name: 'host', platform: 'Windows',
           registered_browsers: [], legacy_available: false,
         };

@@ -17,7 +17,7 @@ export function parseChatGptConversationUrl(value) {
 // This function is serialized by chrome.scripting.executeScript. Keep it self-contained.
 export function captureConversation(options = {}) {
   if (options.automatic && options.loadHistory) return { ok: false, error: 'Automatic saving is loaded-only and cannot scroll.' };
-  if (options.automatic && globalThis.__mindPlaceManualScroll) return { ok: false, error: 'Automatic saving is paused during manual history loading.' };
+  if (options.automatic && globalThis.__abadikaManualScroll) return { ok: false, error: 'Automatic saving is paused during manual history loading.' };
   const MAX_MESSAGES = 10_000;
   const MAX_MESSAGE_TEXT_BYTES = 4 * 1024 * 1024;
   const MAX_ATTACHMENTS_PER_MESSAGE = 16;
@@ -65,7 +65,7 @@ export function captureConversation(options = {}) {
       const activeState = element.matches('[aria-pressed="true"],[aria-checked="true"],[aria-current="true"],[data-state="active" i],[data-state="on" i],[data-state="checked" i],[data-state="selected" i]');
       return activeState || ['status', 'alert'].includes(element.getAttribute('role'));
     });
-  if (temporaryQuery || temporaryUi()) return failure('Temporary Chat is excluded from Mind Place captures.');
+  if (temporaryQuery || temporaryUi()) return failure('Temporary Chat is excluded from Abadika captures.');
 
   const warnings = [
     options.automatic
@@ -342,7 +342,7 @@ export function captureConversation(options = {}) {
   const unitSelector = '[data-content-search-unit-key],[data-chatgpt-search-unit-key]';
   const classicTurnSelector = '[data-testid^="conversation-turn-"][data-turn]';
   const messageSelector = `[data-message-author-role],${unitSelector},${classicTurnSelector}`;
-  const ownSurfaces = '.clf-stream,.clf-stage,.clf-composer,.clf-boot,[data-clf-user-text],[data-mind-place-capture]';
+  const ownSurfaces = '.clf-stream,.clf-stage,.clf-composer,.clf-boot,[data-clf-user-text],[data-abadika-capture]';
   const messageCandidates = () => {
     const visibility = new WeakMap();
     const visible = (element) => {
@@ -401,7 +401,7 @@ export function captureConversation(options = {}) {
   let renderedCandidates = [];
   const readSnapshot = () => {
     if (location.href !== startingUrl) return failure('The ChatGPT conversation changed while it was being read; nothing was saved.');
-    if (temporaryUi()) return failure('Temporary Chat is excluded from Mind Place captures.');
+    if (temporaryUi()) return failure('Temporary Chat is excluded from Abadika captures.');
     const candidateNodes = messageCandidates();
     if (options.automatic && candidateNodes.some(({ element }) => {
       const owner = element.closest('[data-conversation-id],[data-thread-id]');
@@ -501,7 +501,7 @@ export function captureConversation(options = {}) {
     if (location.href !== startingUrl) return failure('The ChatGPT conversation changed while it was being read; nothing was saved.');
     if (messages.length === 0) return failure('No readable conversation messages are currently rendered. Scroll the conversation until messages appear, then try again.');
     if (totalAttachments && messages.some((message) => message.attachments.some((attachment) => attachment.source_url))) {
-      addWarning('Remote media are stored as references only; Mind Place does not download them during capture.');
+      addWarning('Remote media are stored as references only; Abadika does not download them during capture.');
     }
     if (messages.some((message) => message.attachments.some((attachment) => attachment.unavailable_reason))) {
       addWarning('Some media could not be copied and are recorded with an unavailable reason.');
@@ -541,7 +541,7 @@ export function captureConversation(options = {}) {
 
   // Everything needed by this async job stays in the serialized isolated-world function.
   return (async () => {
-    const stateKey = '__mindPlaceManualScroll';
+    const stateKey = '__abadikaManualScroll';
     if (globalThis[stateKey]) return failure('Another manual capture is already loading in this tab.');
     const operationId = String(options.operationId ?? 'manual');
     const state = { operationId, stop: false, cancelled: false };
@@ -683,7 +683,7 @@ export function captureConversation(options = {}) {
     // Spinners and skeletons are weak signs: they may belong to something else on the
     // page, so they extend the wait at the top only, and never past a fixed limit.
     const looksLoading = () => [...scroller.querySelectorAll('.animate-spin,.animate-pulse,[class*="spinner" i],[class*="skeleton" i],[data-testid*="loading" i]')]
-      .some(element => !element.closest('[data-mind-place-capture]') && element.getClientRects().length > 0 && getComputedStyle(element).visibility !== 'hidden');
+      .some(element => !element.closest('[data-abadika-capture]') && element.getClientRects().length > 0 && getComputedStyle(element).visibility !== 'hidden');
     // Ends early as soon as older messages arrive; otherwise it waits out the patience.
     // Returns true when the hard limit ended the wait. That limit keeps running across
     // visits to the top until a new message is collected, so a height that keeps
@@ -734,23 +734,23 @@ export function captureConversation(options = {}) {
     };
     try {
       panel = document.createElement('aside');
-      panel.setAttribute('data-mind-place-capture', operationId);
-      panel.setAttribute('aria-label', 'Mind Place manual capture');
+      panel.setAttribute('data-abadika-capture', operationId);
+      panel.setAttribute('aria-label', 'Abadika manual capture');
       const dark = Boolean(globalThis.matchMedia?.('(prefers-color-scheme: dark)').matches);
       const tone = dark ? { surface: '#111113', fg: '#f4f4f5', line: '#27272a', strong: '#3f3f46', accent: '#f4f4f5', onAccent: '#09090b' }
         : { surface: '#ffffff', fg: '#18181b', line: '#e4e4e7', strong: '#d4d4d8', accent: '#18181b', onAccent: '#fafafa' };
       panel.style.cssText = `box-sizing:border-box;position:fixed;z-index:2147483647;right:16px;bottom:16px;max-width:min(360px,calc(100vw - 32px));padding:16px;border:1px solid ${tone.line};border-radius:10px;background:${tone.surface};color:${tone.fg};font:14px/1.45 Inter,system-ui,sans-serif;box-shadow:0 12px 40px rgba(9,9,11,0.14);`;
       const heading = document.createElement('strong');
-      heading.textContent = labels.title ?? 'Mind Place · manual capture';
+      heading.textContent = labels.title ?? 'Abadika · manual capture';
       progress = document.createElement('p');
       progress.setAttribute('role', 'status');
       progress.setAttribute('aria-live', 'polite');
       const stop = document.createElement('button');
-      stop.setAttribute('data-mind-place-stop', '');
+      stop.setAttribute('data-abadika-stop', '');
       stop.textContent = labels.stop ?? 'Stop & save';
       stop.addEventListener('click', () => { state.stop = true; stop.disabled = true; });
       const cancel = document.createElement('button');
-      cancel.setAttribute('data-mind-place-cancel', '');
+      cancel.setAttribute('data-abadika-cancel', '');
       cancel.textContent = labels.cancel ?? 'Cancel';
       cancel.addEventListener('click', () => { state.cancelled = true; cancel.disabled = true; });
       for (const button of [stop, cancel]) button.style.cssText = `margin:4px 8px 0 0;padding:8px 12px;border:1px solid ${tone.strong};border-radius:7px;background:${tone.surface};color:${tone.fg};font:inherit;cursor:pointer;`;
@@ -863,7 +863,7 @@ export function captureConversation(options = {}) {
 }
 
 export function controlCapture(operationId, action) {
-  const state = globalThis.__mindPlaceManualScroll;
+  const state = globalThis.__abadikaManualScroll;
   if (!state || state.operationId !== operationId) return false;
   if (action === 'stop') state.stop = true;
   else if (action === 'cancel') state.cancelled = true;
@@ -871,12 +871,12 @@ export function controlCapture(operationId, action) {
 }
 
 export function finishCapture(operationId, text, closeLabel) {
-  const panel = [...document.querySelectorAll('[data-mind-place-capture]')]
-    .find((element) => element.getAttribute('data-mind-place-capture') === operationId);
+  const panel = [...document.querySelectorAll('[data-abadika-capture]')]
+    .find((element) => element.getAttribute('data-abadika-capture') === operationId);
   if (!panel) return;
   panel.querySelector('[role="status"]').textContent = text;
   // The close button keeps the secondary (not the primary) button look.
-  const style = panel.querySelector('[data-mind-place-cancel]')?.style.cssText;
+  const style = panel.querySelector('[data-abadika-cancel]')?.style.cssText;
   for (const button of panel.querySelectorAll('button')) button.remove();
   const close = document.createElement('button');
   close.textContent = closeLabel ?? 'Close';

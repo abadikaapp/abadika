@@ -1,15 +1,15 @@
 //! MP-SEC-11: retrieval-output injection boundary. Synthetic payloads only.
-use mind_place_archive::{ArchiveStore, Capture, Message};
-use mind_place_index::IndexStore;
-use mind_place_integration::{
+use abadika_archive::{ArchiveStore, Capture, Message};
+use abadika_index::IndexStore;
+use abadika_integration::{
     mcp::{self, dispatch, LEGACY, MODERN},
     output_boundary::{
         self, wrap_untrusted, BoundaryError, Provenance, ENVELOPE_KEY, MAX_PROVENANCE_ENTRIES,
     },
     ClientAuthority, IntegrationCore, ToolBatch, ToolCall, ToolName,
 };
-use mind_place_security::SecurityGate;
-use mind_place_state::{ClientCapability, StateStore};
+use abadika_security::SecurityGate;
+use abadika_state::{ClientCapability, StateStore};
 use serde_json::{json, Value};
 use std::path::Path;
 

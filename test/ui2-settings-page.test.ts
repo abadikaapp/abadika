@@ -131,7 +131,7 @@ test("helpers: full paths, the new backup folder, the stamp and fixed error sent
   assert.equal(isFullPath("/home/x"), true);
   assert.equal(isFullPath("Backups"), false);
   assert.equal(isFullPath("D:Backups"), false);
-  assert.equal(joinBackupPath("D:\\Backups\\", "Mind Place backup 1"), "D:\\Backups\\Mind Place backup 1");
+  assert.equal(joinBackupPath("D:\\Backups\\", "Abadika backup 1"), "D:\\Backups\\Abadika backup 1");
   assert.equal(joinBackupPath("C:\\", "x"), "C:\\x");
   assert.equal(joinBackupPath("/srv/b//", "x"), "/srv/b/x");
   assert.equal(backupStamp(NOW), "2026-12-06 1430");
@@ -254,12 +254,12 @@ test("language: switching repaints in Indonesian and back", async () => {
   const id = [...r.control<HTMLElement>("language")!.querySelectorAll("button")].find((b) => b.textContent === "Bahasa Indonesia")!;
   id.click();
   assert.equal(r.i18n.getLocale(), "id");
-  assert.match(r.page.element.textContent ?? "", /Kunci Mind Place sekarang/);
+  assert.match(r.page.element.textContent ?? "", /Kunci Abadika sekarang/);
   assert.match(r.rowText("Pencarian"), /Pencarian mencakup 3 obrolan/);
   assert.match(r.rowText("Pulihkan dari cadangan"), /Pulihkan \(segera hadir\)/);
   assertNoRaw(defaultView(r.page.element));
   r.i18n.setLocale("en");
-  assert.match(r.page.element.textContent ?? "", /Lock Mind Place now/);
+  assert.match(r.page.element.textContent ?? "", /Lock Abadika now/);
   r.page.destroy();
 });
 
@@ -292,7 +292,7 @@ test("Back up: Choose, Review, then one call into a new folder; the path is neve
   await r.settle();
   r.control("backup")!.click();
   assert.ok(r.dialogOpen());
-  assert.match(r.dialog().textContent ?? "", /new folder inside it named Mind Place backup 2026-12-06 1430/);
+  assert.match(r.dialog().textContent ?? "", /new folder inside it named Abadika backup 2026-12-06 1430/);
   const field = r.dialog().querySelector<HTMLInputElement>('[data-ui2-control="backup-folder"]')!;
   r.type(field, "Backups");
   r.dialog().querySelector<HTMLButtonElement>('[data-ui2-control="backup-next"]')!.click();
@@ -306,10 +306,10 @@ test("Back up: Choose, Review, then one call into a new folder; the path is neve
   assert.match(r.dialog().textContent ?? "", /Backing up…/);
   await r.settle();
   const call = r.calls.find((c) => c.command === "create_vault_online_backup")!;
-  assert.equal(call.args.destination, `${PARENT}\\Mind Place backup 2026-12-06 1430`);
+  assert.equal(call.args.destination, `${PARENT}\\Abadika backup 2026-12-06 1430`);
   assert.equal(call.args.generation, Math.floor(NOW.getTime() / 1000));
   assert.equal(r.dialogOpen(), false);
-  assert.match(r.page.element.textContent ?? "", /Backup saved as Mind Place backup 2026-12-06 1430\./);
+  assert.match(r.page.element.textContent ?? "", /Backup saved as Abadika backup 2026-12-06 1430\./);
   assertNoRaw(defaultView(r.page.element));
   r.page.destroy();
 });
@@ -331,7 +331,7 @@ test("Back up: Choose folder uses the system window, shows only the folder's nam
   for (const [error, sentence] of [
     [new Error(`MP_BACKUP_FOLDER:${PARENT}`), /could not use that folder/],
     [new Error("MP_SOURCE_PICKER_BUSY:x"), /A folder window is already open\./],
-    [new Error("MP_LOCKED:x"), /Mind Place locked before/],
+    [new Error("MP_LOCKED:x"), /Abadika locked before/],
   ] as const) {
     answer = error;
     part("backup-choose").click();
@@ -354,7 +354,7 @@ test("Back up: Choose folder uses the system window, shows only the folder's nam
   part("backup-next").click();
   part("backup-start").click();
   await r.settle();
-  assert.equal(r.calls.find((c) => c.command === "create_vault_online_backup")!.args.destination, `${PARENT}\\Mind Place backup 2026-12-06 1430`);
+  assert.equal(r.calls.find((c) => c.command === "create_vault_online_backup")!.args.destination, `${PARENT}\\Abadika backup 2026-12-06 1430`);
   const used = new Set(r.calls.map((c) => c.command));
   for (const command of ["stage_document_root", "approve_document_root", "pick_document_source"]) assert.equal(used.has(command), false);
   r.page.destroy();
@@ -380,7 +380,7 @@ test("Back up: a system window answered after the dialog closed is ignored", asy
 test("Back up errors become fixed sentences and never echo native text", async () => {
   for (const [error, sentence] of [
     [new Error("MP_VAULT_ENCRYPTED_OWNER_ONLY"), /Backup needs an encrypted archive\./],
-    [new Error(`MP_INDEX_UNSAFE_PATH:${PARENT}\\Mind Place backup exists`), /Could not save the backup there\./],
+    [new Error(`MP_INDEX_UNSAFE_PATH:${PARENT}\\Abadika backup exists`), /Could not save the backup there\./],
     [new Error("MP_VAULT_BACKUP_ABSOLUTE_DESTINATION_REQUIRED"), /Type the full folder path/],
   ] as const) {
     const r = rig({ backup: () => error });

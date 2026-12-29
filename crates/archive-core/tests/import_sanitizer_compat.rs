@@ -3,7 +3,7 @@
 //! sanitized one is produced by `scripts/import-sanitizer` (see test/import-sanitizer.test.mjs,
 //! which also fails if the committed sanitized files drift from the tool's output).
 
-use mind_place_archive::importers::{
+use abadika_archive::importers::{
     chatgpt_export::ChatGptExportParser, claude_export::ClaudeExportParser,
     gemini_takeout::GeminiTakeoutParser, ReconciledItem,
 };

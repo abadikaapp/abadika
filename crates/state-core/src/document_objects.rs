@@ -8,7 +8,7 @@ use crate::{
     safe_path, user_version, DocumentReadScope, Result, StateError, StateStore,
     VirtualDocumentPath,
 };
-use mind_place_security::{
+use abadika_security::{
     vault::{ContentKind, CryptoVault},
     vault_storage::ImmutableVaultStorage,
     SecurityGate, UnlockLease,

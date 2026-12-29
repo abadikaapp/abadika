@@ -4,8 +4,8 @@ use crate::{
     CaptureArchiveReader, FetchBudget, FetchCursor, FetchGranularity, FetchRequest, IndexError,
     IndexStore, QueryTerm, Result, RetrievalFilters, RetrievalHit, RetrievalRequest,
 };
-use mind_place_archive::{parse_rfc3339, ArchiveStore};
-use mind_place_state::SourceScope;
+use abadika_archive::{parse_rfc3339, ArchiveStore};
+use abadika_state::SourceScope;
 use serde::{Deserialize, Serialize};
 use std::{
     collections::{BTreeMap, BTreeSet, VecDeque},

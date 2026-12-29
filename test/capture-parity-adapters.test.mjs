@@ -231,7 +231,7 @@ for (const provider of ['claude', 'gemini']) {
       assert.match(result.capture.warnings[0], /Manual scrolling collected/);
       assert.equal(page.scroller.scrollTop, page.initialTop);
       assert.equal(page.network, 0);
-      assert.equal(page.dom.window.__mindPlaceManualScroll, undefined);
+      assert.equal(page.dom.window.__abadikaManualScroll, undefined);
       assert.ok(page.moves > 5);
     } finally { page.dom.window.close(); }
   });
@@ -258,7 +258,7 @@ for (const provider of ['claude', 'gemini']) {
   });
 
   test(`${provider}: Stop & save keeps collected history; Cancel sends nothing; both restore the offset`, async () => {
-    const stopped = virtualPage(provider, { onScroll: ({ dom, moves }) => { if (moves === 2) dom.window.document.querySelector('[data-mind-place-stop]')?.click(); } });
+    const stopped = virtualPage(provider, { onScroll: ({ dom, moves }) => { if (moves === 2) dom.window.document.querySelector('[data-abadika-stop]')?.click(); } });
     try {
       const result = await stopped.run();
       assert.equal(result.ok, true, result.error);
@@ -266,14 +266,14 @@ for (const provider of ['claude', 'gemini']) {
       assert.match(result.capture.warnings.join(' '), /stopped by the user/);
       assert.equal(stopped.scroller.scrollTop, stopped.initialTop);
     } finally { stopped.dom.window.close(); }
-    const cancelled = virtualPage(provider, { onScroll: ({ dom, moves }) => { if (moves === 1) dom.window.document.querySelector('[data-mind-place-cancel]')?.click(); } });
+    const cancelled = virtualPage(provider, { onScroll: ({ dom, moves }) => { if (moves === 1) dom.window.document.querySelector('[data-abadika-cancel]')?.click(); } });
     try {
       const result = await cancelled.run();
       assert.equal(result.ok, false);
       assert.match(result.error, /cancel/i);
       assert.equal(result.capture, undefined);
       assert.equal(cancelled.scroller.scrollTop, cancelled.initialTop);
-      assert.equal(cancelled.dom.window.document.querySelector('[data-mind-place-capture]'), null);
+      assert.equal(cancelled.dom.window.document.querySelector('[data-abadika-capture]'), null);
     } finally { cancelled.dom.window.close(); }
   });
 
@@ -286,7 +286,7 @@ for (const provider of ['claude', 'gemini']) {
       assert.equal(result.ok, true, result.error);
       assert.match(result.capture.warnings.join(' '), /stopped by the user/);
       page.dom.window.eval(`(${providers[provider].adapter.finish.toString()})('scroll-test', 'Saved locally.')`);
-      const panel = page.dom.window.document.querySelector('[data-mind-place-capture="scroll-test"]');
+      const panel = page.dom.window.document.querySelector('[data-abadika-capture="scroll-test"]');
       assert.equal(panel.querySelector('[role="status"]').textContent, 'Saved locally.');
       assert.equal(page.dom.window.eval(`(${providers[provider].adapter.control.toString()})('other', 'stop')`), false);
     } finally { page.dom.window.close(); }

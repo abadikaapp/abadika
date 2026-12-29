@@ -1,8 +1,8 @@
 #![cfg(feature = "sqlcipher-preview")]
 //! MP-9B: FTS5/graph derived indexes cannot remain visible at rest.
-use mind_place_index::documents::DocumentIndex;
-use mind_place_index::IndexStore;
-use mind_place_security::SecurityGate;
+use abadika_index::documents::DocumentIndex;
+use abadika_index::IndexStore;
+use abadika_security::SecurityGate;
 use std::fs;
 
 #[test]
@@ -45,10 +45,9 @@ fn document_fts_is_ciphered() {
 
 #[test]
 fn index_error_preserves_state_migration_required_code() {
-    let err =
-        mind_place_index::IndexError::State(mind_place_state::StateError::MigrationRequired {
-            current: 9,
-            target: 11,
-        });
+    let err = abadika_index::IndexError::State(abadika_state::StateError::MigrationRequired {
+        current: 9,
+        target: 11,
+    });
     assert_eq!(err.code(), "MP_STATE_MIGRATION_REQUIRED");
 }

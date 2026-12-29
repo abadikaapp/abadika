@@ -1,12 +1,12 @@
 #![cfg(feature = "sqlcipher-preview")]
 //! Real production writer/restore paths with isolated synthetic data only.
-use mind_place_archive::Capture;
-use mind_place_index::{vault_archive::VaultCaptureStore, vault_online_backup::VaultOnlineBackup};
-use mind_place_security::{
+use abadika_archive::Capture;
+use abadika_index::{vault_archive::VaultCaptureStore, vault_online_backup::VaultOnlineBackup};
+use abadika_security::{
     vault::{ContentKind, CryptoVault, RecoverySecret, VaultManifest},
     SecurityGate, UnlockLease,
 };
-use mind_place_state::CipherKey;
+use abadika_state::CipherKey;
 use std::{fs, path::PathBuf, sync::Arc};
 
 struct Fixture {
@@ -103,7 +103,7 @@ fn incomplete_capture_or_invalid_authority_is_never_restored_as_a_valid_vault() 
 
 #[test]
 fn online_backup_rejects_unreferenced_archive_and_document_objects() {
-    use mind_place_security::vault_storage::ImmutableVaultStorage;
+    use abadika_security::vault_storage::ImmutableVaultStorage;
 
     for mode in ["archive", "document"] {
         let f = fixture();

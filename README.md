@@ -1,9 +1,9 @@
-# Mind Place
+# Abadika
 
-[![CI](https://github.com/KaisAbiyyi/mind-place/actions/workflows/ci.yml/badge.svg)](https://github.com/KaisAbiyyi/mind-place/actions/workflows/ci.yml)
-[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](./LICENSE)
+[![CI](https://github.com/abadikaapp/abadika/actions/workflows/ci.yml/badge.svg)](https://github.com/abadikaapp/abadika/actions/workflows/ci.yml)
+[![License: AGPL v3](https://img.shields.io/badge/License-AGPL_v3-blue.svg)](./LICENSING.md)
 
-Mind Place is a local-first archive for AI conversations. It saves ChatGPT conversations into an immutable local archive, then lets you read, search, inspect revisions, copy, and export them from a small desktop app.
+Abadika (formerly Mind Place) is a local-first archive for AI conversations. It saves ChatGPT conversations into an immutable local archive, then lets you read, search, inspect revisions, copy, and export them from a small desktop app.
 
 The current product is a Rust archive core, a Tauri 2 desktop reader, and a dedicated Manifest V3 browser extension. Windows x64 is the qualified platform.
 
@@ -11,7 +11,7 @@ The current product is a Rust archive core, a Tauri 2 desktop reader, and a dedi
 
 - **Manual capture** — save the current ChatGPT conversation from the extension.
 - **Bounded history loading** — an explicit manual Save can scroll through rendered history with progress, Stop & save, and Cancel controls.
-- **Optional automatic saving** — when enabled, Mind Place saves only messages already loaded in the current ChatGPT DOM. It never scrolls or loads older history automatically.
+- **Optional automatic saving** — when enabled, Abadika saves only messages already loaded in the current ChatGPT DOM. It never scrolls or loads older history automatically.
 - **Immutable revisions** — distinct captures are preserved instead of overwriting earlier evidence.
 - **Offline reader** — browse and search saved conversations without keeping the browser or capture host running.
 - **Markdown export** — export a selected saved revision with local image assets where available.
@@ -98,9 +98,9 @@ The GitHub `Release build` workflow repeats the release checks on Windows and up
 
 ## Browser setup
 
-1. Open Mind Place and select **Manual capture setup**.
+1. Open Abadika and select **Manual capture setup**.
 2. Register Chrome or Edge. This installs the native messaging registration for the current Windows user.
-3. Open the browser's extensions page, enable Developer mode, and load the extension folder shown by Mind Place.
+3. Open the browser's extensions page, enable Developer mode, and load the extension folder shown by Abadika.
 4. Open a ChatGPT conversation and use **Save this conversation**.
 
 The desktop app does not need to remain open while saving. The browser starts the native capture host for the request and the host exits after responding.
@@ -110,14 +110,14 @@ The desktop app does not need to remain open while saving. The browser starts th
 On Windows, archives are stored under:
 
 ```text
-%APPDATA%\Mind Place\archive-v1\
+%APPDATA%\Abadika\archive-v1\
 ```
 
 The archive contains immutable capture revisions, conversation metadata, derived Markdown/search views, local image assets, exports, and preserved legacy evidence. User archives are never part of the application package or Git repository.
 
 ## Privacy and security
 
-- Mind Place is local-first; conversation archives stay on the user's device.
+- Abadika is local-first; conversation archives stay on the user's device.
 - Automatic saving is opt-in and limited to loaded ChatGPT content.
 - Automatic saving never scrolls, changes the scroll position, or loads older history.
 - Manual history loading runs only inside an explicit Save job and is bounded and cancellable.
@@ -141,8 +141,15 @@ See [CHANGELOG.md](./CHANGELOG.md) for release notes.
 
 Contributions are welcome. Read [CONTRIBUTING.md](./CONTRIBUTING.md) before changing capture permissions, archive persistence, automatic saving, or packaging behavior.
 
-Mind Place builds on lessons from the open-source AI tooling ecosystem, especially [Chat On Steroids](https://github.com/totec448-spec/chat-on-steroids). See [ACKNOWLEDGEMENTS.md](./ACKNOWLEDGEMENTS.md) for project credits and architectural influence.
+Abadika builds on lessons from the open-source AI tooling ecosystem, especially [Chat On Steroids](https://github.com/totec448-spec/chat-on-steroids). See [ACKNOWLEDGEMENTS.md](./ACKNOWLEDGEMENTS.md) for project credits and architectural influence.
 
 ## License
 
-Mind Place's rights-cleared first-party code in this revision is licensed under the [MIT License](./LICENSE). You may fork, modify, and distribute proprietary variants subject to the MIT notice and copyright conditions. Separate third-party components retain their own licenses and notices. See [license transition and provenance](./docs/licensing/MIT-TRANSITION.md). Earlier AGPL-licensed distributions remain available under their historical AGPL grants; this revision does not retroactively change those grants.
+| Part | License |
+| --- | --- |
+| Core, desktop app and everything not listed below | [AGPL-3.0-or-later](./LICENSE) |
+| `src/` (user interface) and `extension/` (browser extension) | [MIT](./src/LICENSE) |
+
+You may use, change, fork and sell Abadika. If you share a changed version of the AGPL parts, or let others use it over a network, you must offer them its source under the same license. The installed app as a whole is under AGPL-3.0-or-later.
+
+See [LICENSING.md](./LICENSING.md) for the details. Third-party components keep their own licenses.

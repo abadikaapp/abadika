@@ -128,10 +128,10 @@ test("MP-UI2-02: Intl.PluralRules, numbers, dates, and honest Unknown handling",
 });
 
 test("MP-UI2-02: Pseudo-locale expands prose while preserving placeholders and product names", () => {
-  const sample = "Use Mind Place with ChatGPT ({count} chats) and SHA-256 Markdown.";
+  const sample = "Use Abadika with ChatGPT ({count} chats) and SHA-256 Markdown.";
   const pseudo = toPseudoLocale(sample, { count: 12 });
   assert.ok(pseudo.length >= Math.ceil(sample.length * 1.3), `Expected >= 30% growth, got ${pseudo}`);
-  for (const name of ["Mind Place", "ChatGPT", "SHA-256", "Markdown"]) {
+  for (const name of ["Abadika", "ChatGPT", "SHA-256", "Markdown"]) {
     assert.ok(PROTECTED_PRODUCT_NAMES.includes(name));
     assert.ok(pseudo.includes(name), `Missing protected token ${name} in ${pseudo}`);
   }

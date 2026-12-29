@@ -1,5 +1,5 @@
-use mind_place_archive::{ArchiveStore, Capture};
-use mind_place_capture_host::serve_one;
+use abadika_archive::{ArchiveStore, Capture};
+use abadika_capture_host::serve_one;
 use serde_json::{json, Value};
 use std::io::Cursor;
 use tempfile::tempdir;
@@ -30,7 +30,7 @@ fn submit(capture: Value, root: &std::path::Path) -> Value {
         Cursor::new(frame),
         &mut out,
         root,
-        &format!("chrome-extension://{}/", mind_place_archive::extension_id()),
+        &format!("chrome-extension://{}/", abadika_archive::extension_id()),
     )
     .unwrap();
     serde_json::from_slice(&out[4..]).unwrap()

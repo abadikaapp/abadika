@@ -33,7 +33,7 @@ test('automatic DOM capture has separate provenance and cannot enter history scr
     assert.equal(result.capture.completeness, 'partial');
     assert.match(result.capture.warnings[0], /automatic.*loaded|automatic.*rendered/i);
     assert.equal(read({ automatic: true, loadHistory: true }).ok, false);
-    assert.equal(dom.window.__mindPlaceManualScroll, undefined);
+    assert.equal(dom.window.__abadikaManualScroll, undefined);
   } finally { dom.window.close(); }
 });
 
@@ -179,10 +179,10 @@ test('SPA URL change never saves retained old content under the new conversation
 test('manual scrolling pauses automatic observation until the manual job finishes', async () => {
   const fake = await observerFixture(true);
   try {
-    fake.dom.window.__mindPlaceManualScroll = { operationId: 'manual' };
+    fake.dom.window.__abadikaManualScroll = { operationId: 'manual' };
     fake.dom.window.document.querySelector('[data-message-id="a1"]').textContent = 'Manual loading';
     await pause(50); assert.equal(fake.calls.length, 1);
-    delete fake.dom.window.__mindPlaceManualScroll;
+    delete fake.dom.window.__abadikaManualScroll;
     await until(() => fake.calls.length === 2, 'automatic observation must resume after manual loading');
   } finally { fake.dom.window.close(); }
 });

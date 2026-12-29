@@ -2,18 +2,18 @@
 //! This adapter is independent from production routing until authenticated
 //! native-host IPC and derived search indexing are fully ported and qualified.
 use crate::{documents::DocumentIndex, IndexError, IndexStore, Result};
-use mind_place_archive::{
+use abadika_archive::{
     archive_id, markdown, original_conversation_date, snapshot_identity, validate_live_capture,
     validate_stored_capture, AssetResult, Capture, Conversation, ConversationSummary, ExportResult,
     SaveReceipt, SnapshotSummary, MAX_CAPTURE_BYTES,
 };
-use mind_place_security::{
+use abadika_security::{
     vault::{ContentKind, CryptoVault},
     vault_fence::VaultWriterFence,
     vault_storage::{ImmutableVaultStorage, IMPORT_EVIDENCE_DIR, IMPORT_RAW_DIR},
     SecurityError, SecurityGate, UnlockLease,
 };
-use mind_place_state::{canonical_source_id, CipherKey, SourceDescriptor, SourceKey, StateStore};
+use abadika_state::{canonical_source_id, CipherKey, SourceDescriptor, SourceKey, StateStore};
 use rusqlite::{params, Connection, OpenFlags, OptionalExtension, TransactionBehavior};
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
@@ -208,7 +208,7 @@ const FULLER_COPY_LOOKBACK: i64 = 8;
 /// link URLs, backslash escapes, and whitespace) is normalized away; digits,
 /// letters, and non-Markdown operators/symbols stay significant.
 fn holds_every_message(fuller: &Capture, part: &Capture) -> bool {
-    let known: std::collections::HashMap<&str, &mind_place_archive::Message> = fuller
+    let known: std::collections::HashMap<&str, &abadika_archive::Message> = fuller
         .messages
         .iter()
         .map(|message| (message.id.as_str(), message))
@@ -593,7 +593,7 @@ impl VaultCaptureStore {
     /// redaction commits. Acquire FIRST, before opening state/index (lock
     /// order: privacy -> writer -> SQLite), and keep it on the same thread
     /// until the response value is complete. Nested archive reads re-enter it.
-    pub fn disclosure_fence(&self) -> Result<mind_place_security::vault_fence::PrivacyReadGuard> {
+    pub fn disclosure_fence(&self) -> Result<abadika_security::vault_fence::PrivacyReadGuard> {
         crate::vault_import::refuse_reentrant_call()?;
         VaultWriterFence::privacy_reader(&self.root).map_err(|_| IndexError::Revoked)
     }
@@ -610,7 +610,7 @@ impl VaultCaptureStore {
                 .map_err(|_| IndexError::Revoked)?;
             match StateStore::open_encrypted(&state_path, key, &self.gate, self.lease) {
                 Ok(store) => return Ok(store),
-                Err(mind_place_state::StateError::Busy) if started.elapsed() < STATE_OPEN_WAIT => {
+                Err(abadika_state::StateError::Busy) if started.elapsed() < STATE_OPEN_WAIT => {
                     std::thread::sleep(STATE_OPEN_POLL);
                 }
                 Err(err) => return Err(err.into()),
@@ -996,7 +996,7 @@ impl VaultCaptureStore {
     /// remains unable to impersonate that source type or a generic import.
     pub fn import_legacy_consented(
         &self,
-        _consent: &mind_place_security::vault_migration::ExplicitMigrationConsent,
+        _consent: &abadika_security::vault_migration::ExplicitMigrationConsent,
         capture: Capture,
     ) -> Result<SaveReceipt> {
         crate::vault_import::refuse_reentrant_call()?;
@@ -1039,9 +1039,9 @@ impl VaultCaptureStore {
                     }
                     if let Some(data) = attachment.data_url.take() {
                         let (name, bytes) =
-                            mind_place_archive::decode_inline_image(&data, &attachment.mime_type)?;
+                            abadika_archive::decode_inline_image(&data, &attachment.mime_type)?;
                         total = total.saturating_add(bytes.len());
-                        if total > mind_place_archive::MAX_INLINE_IMAGE_TOTAL_BYTES {
+                        if total > abadika_archive::MAX_INLINE_IMAGE_TOTAL_BYTES {
                             return Err(IndexError::InvalidEvidence);
                         }
                         attachment.asset_path = Some(name.clone());
@@ -1207,9 +1207,9 @@ impl VaultCaptureStore {
             let prior: Capture =
                 serde_json::from_slice(&previous).map_err(|_| IndexError::InvalidEvidence)?;
             validate_stored_capture(&prior)?;
-            let prior_time = mind_place_archive::parse_rfc3339(&prior.captured_at)
+            let prior_time = abadika_archive::parse_rfc3339(&prior.captured_at)
                 .ok_or(IndexError::InvalidEvidence)?;
-            let incoming_time = mind_place_archive::parse_rfc3339(&capture.captured_at)
+            let incoming_time = abadika_archive::parse_rfc3339(&capture.captured_at)
                 .ok_or(IndexError::InvalidEvidence)?;
             matches!(
                 prior.capture_method.as_str(),
@@ -1534,8 +1534,7 @@ impl VaultCaptureStore {
             for attachment in &mut message.attachments {
                 if attachment.asset_path.take().is_some() {
                     attachment.unavailable_reason = Some(
-                        "picture left out of this file; it is still in your Mind Place archive"
-                            .into(),
+                        "picture left out of this file; it is still in your Abadika archive".into(),
                     );
                 }
             }
@@ -1612,7 +1611,7 @@ impl VaultCaptureStore {
                     identity.as_bytes(),
                 )
                 .map_err(|_| IndexError::InvalidEvidence)?;
-            let image = mind_place_archive::verified_image_asset(name, &bytes)?;
+            let image = abadika_archive::verified_image_asset(name, &bytes)?;
             self.gate
                 .validate_lease(self.lease)
                 .map_err(|_| IndexError::Revoked)?;
@@ -1631,7 +1630,7 @@ impl VaultCaptureStore {
         let bytes = inventory
             .read_file(&relative, &storage, &self.gate, self.lease)
             .map_err(|_| IndexError::InvalidEvidence)?;
-        let image = mind_place_archive::verified_image_asset(name, &bytes)?;
+        let image = abadika_archive::verified_image_asset(name, &bytes)?;
         self.gate
             .validate_lease(self.lease)
             .map_err(|_| IndexError::Revoked)?;
@@ -1986,7 +1985,7 @@ impl VaultCaptureStore {
         &self,
         destination: &Path,
         generation: u64,
-    ) -> Result<mind_place_security::vault_backup::BackupMetadata> {
+    ) -> Result<abadika_security::vault_backup::BackupMetadata> {
         crate::vault_import::refuse_reentrant_call()?;
         crate::vault_online_backup::VaultOnlineBackup::create(
             &self.gate,
@@ -2103,7 +2102,7 @@ impl VaultCaptureStore {
                             let bytes = storage
                                 .read(gate, lease, ContentKind::Archive, asset.as_bytes())
                                 .map_err(|_| IndexError::InvalidEvidence)?;
-                            mind_place_archive::verified_image_asset(name, &bytes)
+                            abadika_archive::verified_image_asset(name, &bytes)
                                 .map_err(|_| IndexError::InvalidEvidence)?;
                             expected.archive.insert(asset_object);
                         } else if storage
@@ -2468,10 +2467,10 @@ impl VaultCaptureStore {
     fn evidence_chats(
         &self,
         resolve: impl FnOnce(
-            &mind_place_state::StateStore,
+            &abadika_state::StateStore,
         ) -> std::result::Result<
-            Vec<mind_place_state::MemoryEvidenceConversation>,
-            mind_place_state::StateError,
+            Vec<abadika_state::MemoryEvidenceConversation>,
+            abadika_state::StateError,
         >,
     ) -> Result<Vec<MemoryEvidenceChat>> {
         crate::vault_import::refuse_reentrant_call()?;
@@ -2849,7 +2848,7 @@ mod vault_catalog_pagination_tests {
     #[test]
     fn lost_catalog_with_raw_inventory_fails_closed_for_open_and_backup() {
         use crate::vault_legacy_objects::RawLegacyInventory;
-        use mind_place_security::vault::CryptoVault;
+        use abadika_security::vault::CryptoVault;
 
         let home = tempfile::tempdir().unwrap();
         let gate = SecurityGate::open(home.path().join("security.json")).unwrap();
@@ -2883,8 +2882,8 @@ mod vault_catalog_pagination_tests {
 #[cfg(test)]
 mod privacy_capture_race_tests {
     use super::*;
-    use mind_place_security::vault::CryptoVault;
-    use mind_place_state::ClientCapability;
+    use abadika_security::vault::CryptoVault;
+    use abadika_state::ClientCapability;
     use std::{
         sync::{mpsc, Arc},
         thread,
@@ -2917,8 +2916,8 @@ mod privacy_capture_race_tests {
         tempfile::TempDir,
         SecurityGate,
         UnlockLease,
-        mind_place_security::vault::VaultManifest,
-        mind_place_security::vault::RecoverySecret,
+        abadika_security::vault::VaultManifest,
+        abadika_security::vault::RecoverySecret,
         Arc<VaultCaptureStore>,
         String,
         String,
@@ -3242,7 +3241,7 @@ mod privacy_capture_race_tests {
             .unwrap();
         state
             .create_evidenced_claim(
-                &mind_place_state::MemoryClaim {
+                &abadika_state::MemoryClaim {
                     id: "claim:bg02".into(),
                     statement: "Synthetic remembered fact".into(),
                     asserted_by: "user".into(),
@@ -3250,11 +3249,11 @@ mod privacy_capture_race_tests {
                     status: "active".into(),
                 },
                 &[
-                    mind_place_state::ClaimEvidence {
+                    abadika_state::ClaimEvidence {
                         source_ref: source.clone(),
                         evidence_kind: "support".into(),
                     },
-                    mind_place_state::ClaimEvidence {
+                    abadika_state::ClaimEvidence {
                         source_ref: foreign,
                         evidence_kind: "support".into(),
                     },
@@ -3298,7 +3297,7 @@ mod privacy_capture_race_tests {
 
     #[test]
     fn ui2_05_constellation_node_resolves_to_its_visible_chat_and_hides_it_after_redaction() {
-        use mind_place_state::{
+        use abadika_state::{
             AssertionSource, CnfRecord, CuratedNodeKind, CurationProfile, EvidenceSpan,
             NewCurationGeneration, NewTopic,
         };
@@ -3384,7 +3383,7 @@ mod privacy_capture_race_tests {
 
     #[test]
     fn wp05a_staged_package_chats_resolves_titles_and_hides_redacted_or_closed() {
-        use mind_place_state::{
+        use abadika_state::{
             ClientCapability, CurationProfile, CurationWriteFence, StageTopicPackage,
             TopicPackageTarget,
         };
@@ -4083,7 +4082,7 @@ mod privacy_capture_race_tests {
 #[cfg(test)]
 mod schema_v3_migration_tests {
     use super::*;
-    use mind_place_security::vault::{CryptoVault, RecoverySecret, VaultManifest};
+    use abadika_security::vault::{CryptoVault, RecoverySecret, VaultManifest};
 
     struct Fixture {
         home: tempfile::TempDir,

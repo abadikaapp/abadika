@@ -56,7 +56,7 @@ try {
     $env:CARGO_TARGET_DIR = Join-Path $evidence 'target'
     $toolchain = (& rustc -Vv) -join "`n"
     $head = (& git rev-parse HEAD).Trim()
-    & cargo run --locked -p mind-place-index --example qualify_ntfs 2>&1 | Tee-Object -FilePath (Join-Path $evidence 'native-transcript.log')
+    & cargo run --locked -p abadika-index --example qualify_ntfs 2>&1 | Tee-Object -FilePath (Join-Path $evidence 'native-transcript.log')
     $nativeExit = $LASTEXITCODE
     $native = if (Test-Path -LiteralPath $env:MP_NTFS_RECEIPT) { Get-Content -Raw -LiteralPath $env:MP_NTFS_RECEIPT | ConvertFrom-Json } else { $null }
     $status = 'BLOCKED'

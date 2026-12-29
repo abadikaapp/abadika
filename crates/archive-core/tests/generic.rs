@@ -1,4 +1,4 @@
-use mind_place_archive::{ArchiveStore, Capture, Message, MAX_GENERIC_IMPORT_BYTES};
+use abadika_archive::{ArchiveStore, Capture, Message, MAX_GENERIC_IMPORT_BYTES};
 use serde_json::json;
 use sha2::{Digest, Sha256};
 use std::fs;

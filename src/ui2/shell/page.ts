@@ -46,7 +46,7 @@ export interface Ui2PageContext {
   readonly open?: Ui2OpenRequest;
   /** Device-only appearance choices the shell applies (Settings changes them). */
   readonly preferences?: Ui2PreferencesController;
-  /** Locks Mind Place, exactly like the top-bar Lock button. */
+  /** Locks Abadika, exactly like the top-bar Lock button. */
   readonly lock?: () => void;
 }
 

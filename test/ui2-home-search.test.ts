@@ -13,9 +13,9 @@ import { createUi2Pages } from "../src/ui2/shell/pages.js";
 
 // Synthetic only: no real archive content or folder appears in this file.
 const HEX = (n: number) => n.toString(16).padStart(64, "0");
-const CURATED = (n: number, title: string, at: number, topic = "Mind Place", summary = "") => ({
-  key: `mind-place/decision/n-${HEX(n)}`,
-  topic_slug: "mind-place",
+const CURATED = (n: number, title: string, at: number, topic = "Abadika", summary = "") => ({
+  key: `abadika/decision/n-${HEX(n)}`,
+  topic_slug: "abadika",
   topic_name: topic,
   kind: "decision",
   title,
@@ -63,7 +63,7 @@ function homeInvoke(options: HomeOptions, calls: string[]): Invoke {
         return { sources: options.empty ? 0 : 128, revisions: 9999, chunks: 88888, generation: 31, inserted_revisions: 0 } as T;
       case "list_curated_memories":
         return (options.empty ? CURATED_LIST([]) : CURATED_LIST([
-          CURATED(1, "Mind Place stays local-first", 1_700_000_000_000),
+          CURATED(1, "Abadika stays local-first", 1_700_000_000_000),
           CURATED(2, "Use Rust for the capture host", 1_760_000_000_000),
           CURATED(3, "Thesis deadline is in March", 1_750_000_000_000),
           CURATED(4, "Prefer calm monochrome palettes", 1_740_000_000_000),
@@ -127,8 +127,8 @@ test("helpers keep only display fields", () => {
   ]), [{ title: "Capture host", meta: "Rust gives memory safety", id: "a1" }], "one row per chat, no score");
   assert.deepEqual(fileRows([{ uri: "docs/abc/Papers/notes.md", version_id: "v:1", section: "s", snippet: "the line", score: 1, extractor_revision: "r", warnings: [] }]),
     [{ title: "notes.md", meta: "the line" }]);
-  assert.deepEqual(mapRows({ nodes: [{ key: "node:1", title: "Capture host", topic_name: "Mind Place" }] }), [{ title: "Capture host", meta: "Mind Place", id: "node:1" }]);
-  assert.deepEqual(memoryRows(CURATED_LIST([CURATED(1, "Stay local", 1, "Mind Place", "Runs on your device")])), [{ title: "Stay local", meta: "Runs on your device", id: CURATED(1, "", 1).key }]);
+  assert.deepEqual(mapRows({ nodes: [{ key: "node:1", title: "Capture host", topic_name: "Abadika" }] }), [{ title: "Capture host", meta: "Abadika", id: "node:1" }]);
+  assert.deepEqual(memoryRows(CURATED_LIST([CURATED(1, "Stay local", 1, "Abadika", "Runs on your device")])), [{ title: "Stay local", meta: "Runs on your device", id: CURATED(1, "", 1).key }]);
   assert.equal(memoryRows({}), null);
   assert.equal(asRecentChats([CHAT(1, "A", "x", "2026-01-01T00:00:00Z"), CHAT(2, "B", "x", "2026-02-01T00:00:00Z")], 1)?.[0]?.title, "B");
 });
@@ -140,7 +140,7 @@ test("Home: real counts, latest memories first, recent chats, the checklist, and
   const stats = [...r.section("stats")!.querySelectorAll(".ui2-stat-card")].map((card) => card.textContent);
   assert.deepEqual(stats, ["5Memories", "128Saved chats", "1Folders and files shared"]);
   const memories = [...r.section("memories")!.querySelectorAll(".ui2-list-row-title")].map((el) => el.textContent);
-  assert.deepEqual(memories, ["Use Rust for the capture host", "Thesis deadline is in March", "Prefer calm monochrome palettes", "Mind Place stays local-first"]);
+  assert.deepEqual(memories, ["Use Rust for the capture host", "Thesis deadline is in March", "Prefer calm monochrome palettes", "Abadika stays local-first"]);
   const chats = r.section("chats")!.textContent ?? "";
   assert.match(chats, /Palette ideas for the app.*Gemini · saved .*Partial/);
   assert.match(chats, /Untitled chat.*Claude/);
@@ -164,7 +164,7 @@ test("Home: real counts, latest memories first, recent chats, the checklist, and
   assert.equal(r.opened.at(-1)?.kind, "chat");
   (r.section("memories")!.querySelector("button.ui2-list-row") as HTMLButtonElement).click();
   assert.equal(r.went.at(-1), "/memory");
-  assert.match(r.opened.at(-1)?.id ?? "", /^mind-place\/decision/, "a memory row opens that memory");
+  assert.match(r.opened.at(-1)?.id ?? "", /^abadika\/decision/, "a memory row opens that memory");
   assert.deepEqual(r.opened.slice(0, 5), [undefined, undefined, undefined, undefined, undefined], "the other controls open a page");
   r.page.destroy();
 
@@ -271,7 +271,7 @@ function searchRig(options: SearchOptions = {}, pages: Ui2PageMap = {}) {
           { source_id: "s", archive_id: `archive:${HEX(1)}`, snapshot_id: `snapshot:${HEX(1)}`, message_id: "n", part: 0, kind: "message", role: "assistant", title: `${q} host`, snippet: "dup", score: 0.5 },
         ] as T;
       case "read_constellation":
-        return { topics: [], topics_truncated: false, nodes: [{ key: `node:${HEX(3)}`, topic_slug: "mp", topic_name: "Mind Place", kind: "decision", title: `${q} decision`, summary: "", status: "active", degree: 1 }], edges: [], truncated: false, store_empty: false } as T;
+        return { topics: [], topics_truncated: false, nodes: [{ key: `node:${HEX(3)}`, topic_slug: "mp", topic_name: "Abadika", kind: "decision", title: `${q} decision`, summary: "", status: "active", degree: 1 }], edges: [], truncated: false, store_empty: false } as T;
       case "search_document_index":
         return [{ uri: `docs/${HEX(4)}/Papers/${q}-notes.md`, version_id: `v:${HEX(5)}`, section: "s", snippet: `${q} in a file`, score: 0.7777, extractor_revision: "r1", warnings: [] }] as T;
       default:
@@ -387,7 +387,7 @@ test("Search opens the exact chat, memory or map item, and no ID enters the URL"
   assert.deepEqual(await pick("Files"), { page: "sources", open: undefined });
   r.shell.navigate("/archive");
   assert.deepEqual(seen.at(-1), { page: "archive", open: undefined }, "a request is used once");
-  assert.doesNotMatch(r.dom.window.location.href, /archive:|mind-place|node:|[0-9a-f]{16}/);
+  assert.doesNotMatch(r.dom.window.location.href, /archive:|abadika|node:|[0-9a-f]{16}/);
   r.shell.destroy();
 });
 

@@ -12,8 +12,8 @@
 //! text only, never the picked path.
 use super::{begin_unlocked, finish_unlocked, open_owner_state, owner_vault, AppState};
 use crate::import_commands::{claim_native_dialog, is_remote_drive};
-use mind_place_security::{SecurityGate, UnlockLease};
-use mind_place_state::{DocumentRoot, StateStore};
+use abadika_security::{SecurityGate, UnlockLease};
+use abadika_state::{DocumentRoot, StateStore};
 use std::path::Path;
 use tauri::{AppHandle, Manager, State};
 use tauri_plugin_dialog::DialogExt;
@@ -23,9 +23,9 @@ const NOT_LOCAL: &str = "MP_SOURCE_NOT_LOCAL:Choose a folder on this computer";
 const NETWORK: &str = "MP_SOURCE_NETWORK:Network drives are not supported";
 const BACKUP_FOLDER: &str = "MP_BACKUP_FOLDER:Choose another folder for the backup";
 const WORKER: &str = "MP_SOURCE_WORKER:Folder picker failed";
-const LOCKED: &str = "MP_LOCKED:Mind Place is locked";
+const LOCKED: &str = "MP_LOCKED:Abadika is locked";
 
-fn stage_error(error: mind_place_state::StateError) -> String {
+fn stage_error(error: abadika_state::StateError) -> String {
     // Fixed text per code: an I/O or SQL message could echo the folder name.
     let text = match error.code() {
         "MP_STATE_UNSAFE_PATH" => "This folder cannot be added (linked or system folder)",
@@ -149,7 +149,7 @@ pub(super) async fn pick_backup_folder(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use mind_place_security::SecurityGate;
+    use abadika_security::SecurityGate;
 
     fn unlocked() -> (tempfile::TempDir, SecurityGate, UnlockLease) {
         let dir = tempfile::tempdir().unwrap();

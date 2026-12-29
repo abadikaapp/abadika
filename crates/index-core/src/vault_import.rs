@@ -21,21 +21,21 @@
 //! append-only dispositions. Re-import is never required.
 use crate::vault_archive::{CaptureOrigin, VaultCaptureStore};
 use crate::{IndexError, Result};
-use mind_place_archive::historical::{
+use abadika_archive::historical::{
     self as hist, ImportPoint, SourceImportRequest, SourceManifest, StageSink, StagedDisposition,
     StagedItem, StagedRoot,
 };
-use mind_place_archive::{
+use abadika_archive::{
     archive_id, snapshot_identity, validate_historical_capture, validate_stored_capture, Capture,
     SaveReceipt, MAX_CAPTURE_BYTES,
 };
-use mind_place_security::{
+use abadika_security::{
     vault::ContentKind,
     vault_fence::{ImportJobsLock, VaultWriterFence},
     vault_spool::{delete_all_spools, ImportSpool, SpoolDigest, SpoolRole},
     SecurityError, UnlockLease,
 };
-use mind_place_state::{
+use abadika_state::{
     canonical_source_id, ImportForgetImpact, SourceDescriptor, SourceKey, StateError, StateStore,
 };
 use rusqlite::{params, Connection, OptionalExtension, TransactionBehavior};
@@ -359,7 +359,7 @@ fn source_descriptor(item: &StagedItem) -> Option<(String, &'static str, &'stati
     let provider = item.provider();
     let namespace = crate::namespace_for_provider(provider)?;
     let kind =
-        if item.envelope_domain() == mind_place_archive::importers::claude_export::PROJECT_DOMAIN {
+        if item.envelope_domain() == abadika_archive::importers::claude_export::PROJECT_DOMAIN {
             "project"
         } else {
             "conversation"
@@ -383,7 +383,7 @@ struct VaultSpoolSink<'a> {
 }
 
 impl StageSink for VaultSpoolSink<'_> {
-    fn stage(&mut self, seq: u64, raw: &[u8], item_json: &[u8]) -> mind_place_archive::Result<()> {
+    fn stage(&mut self, seq: u64, raw: &[u8], item_json: &[u8]) -> abadika_archive::Result<()> {
         let staged = || -> Result<()> {
             let store = self.store;
             let raw_digest = self
@@ -662,7 +662,7 @@ impl VaultCaptureStore {
     /// The forget hook in the shape state-core expects.
     pub fn import_forget_hook(
         &self,
-    ) -> impl Fn(&str) -> mind_place_state::Result<ImportForgetImpact> + '_ {
+    ) -> impl Fn(&str) -> abadika_state::Result<ImportForgetImpact> + '_ {
         move |source_id| {
             self.import_forget_impact(source_id)
                 .map_err(|_| StateError::Corrupt)
@@ -1812,7 +1812,7 @@ impl VaultCaptureStore {
         job_key: &str,
         provider: &str,
     ) -> Result<VaultImportAudit> {
-        use mind_place_archive::importers::gemini_takeout::GeminiTakeoutParser;
+        use abadika_archive::importers::gemini_takeout::GeminiTakeoutParser;
         use std::collections::HashSet;
 
         #[derive(Deserialize)]

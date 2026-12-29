@@ -1,10 +1,10 @@
 #![cfg(feature = "vault-mcp")]
 //! Synthetic-only MP-9B transport core regression: keyed authority and epoch.
-use mind_place_archive::Capture;
-use mind_place_index::vault_archive::VaultCaptureStore;
-use mind_place_integration::{mcp, ClientAuthority, IntegrationCore};
-use mind_place_security::{vault::CryptoVault, SecurityGate};
-use mind_place_state::ClientCapability;
+use abadika_archive::Capture;
+use abadika_index::vault_archive::VaultCaptureStore;
+use abadika_integration::{mcp, ClientAuthority, IntegrationCore};
+use abadika_security::{vault::CryptoVault, SecurityGate};
+use abadika_state::ClientCapability;
 use serde_json::json;
 
 #[test]
@@ -48,8 +48,8 @@ fn vaulted_mcp_read_is_keyed_authorized_and_revoked_on_lock() {
     // Default deny: a grant-scoped client (the hosted tunnel) reads only the
     // source the owner grants it.
     let luminous = index
-        .retrieve(&mind_place_index::RetrievalRequest {
-            queries: vec![mind_place_index::QueryTerm::Text("luminous".into())],
+        .retrieve(&abadika_index::RetrievalRequest {
+            queries: vec![abadika_index::QueryTerm::Text("luminous".into())],
             limit: 5,
             ..Default::default()
         })
@@ -135,11 +135,11 @@ fn vaulted_mcp_read_is_keyed_authorized_and_revoked_on_lock() {
 
 mod mp9c_privacy {
     use super::*;
-    use mind_place_index::{QueryTerm, RetrievalRequest};
-    use mind_place_integration::{
+    use abadika_index::{QueryTerm, RetrievalRequest};
+    use abadika_integration::{
         sha256_span_digest, IntegrationError, ToolBatch, ToolCall, ToolName,
     };
-    use mind_place_state::{
+    use abadika_state::{
         AssertionSource, CnfRecord, CuratedNodeKind, EvidenceSpan, NewTopic, NewTopicMembership,
         TopicMemberKind, TopicMemberRole,
     };
@@ -153,7 +153,7 @@ mod mp9c_privacy {
         _temp: tempfile::TempDir,
         security: SecurityGate,
         archive: VaultCaptureStore,
-        index: mind_place_index::IndexStore,
+        index: abadika_index::IndexStore,
         /// A grant-scoped principal (the hosted tunnel) granted both chats.
         reader: String,
         /// An ordinary local app key with `read` and no grant (Amendment A).
@@ -539,7 +539,7 @@ mod mp9c_privacy {
         let after = fetch_secret().unwrap_err();
         assert!(matches!(
             before,
-            IntegrationError::Index(mind_place_index::IndexError::InvalidQuery)
+            IntegrationError::Index(abadika_index::IndexError::InvalidQuery)
         ));
         assert_eq!(before.code(), after.code());
         assert_eq!(before.to_string(), after.to_string());
@@ -720,11 +720,11 @@ mod mp9c_privacy {
     /// complete cleanly without deadlock while a vault import runs concurrently.
     #[test]
     fn mcp_and_ui_reads_complete_without_deadlock_during_vault_import() {
-        use mind_place_archive::historical::{
+        use abadika_archive::historical::{
             ImportMember, ImportPoint, ImportProgress, ManifestLimits, MemberKind,
             SourceImportRequest, SourceManifest,
         };
-        use mind_place_index::vault_import::VaultImportRequest;
+        use abadika_index::vault_import::VaultImportRequest;
 
         let r = rig();
         let export_dir = r._temp.path().join("concurrent-export");
@@ -779,7 +779,7 @@ mod mp9c_privacy {
 
         struct AnnounceFirstItem(mpsc::Sender<()>);
         impl ImportProgress for AnnounceFirstItem {
-            fn checkpoint(&self, point: ImportPoint) -> mind_place_archive::Result<()> {
+            fn checkpoint(&self, point: ImportPoint) -> abadika_archive::Result<()> {
                 if point == (ImportPoint::AfterItem { seq: 0 }) {
                     let _ = self.0.send(());
                 }
@@ -804,7 +804,7 @@ mod mp9c_privacy {
                 assert!(r.archive.list("").is_ok());
                 assert!(r
                     .archive
-                    .read(&mind_place_archive::archive_id("chatgpt", KEPT_ID), None)
+                    .read(&abadika_archive::archive_id("chatgpt", KEPT_ID), None)
                     .is_ok());
                 let mcp_res = core
                     .execute_client_batch(

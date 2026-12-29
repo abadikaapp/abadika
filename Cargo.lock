@@ -3,6 +3,156 @@
 version = 4
 
 [[package]]
+name = "abadika"
+version = "1.0.0"
+dependencies = [
+ "abadika-archive",
+ "abadika-capture-host",
+ "abadika-index",
+ "abadika-integration",
+ "abadika-security",
+ "abadika-state",
+ "getrandom 0.4.3",
+ "libc",
+ "rusqlite",
+ "serde",
+ "serde_json",
+ "sha2",
+ "tauri",
+ "tauri-build",
+ "tauri-plugin-dialog",
+ "tempfile",
+ "webview2-com",
+ "windows",
+ "windows-sys 0.61.2",
+ "winreg",
+ "zeroize",
+]
+
+[[package]]
+name = "abadika-archive"
+version = "1.0.0"
+dependencies = [
+ "abadika-security",
+ "base64 0.22.1",
+ "flate2",
+ "fs2",
+ "getrandom 0.4.3",
+ "html5gum",
+ "serde",
+ "serde_json",
+ "sha2",
+ "tempfile",
+ "thiserror 2.0.21",
+ "time",
+ "url",
+]
+
+[[package]]
+name = "abadika-capture-host"
+version = "1.0.0"
+dependencies = [
+ "abadika-archive",
+ "base64 0.22.1",
+ "getrandom 0.4.3",
+ "hmac",
+ "serde",
+ "serde_json",
+ "sha2",
+ "tempfile",
+ "windows-sys 0.61.2",
+]
+
+[[package]]
+name = "abadika-documents"
+version = "1.0.0"
+dependencies = [
+ "crc32fast",
+ "flate2",
+ "quick-xml",
+ "serde",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "abadika-index"
+version = "1.0.0"
+dependencies = [
+ "abadika-archive",
+ "abadika-documents",
+ "abadika-security",
+ "abadika-state",
+ "base64 0.22.1",
+ "getrandom 0.4.3",
+ "rusqlite",
+ "serde",
+ "serde_json",
+ "sha2",
+ "tempfile",
+ "thiserror 2.0.21",
+ "time",
+ "url",
+ "zeroize",
+]
+
+[[package]]
+name = "abadika-integration"
+version = "1.0.0"
+dependencies = [
+ "abadika-archive",
+ "abadika-index",
+ "abadika-security",
+ "abadika-state",
+ "bytes",
+ "getrandom 0.4.3",
+ "http-body-util",
+ "hyper",
+ "hyper-util",
+ "regex",
+ "serde",
+ "serde_json",
+ "sha2",
+ "tempfile",
+ "thiserror 2.0.21",
+ "tokio",
+ "zeroize",
+]
+
+[[package]]
+name = "abadika-security"
+version = "1.0.0"
+dependencies = [
+ "aes-gcm",
+ "argon2",
+ "base64 0.22.1",
+ "fs2",
+ "getrandom 0.4.3",
+ "hmac",
+ "serde",
+ "serde_json",
+ "sha2",
+ "tempfile",
+ "thiserror 2.0.21",
+ "zeroize",
+]
+
+[[package]]
+name = "abadika-state"
+version = "1.0.0"
+dependencies = [
+ "abadika-security",
+ "fs2",
+ "getrandom 0.4.3",
+ "rusqlite",
+ "serde",
+ "serde_json",
+ "sha2",
+ "tempfile",
+ "thiserror 2.0.21",
+ "zeroize",
+]
+
+[[package]]
 name = "adler2"
 version = "2.0.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -853,12 +1003,11 @@ dependencies = [
 
 [[package]]
 name = "field-offset"
-version = "0.3.6"
+version = "0.3.8"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "38e2275cc4e4fc009b0669731a1e5ab7ebf11f469eaede2bab9309a5b4d6057f"
+checksum = "ad8997c5852f91b33ca373ba3682ce7bb3f17e42f92b801a138cd9ecec0b596c"
 dependencies = [
  "memoffset",
- "rustc_version",
 ]
 
 [[package]]
@@ -1954,156 +2103,6 @@ name = "mime"
 version = "0.3.17"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "6877bb514081ee2a7ff5ef9de3281f14a4dd4bceac4c09388074a6b5df8a139a"
-
-[[package]]
-name = "mind-place"
-version = "1.0.0"
-dependencies = [
- "getrandom 0.4.3",
- "libc",
- "mind-place-archive",
- "mind-place-capture-host",
- "mind-place-index",
- "mind-place-integration",
- "mind-place-security",
- "mind-place-state",
- "rusqlite",
- "serde",
- "serde_json",
- "sha2",
- "tauri",
- "tauri-build",
- "tauri-plugin-dialog",
- "tempfile",
- "webview2-com",
- "windows",
- "windows-sys 0.61.2",
- "winreg",
- "zeroize",
-]
-
-[[package]]
-name = "mind-place-archive"
-version = "1.0.0"
-dependencies = [
- "base64 0.22.1",
- "flate2",
- "fs2",
- "getrandom 0.4.3",
- "html5gum",
- "mind-place-security",
- "serde",
- "serde_json",
- "sha2",
- "tempfile",
- "thiserror 2.0.21",
- "time",
- "url",
-]
-
-[[package]]
-name = "mind-place-capture-host"
-version = "1.0.0"
-dependencies = [
- "base64 0.22.1",
- "getrandom 0.4.3",
- "hmac",
- "mind-place-archive",
- "serde",
- "serde_json",
- "sha2",
- "tempfile",
- "windows-sys 0.61.2",
-]
-
-[[package]]
-name = "mind-place-documents"
-version = "1.0.0"
-dependencies = [
- "crc32fast",
- "flate2",
- "quick-xml",
- "serde",
- "thiserror 2.0.21",
-]
-
-[[package]]
-name = "mind-place-index"
-version = "1.0.0"
-dependencies = [
- "base64 0.22.1",
- "getrandom 0.4.3",
- "mind-place-archive",
- "mind-place-documents",
- "mind-place-security",
- "mind-place-state",
- "rusqlite",
- "serde",
- "serde_json",
- "sha2",
- "tempfile",
- "thiserror 2.0.21",
- "time",
- "url",
- "zeroize",
-]
-
-[[package]]
-name = "mind-place-integration"
-version = "1.0.0"
-dependencies = [
- "bytes",
- "getrandom 0.4.3",
- "http-body-util",
- "hyper",
- "hyper-util",
- "mind-place-archive",
- "mind-place-index",
- "mind-place-security",
- "mind-place-state",
- "regex",
- "serde",
- "serde_json",
- "sha2",
- "tempfile",
- "thiserror 2.0.21",
- "tokio",
- "zeroize",
-]
-
-[[package]]
-name = "mind-place-security"
-version = "1.0.0"
-dependencies = [
- "aes-gcm",
- "argon2",
- "base64 0.22.1",
- "fs2",
- "getrandom 0.4.3",
- "hmac",
- "serde",
- "serde_json",
- "sha2",
- "tempfile",
- "thiserror 2.0.21",
- "zeroize",
-]
-
-[[package]]
-name = "mind-place-state"
-version = "1.0.0"
-dependencies = [
- "fs2",
- "getrandom 0.4.3",
- "mind-place-security",
- "rusqlite",
- "serde",
- "serde_json",
- "sha2",
- "tempfile",
- "thiserror 2.0.21",
- "zeroize",
-]
 
 [[package]]
 name = "miniz_oxide"

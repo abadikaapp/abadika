@@ -5,9 +5,9 @@
 //! are derived from `mcp::catalog()`, `mcp::cloud_catalog()` and
 //! `write_tool_catalog()`. Since MP-R1-WP09 the cloud tier lists and runs
 //! only curated reads, and masks obvious secrets in what it returns.
-use mind_place_archive::{ArchiveStore, Capture, Message};
-use mind_place_index::{conversation_source_id, IndexStore};
-use mind_place_integration::{
+use abadika_archive::{ArchiveStore, Capture, Message};
+use abadika_index::{conversation_source_id, IndexStore};
+use abadika_integration::{
     build_curation_plan,
     curation_gate::{stage_curation_run_submission, RunSubmission},
     extract_char_span, ingest_curation_submissions,
@@ -20,8 +20,8 @@ use mind_place_integration::{
     CurationIngestRequest, CurationPlanRequest, CurationSubmission, IntegrationCore,
     IntegrationError, IssuedClient, ReadScope,
 };
-use mind_place_security::SecurityGate;
-use mind_place_state::{
+use abadika_security::SecurityGate;
+use abadika_state::{
     AssertionSource, ClientCapability, CnfRecord, CuratedEdgeRel, CuratedNodeKind, CurationProfile,
     EvidenceSpan, NewTopic, NewTopicMembership, StateStore, TopicMemberKind, TopicMemberRole,
 };
@@ -996,7 +996,7 @@ fn cloud_tier_fetch_is_bounded_tighter_than_local() {
             json!({"name":"memory_fetch","arguments":arguments}),
         )
     };
-    let cap = mind_place_integration::remote_read::CLOUD_MAX_FETCH_BYTES as u64;
+    let cap = abadika_integration::remote_read::CLOUD_MAX_FETCH_BYTES as u64;
     for (granularity, max_bytes, status) in [
         ("message", None, 200),
         ("window", None, 200),
@@ -1149,9 +1149,9 @@ fn cloud_tier_grant_revoke_or_rotation_mid_paging_fails_the_next_page_closed() {
 #[cfg(feature = "vault-mcp")]
 #[test]
 fn cloud_tier_redacted_granted_source_has_no_hits_and_fetch_fails_closed() {
-    use mind_place_index::vault_archive::VaultCaptureStore;
-    use mind_place_index::{QueryTerm, RetrievalRequest};
-    use mind_place_security::vault::CryptoVault;
+    use abadika_index::vault_archive::VaultCaptureStore;
+    use abadika_index::{QueryTerm, RetrievalRequest};
+    use abadika_security::vault::CryptoVault;
     use sha2::Digest;
 
     const GONE: &str = "123e4567-e89b-12d3-a456-426614174011";
@@ -1876,8 +1876,8 @@ fn a_confirmed_web_app_can_never_write_or_stage() {
 #[cfg(feature = "vault-mcp")]
 #[test]
 fn a_forgotten_chat_is_unreadable_and_unknown_to_a_confirmed_web_app() {
-    use mind_place_index::vault_archive::VaultCaptureStore;
-    use mind_place_security::vault::CryptoVault;
+    use abadika_index::vault_archive::VaultCaptureStore;
+    use abadika_security::vault::CryptoVault;
     use sha2::Digest;
 
     const GONE: &str = "123e4567-e89b-12d3-a456-426614174021";

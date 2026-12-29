@@ -1,8 +1,8 @@
-use mind_place_archive::{ArchiveStore, Capture, Message};
-use mind_place_index::{
+use abadika_archive::{ArchiveStore, Capture, Message};
+use abadika_index::{
     FetchBudget, FetchCursor, FetchGranularity, FetchRequest, IndexError, IndexStore,
 };
-use mind_place_state::StateStore;
+use abadika_state::StateStore;
 use std::fs;
 
 const SOURCE: &str = "11111111-2222-4333-8444-555555555555";
@@ -75,7 +75,7 @@ impl Rig {
             ..Default::default()
         }
     }
-    fn fetch(&self, request: &FetchRequest) -> mind_place_index::FetchResponse {
+    fn fetch(&self, request: &FetchRequest) -> abadika_index::FetchResponse {
         self.index.fetch(&self.archive, request).unwrap()
     }
 }

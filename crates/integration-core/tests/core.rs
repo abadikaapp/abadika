@@ -1,11 +1,11 @@
-use mind_place_archive::{ArchiveStore, Capture, Message};
-use mind_place_index::IndexStore;
-use mind_place_integration::{
+use abadika_archive::{ArchiveStore, Capture, Message};
+use abadika_index::IndexStore;
+use abadika_integration::{
     tool_catalog, IntegrationCore, IntegrationError, ToolBatch, ToolCall, ToolName,
     MAX_BATCH_CALLS, MAX_REQUEST_BYTES,
 };
-use mind_place_security::SecurityGate;
-use mind_place_state::StateStore;
+use abadika_security::SecurityGate;
+use abadika_state::StateStore;
 use serde_json::{json, Value};
 
 const CONVERSATION: &str = "11111111-2222-4333-8444-555555555555";

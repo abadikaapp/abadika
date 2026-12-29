@@ -1,9 +1,9 @@
 // Runs only after optional ChatGPT access and the explicit per-provider ChatGPT opt-in.
 // This observer never scrolls, changes page styles, reads provider state, or opens a native port.
 function installAutomaticObserver({ quietMs = 1200, maxWaitMs = 5000, tickMs = 1000 } = {}) {
-  if (globalThis.__mindPlaceAutoObserver) {
-    globalThis.__mindPlaceAutoObserver.wake();
-    return globalThis.__mindPlaceAutoObserver;
+  if (globalThis.__abadikaAutoObserver) {
+    globalThis.__abadikaAutoObserver.wake();
+    return globalThis.__abadikaAutoObserver;
   }
   let stopped = false, active = false, root, observer, titleObserver, quietTimer, maxTimer, tickTimer;
   let observedUrl = location.href, lastRecords = [], staleRecords = null, dirty = false, wasManual = false;
@@ -19,7 +19,7 @@ function installAutomaticObserver({ quietMs = 1200, maxWaitMs = 5000, tickMs = 1
   // Navigation identity deliberately ignores assistant streaming text: old tokens
   // must not make retained old nodes look like a newly opened conversation.
   const records = () => [...(root?.querySelectorAll(selector) ?? [])].filter(node => visible(node)
-    && !node.closest('.clf-stream,.clf-stage,.clf-composer,.clf-boot,[data-mind-place-capture],[contenteditable="true"]'))
+    && !node.closest('.clf-stream,.clf-stage,.clf-composer,.clf-boot,[data-abadika-capture],[contenteditable="true"]'))
     .map((node, index) => {
       const native = node.closest('[data-turn-key]')?.getAttribute('data-turn-key');
       const stable = node.getAttribute('data-message-id') || (native && !/^fallback-turn-\d+$/.test(native) ? native : null);
@@ -34,7 +34,7 @@ function installAutomaticObserver({ quietMs = 1200, maxWaitMs = 5000, tickMs = 1
     observer?.disconnect(); titleObserver?.disconnect();
     chrome.runtime.onMessage.removeListener(onMessage);
     chrome.storage?.onChanged?.removeListener(onStorage);
-    if (globalThis.__mindPlaceAutoObserver === controller) delete globalThis.__mindPlaceAutoObserver;
+    if (globalThis.__abadikaAutoObserver === controller) delete globalThis.__abadikaAutoObserver;
   };
   const checkRoute = () => {
     if (location.href === observedUrl) return;
@@ -46,7 +46,7 @@ function installAutomaticObserver({ quietMs = 1200, maxWaitMs = 5000, tickMs = 1
     clearPending();
     if (!active || stopped) return;
     checkRoute();
-    if (globalThis.__mindPlaceManualScroll) { dirty = true; wasManual = true; return; }
+    if (globalThis.__abadikaManualScroll) { dirty = true; wasManual = true; return; }
     const current = records();
     if (!current.length || staleRecords?.some(old => current.some(item =>
       old.stable && item.stable ? old.key === item.key : old.node === item.node))) return;
@@ -60,7 +60,7 @@ function installAutomaticObserver({ quietMs = 1200, maxWaitMs = 5000, tickMs = 1
     if (!active || stopped) return;
     checkRoute(); dirty = true;
     if (staleRecords === null) lastRecords = records();
-    if (globalThis.__mindPlaceManualScroll) { wasManual = true; return; }
+    if (globalThis.__abadikaManualScroll) { wasManual = true; return; }
     clearTimeout(quietTimer); quietTimer = setTimeout(flush, quietMs);
     if (!maxTimer) maxTimer = setTimeout(flush, maxWaitMs);
   };
@@ -79,8 +79,8 @@ function installAutomaticObserver({ quietMs = 1200, maxWaitMs = 5000, tickMs = 1
         schedule();
       }
     }
-    if (!globalThis.__mindPlaceManualScroll && wasManual) { wasManual = false; schedule(); }
-    if (dirty && !quietTimer && !maxTimer && root && !globalThis.__mindPlaceManualScroll) schedule();
+    if (!globalThis.__abadikaManualScroll && wasManual) { wasManual = false; schedule(); }
+    if (dirty && !quietTimer && !maxTimer && root && !globalThis.__abadikaManualScroll) schedule();
   };
   const onMessage = message => {
     if (message?.type === 'auto-saving-disabled' && (message.provider === undefined || message.provider === 'chatgpt')) stop();
@@ -90,7 +90,7 @@ function installAutomaticObserver({ quietMs = 1200, maxWaitMs = 5000, tickMs = 1
       && changes.automaticSavingProviders.newValue?.chatgpt !== true) stop();
   };
   const controller = { stop, wake };
-  globalThis.__mindPlaceAutoObserver = controller;
+  globalThis.__abadikaAutoObserver = controller;
   chrome.runtime.onMessage.addListener(onMessage);
   chrome.storage?.onChanged?.addListener(onStorage);
   Promise.resolve(chrome.runtime.sendMessage({ type: 'auto-page-state' })).then(reply => {

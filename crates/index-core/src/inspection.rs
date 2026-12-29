@@ -5,8 +5,8 @@ use crate::{
     CaptureArchiveReader, ContextPack, ContextRequest, FetchRequest, FetchResponse, IndexStore,
     Result, RetrievalRequest, RetrievalResponse,
 };
-use mind_place_archive::ArchiveStore;
-use mind_place_state::SourceScope;
+use abadika_archive::ArchiveStore;
+use abadika_state::SourceScope;
 use serde::Serialize;
 use std::time::Instant;
 

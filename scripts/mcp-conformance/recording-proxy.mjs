@@ -1,5 +1,5 @@
 /**
- * Recording reverse proxy between a REAL MCP client and the Mind Place listener.
+ * Recording reverse proxy between a REAL MCP client and the Abadika listener.
  *
  * Why it exists: a real provider client is an LLM-driven program. What it said
  * about a tool result is not evidence; what crossed the wire is. The proxy

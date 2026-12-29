@@ -12,7 +12,7 @@
 //! Masking itself lives in [`crate::secret_shield`]; the owner's per-client
 //! read grants remain the real boundary.
 use crate::{secret_shield, IntegrationError, Result};
-use mind_place_index::{FetchGranularity, FetchRequest, QueryTerm};
+use abadika_index::{FetchGranularity, FetchRequest, QueryTerm};
 
 /// Largest `budget.max_bytes` a cloud `memory_fetch` may ask for (the local
 /// tier allows 256 KiB). A larger request is refused, not clamped, so the

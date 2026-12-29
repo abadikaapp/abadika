@@ -7,7 +7,7 @@
  * - validates drafted records against the CNF v1 limits before anything is sent (`normalizeDraft`);
  * - builds shard assignments from a plan, picks the audit sample and computes the quality score.
  *
- * Local checks are a convenience: Mind Place re-checks every record on the server. No I/O, no side effects.
+ * Local checks are a convenience: Abadika re-checks every record on the server. No I/O, no side effects.
  */
 import crypto from 'node:crypto';
 
@@ -445,7 +445,7 @@ const round3 = (x) => Math.round(x * 1000) / 1000;
 
 /**
  * Per-generation quality score. Inputs are shard summaries (from `submit`), audit verdicts and the plan summary.
- * Advice for the owner, never authority: the owner publishes in Mind Place.
+ * Advice for the owner, never authority: the owner publishes in Abadika.
  */
 export function scoreGeneration({ plan, summaries, verdicts }) {
   const byGen = new Map();

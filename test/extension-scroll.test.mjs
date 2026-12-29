@@ -96,7 +96,7 @@ test('scrolling preserves distinct repeated messages with stable conversation tu
 
 test('Stop and save returns collected partial history and restores the scroll position', async () => {
   const page = virtualPage({ onScroll: ({ dom, moves }) => {
-    if (moves === 2) dom.window.document.querySelector('[data-mind-place-stop]')?.click();
+    if (moves === 2) dom.window.document.querySelector('[data-abadika-stop]')?.click();
   } });
   try {
     const result = await page.run();
@@ -109,7 +109,7 @@ test('Stop and save returns collected partial history and restores the scroll po
 
 test('Cancel discards the pending capture and restores the scroll position', async () => {
   const page = virtualPage({ onScroll: ({ dom, moves }) => {
-    if (moves === 1) dom.window.document.querySelector('[data-mind-place-cancel]')?.click();
+    if (moves === 1) dom.window.document.querySelector('[data-abadika-cancel]')?.click();
   } });
   try {
     const result = await page.run();
@@ -178,7 +178,7 @@ test('an initially zero-height conversation waits for layout instead of locking 
 
 test('Stop and save during layout readiness keeps the currently readable messages without scrolling', async () => {
   const page = virtualPage({ shellLayout: true, layoutDelayMs: 500 });
-  page.dom.window.setTimeout(() => page.dom.window.document.querySelector('[data-mind-place-stop]')?.click(), 50);
+  page.dom.window.setTimeout(() => page.dom.window.document.querySelector('[data-abadika-stop]')?.click(), 50);
   try {
     const result = await page.run();
     assert.equal(result.ok, true, result.error);
@@ -675,7 +675,7 @@ for (const provider of plainProviders) {
     for (const control of ['cancel', 'stop']) {
       const page = simulatedPage(provider, { count: 90, onMove: ({ targets, window }) => {
         if (targets.length === 1) page.addMark(page.scroller);
-        if (targets.length === 4) window.document.querySelector(`[data-mind-place-${control}]`).click();
+        if (targets.length === 4) window.document.querySelector(`[data-abadika-${control}]`).click();
       } });
       try {
         const result = await page.run();

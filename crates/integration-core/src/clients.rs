@@ -4,19 +4,19 @@ use crate::{
     mcp, BatchScope, Disclosure, IntegrationCore, IntegrationError, Result, ToolBatch,
     ToolBatchResponse,
 };
-use mind_place_security::SecurityGate;
-use mind_place_state::{ClientCapability, ClientReadScope, ClientRecord, SourceScope, StateStore};
+use abadika_security::SecurityGate;
+use abadika_state::{ClientCapability, ClientReadScope, ClientRecord, SourceScope, StateStore};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 use std::collections::BTreeSet;
 use zeroize::Zeroizing;
 
 pub const CREDENTIAL_PREFIX: &str = "mpc_v1_";
-pub const HOSTED_TUNNEL_CLIENT_NAME: &str = "Mind Place hosted tunnel (ephemeral read-only)";
+pub const HOSTED_TUNNEL_CLIENT_NAME: &str = "Abadika hosted tunnel (ephemeral read-only)";
 /// MP-R1-WP08: reserved state-id prefix of a registered cloud-tier client
 /// (see `oauth::registry`). The local tier refuses these ids, the cloud tier
 /// requires them, and `ClientAuthority::issue` can never produce one.
-pub const CLOUD_CLIENT_ID_PREFIX: &str = mind_place_state::WEB_CLIENT_ID_PREFIX;
+pub const CLOUD_CLIENT_ID_PREFIX: &str = abadika_state::WEB_CLIENT_ID_PREFIX;
 
 pub fn is_cloud_client_id(id: &str) -> bool {
     id.starts_with(CLOUD_CLIENT_ID_PREFIX)
@@ -150,7 +150,7 @@ fn new_credential_from(
 /// the key is 256 bits from the operating system's random generator
 /// ([`new_credential`]), so there is nothing to guess offline. No password, PIN
 /// or other owner-chosen text can get here: any other shape is refused before
-/// hashing. The owner password is handled only by `mind-place-security`
+/// hashing. The owner password is handled only by `abadika-security`
 /// (Argon2id).
 pub(crate) fn credential_hash(token: &str) -> Result<String> {
     if token.len() != CREDENTIAL_PREFIX.len() + 64
@@ -176,7 +176,7 @@ impl<'a> ClientAuthority<'a> {
     }
     pub fn issue(&self, name: &str, capabilities: &[ClientCapability]) -> Result<IssuedClient> {
         if is_reserved_hosted_tunnel_name(name) {
-            return Err(mind_place_state::StateError::InvalidValue.into());
+            return Err(abadika_state::StateError::InvalidValue.into());
         }
         self.issue_internal(name, capabilities)
     }
@@ -203,7 +203,7 @@ impl<'a> ClientAuthority<'a> {
         // A cloud registration never holds an `mpc_v1_` credential: rotating
         // one in would hand a cloud client a local-tier bearer.
         if is_cloud_client_id(id) {
-            return Err(mind_place_state::StateError::InvalidValue.into());
+            return Err(abadika_state::StateError::InvalidValue.into());
         }
         let lease = self.security.require_unlocked()?;
         let credential = new_credential()?;
@@ -304,7 +304,7 @@ impl<'a> ClientAuthority<'a> {
     /// `curate_topic:` rows are inert; they can still be listed and revoked.
     pub fn grant_curation_topic(&self, _id: &str, _topic_id: &str) -> Result<bool> {
         self.security.require_unlocked()?;
-        Err(mind_place_state::StateError::InvalidValue.into())
+        Err(abadika_state::StateError::InvalidValue.into())
     }
     pub fn revoke_curation_topic(&self, id: &str, topic_id: &str) -> Result<bool> {
         let lease = self.security.require_unlocked()?;
@@ -550,12 +550,12 @@ impl IntegrationCore<'_> {
                 Some(state),
                 batch,
                 authorize,
-                &mut mind_place_index::AuthorityVisibility(state),
+                &mut abadika_index::AuthorityVisibility(state),
                 BatchScope::Client(&read),
             )
         };
         let result = match run() {
-            Err(IntegrationError::Index(mind_place_index::IndexError::StaleGeneration)) => self
+            Err(IntegrationError::Index(abadika_index::IndexError::StaleGeneration)) => self
                 .prune_stale_projection(state, authorize)
                 .and_then(|()| run()),
             other => other,
@@ -589,7 +589,7 @@ mod tests {
 
     #[test]
     fn only_a_confirmed_web_app_on_the_gateway_reads_by_default() {
-        use mind_place_state::WebSharing;
+        use abadika_state::WebSharing;
         let ids = |list: &[&str]| {
             list.iter()
                 .map(|s| (*s).to_owned())

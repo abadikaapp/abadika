@@ -45,7 +45,7 @@ const PAGE_HTML = `<!DOCTYPE html>
     const picture = canvas.toDataURL("image/png");
 
     const sample = [
-      ["Mind-place save testing", "claude", "2026-10-24", true],
+      ["Abadika save testing", "claude", "2026-10-24", true],
       ["Capture host: Rust or Go?", "chatgpt", "2026-11-09", false],
       ["K-Means clustering study notes", "chatgpt", "2026-11-02", false],
       ["Designing a calm interface", "claude", "2026-10-30", false],
@@ -74,13 +74,13 @@ const PAGE_HTML = `<!DOCTYPE html>
       },
     });
     const longAnswer = [
-      "Claude responded: Got it, this chat is set aside for your mind-place save testing. I do not have memory of past chats turned on here, so each conversation starts fresh for me.",
+      "Claude responded: Got it, this chat is set aside for your abadika save testing. I do not have memory of past chats turned on here, so each conversation starts fresh for me.",
       "What would you like to try first? For example:\\n\\n- send me some sample content to save\\n- tell me what the feature should do and I will help you write test cases\\n- paste an error and we can work through it",
       "A tiny checklist you could start with:\\n\\n\`\`\`text\\n1. Save a short chat\\n2. Save a long chat\\n3. Save a chat with a picture\\n\`\`\`",
       "just now",
     ].join("\\n\\n");
     const messages = [
-      message(1, "user", "this chat is for mind-place save testing"),
+      message(1, "user", "this chat is for abadika save testing"),
       message(2, "assistant", longAnswer),
       message(3, "user", "Here is the layout I meant, can you describe what you see?"),
       message(4, "assistant", "I can see a card with a title and two short lines of text below it. It looks tidy.", {

@@ -1,9 +1,9 @@
-use mind_place_archive::{ArchiveStore, Capture, Message};
-use mind_place_index::{
+use abadika_archive::{ArchiveStore, Capture, Message};
+use abadika_index::{
     GraphEdge, GraphEvidence, GraphKind, GraphNode, GraphNodeRef, GraphProjection, GraphRelation,
     IndexError, IndexStore,
 };
-use mind_place_state::StateStore;
+use abadika_state::StateStore;
 use rusqlite::Connection;
 use sha2::{Digest, Sha256};
 use std::fs;
@@ -29,7 +29,7 @@ fn relation(from: &GraphNode, to: &GraphNode, kind: GraphRelation) -> GraphEdge 
         from: from.identity.clone(),
         to: to.identity.clone(),
         relation: kind,
-        origin: mind_place_index::GraphOrigin::Deterministic,
+        origin: abadika_index::GraphOrigin::Deterministic,
         evidence: evidence(),
     }
 }

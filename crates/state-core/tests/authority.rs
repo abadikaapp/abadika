@@ -1,4 +1,4 @@
-use mind_place_state::{MemoryClaim, StateError, StateStore, APPLICATION_ID, SCHEMA_VERSION};
+use abadika_state::{MemoryClaim, StateError, StateStore, APPLICATION_ID, SCHEMA_VERSION};
 use rusqlite::{Connection, OpenFlags};
 use std::fs;
 fn fresh() -> (tempfile::TempDir, StateStore) {
@@ -8,13 +8,13 @@ fn fresh() -> (tempfile::TempDir, StateStore) {
 }
 #[test]
 fn bundled_sqlite_version_is_supported() {
-    println!("Bundled Mind Place SQLite: {}", rusqlite::version());
+    println!("Bundled Abadika SQLite: {}", rusqlite::version());
     assert!(rusqlite::version_number() >= 3_053_002);
 }
 #[test]
 fn newly_created_database_is_durable_and_reopenable() {
     let (_dir, db) = fresh();
-    db.create_project("p:1", "Mind Place").unwrap();
+    db.create_project("p:1", "Abadika").unwrap();
     db.create_memory_claim(&MemoryClaim {
         id: "m:1".into(),
         statement: "Shared brain".into(),
@@ -27,7 +27,7 @@ fn newly_created_database_is_durable_and_reopenable() {
     assert_eq!(db.root("r:1").unwrap().unwrap().approval_state, "pending");
     db.revoke_root("r:1").unwrap();
     let s = StateStore::open(db.path()).unwrap();
-    assert_eq!(s.get_project("p:1").unwrap().unwrap().name, "Mind Place");
+    assert_eq!(s.get_project("p:1").unwrap().unwrap().name, "Abadika");
     assert_eq!(s.root("r:1").unwrap().unwrap().approval_state, "revoked");
     let raw = Connection::open(db.path()).unwrap();
     let journal: String = raw

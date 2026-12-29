@@ -1,7 +1,7 @@
 #![cfg(feature = "sqlcipher-preview")]
 //! Synthetic MP-9B SQLCipher index online snapshot qualification.
-use mind_place_index::IndexStore;
-use mind_place_security::{vault::CryptoVault, SecurityGate};
+use abadika_index::IndexStore;
+use abadika_security::{vault::CryptoVault, SecurityGate};
 use std::fs;
 
 #[test]

@@ -5,7 +5,7 @@ use crate::{
     GraphBatchReceipt, GraphEdge, GraphMaintenanceBatch, GraphMaintenanceJob, GraphOrigin,
     GraphRelation, IndexError, Result,
 };
-use mind_place_state::VirtualDocumentPath;
+use abadika_state::VirtualDocumentPath;
 use std::collections::BTreeSet;
 
 const MIN_INFERRED_CONFIDENCE_BPS: u16 = 8_000;
@@ -101,10 +101,10 @@ pub fn graphify_prompt(input: &GraphifyPromptInput<'_>) -> Result<String> {
         input.exclude_patterns.join(", ")
     };
     Ok(format!(
-        "Build a derived Mind Place graph for virtual root {root_id} (alias: {alias}).\n\
+        "Build a derived Abadika graph for virtual root {root_id} (alias: {alias}).\n\
          Profile: {profile}\nSource catalog revision (SHA-256): {revision}\n\
          Include relative patterns: {include}\nExclude relative patterns: {exclude}\n\n\
-         Use only the unlocked Mind Place reader MCP for discovery. Search metadata first,\n\
+         Use only the unlocked Abadika reader MCP for discovery. Search metadata first,\n\
          fetch the smallest required versioned evidence windows in bounded batches,\n\
          and never request the whole corpus. Do not read or modify native files.\n\
          Generate stable nodes and explicitly typed relations. Every relation requires\n\

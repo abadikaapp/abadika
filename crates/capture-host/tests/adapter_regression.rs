@@ -1,5 +1,5 @@
-use mind_place_archive::{extension_id, ArchiveStore, Capture};
-use mind_place_capture_host::serve_one;
+use abadika_archive::{extension_id, ArchiveStore, Capture};
+use abadika_capture_host::serve_one;
 use serde_json::{json, Value};
 use std::{fs, io::Cursor};
 use tempfile::tempdir;
@@ -41,7 +41,7 @@ fn browser_adapter_fixture_preserves_v1_identity_dedup_and_immutable_revisions()
     assert_eq!(first["completeness"], "partial");
     // Historical V1 digest framing and normalized field order must not drift.
     let id = "ef9e5c9d3760f7fb4396e7fca0d86df9bdbd057e7dbb91d6e55d592b512d6aae";
-    let snapshot = "672efbe0dd6a4ad2d6f692f4a177c79e6bebff5b8d2b478ebb64d31f3fc376ed";
+    let snapshot = "8eb2c1dc65d31b90b664ee8611473eb917545b78ab59e3138a69c231de70c648";
     assert_eq!(first["id"], id);
     assert_eq!(first["snapshot_id"], snapshot);
     // Verify the pre-WP09.7 single-newline text still hashes to the exact historical V1 snapshot digest.
@@ -49,6 +49,10 @@ fn browser_adapter_fixture_preserves_v1_identity_dedup_and_immutable_revisions()
     legacy_text.messages[1].text = legacy_text.messages[1]
         .text
         .replace("\n\n[Image: diagram]", "\n[Image: diagram]");
+    // Captures made before the rename to Abadika carry the old product name in this warning.
+    for warning in &mut legacy_text.warnings {
+        *warning = warning.replace("Abadika", "Mind Place");
+    }
     let legacy_dir = tempdir().unwrap();
     let legacy = submit(&legacy_text, legacy_dir.path());
     assert_eq!(

@@ -6,14 +6,14 @@
 //! credential (same listener, default deny). Each has a counterpart for an
 //! eligible local key, which reads every chat that is not forgotten.
 //! Synthetic data only; this is not evidence about a real Claude client.
-use mind_place_archive::{ArchiveStore, Capture, Message};
-use mind_place_index::{IndexError, IndexStore};
-use mind_place_integration::{
+use abadika_archive::{ArchiveStore, Capture, Message};
+use abadika_index::{IndexError, IndexStore};
+use abadika_integration::{
     mcp::Tier, ClientAuthority, IntegrationCore, IntegrationError, IssuedClient, ToolBatch,
     ToolCall, ToolName,
 };
-use mind_place_security::SecurityGate;
-use mind_place_state::{ClientCapability as Cap, StateError, StateStore};
+use abadika_security::SecurityGate;
+use abadika_state::{ClientCapability as Cap, StateError, StateStore};
 use serde_json::{json, Value};
 
 const CONV_A: &str = "11111111-2222-4333-8444-555555555555";
@@ -542,7 +542,7 @@ fn grant_bookkeeping_is_idempotent_sorted_bounded_and_audited() {
     assert_eq!(audit[0].event, "capability_granted");
     assert_eq!(audit[0].capability.as_deref(), Some("read"));
     // Hard per-client bound.
-    let limit = mind_place_state::MAX_READ_GRANTS_PER_CLIENT;
+    let limit = abadika_state::MAX_READ_GRANTS_PER_CLIENT;
     let bulk: Vec<String> = (0..limit as u64 + 1)
         .map(|n| format!("src:v1:{n:064x}"))
         .collect();
@@ -566,15 +566,15 @@ fn grant_bookkeeping_is_idempotent_sorted_bounded_and_audited() {
 fn owner_ui_source_id_matches_the_id_the_index_and_mcp_use() {
     let f = Fixture::new();
     assert_eq!(
-        mind_place_index::conversation_source_id("chatgpt", CONV_A).unwrap(),
+        abadika_index::conversation_source_id("chatgpt", CONV_A).unwrap(),
         f.evidence(TEXT_A).source
     );
     assert_eq!(
-        mind_place_index::conversation_source_id("chatgpt", CONV_B).unwrap(),
+        abadika_index::conversation_source_id("chatgpt", CONV_B).unwrap(),
         f.evidence(TEXT_B).source
     );
     // Providers without a canonical namespace are never offered for grants.
-    assert!(mind_place_index::conversation_source_id("unknown-provider", CONV_A).is_none());
+    assert!(abadika_index::conversation_source_id("unknown-provider", CONV_A).is_none());
 }
 
 // ---- Amendment A: the eligible local key ---------------------------------
@@ -745,7 +745,7 @@ fn a_library_larger_than_the_grant_cap_is_readable_by_a_local_key() {
     let archive = ArchiveStore::open(dir.path().join("archive-v1")).unwrap();
     let state = StateStore::open(dir.path().join("state.sqlite3")).unwrap();
     let index = IndexStore::open(dir.path().join("index.sqlite3")).unwrap();
-    let total = mind_place_state::MAX_READ_GRANTS_PER_CLIENT + 1;
+    let total = abadika_state::MAX_READ_GRANTS_PER_CLIENT + 1;
     for n in 0..total {
         let conversation = format!("{n:08x}-2222-4333-8444-555555555555");
         let text = if n + 1 == total {
@@ -781,9 +781,9 @@ fn a_library_larger_than_the_grant_cap_is_readable_by_a_local_key() {
 #[cfg(feature = "vault-mcp")]
 #[test]
 fn local_read_all_client_excludes_forgotten_chat_from_context_build() {
-    use mind_place_index::vault_archive::VaultCaptureStore;
-    use mind_place_index::{QueryTerm, RetrievalRequest};
-    use mind_place_security::vault::CryptoVault;
+    use abadika_index::vault_archive::VaultCaptureStore;
+    use abadika_index::{QueryTerm, RetrievalRequest};
+    use abadika_security::vault::CryptoVault;
     use sha2::Digest;
 
     let temp = tempfile::tempdir().unwrap();

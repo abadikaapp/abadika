@@ -6,19 +6,19 @@
 //! Waiting is bounded polling on observable state (a pending request, the
 //! listener flag); no assertion depends on timing except the C13 deadline
 //! budgets, which are generous upper bounds.
-use mind_place_archive::{ArchiveStore, Capture, Message};
-use mind_place_index::IndexStore;
-use mind_place_integration::cloud_transport::{
+use abadika_archive::{ArchiveStore, Capture, Message};
+use abadika_index::IndexStore;
+use abadika_integration::cloud_transport::{
     CloudGatewayConfig, CloudGatewayServer, OwnerConsent, ReplyHook,
 };
-use mind_place_integration::oauth::{
+use abadika_integration::oauth::{
     pkce_s256, ClientClass, ClientMode, GatewayHost, Limits, OAuthCore, RegisteredClient,
     SystemClock,
 };
-use mind_place_integration::transport::{LocalMcpServer, StoreTurn};
-use mind_place_integration::{mcp, ClientAuthority, IntegrationCore};
-use mind_place_security::SecurityGate;
-use mind_place_state::{ClientCapability, StateStore};
+use abadika_integration::transport::{LocalMcpServer, StoreTurn};
+use abadika_integration::{mcp, ClientAuthority, IntegrationCore};
+use abadika_security::SecurityGate;
+use abadika_state::{ClientCapability, StateStore};
 use serde_json::{json, Value};
 use std::io::{Read, Write};
 use std::net::SocketAddr;
@@ -79,9 +79,9 @@ impl Fixture {
         security.initialize(b"synthetic-wp8-gateway").unwrap();
         let probe = IntegrationCore::new(&archive, &index, &security)
             .execute_batch(
-                &mind_place_integration::ToolBatch {
-                    calls: vec![mind_place_integration::ToolCall {
-                        name: mind_place_integration::ToolName::MemorySearch,
+                &abadika_integration::ToolBatch {
+                    calls: vec![abadika_integration::ToolCall {
+                        name: abadika_integration::ToolName::MemorySearch,
                         arguments: json!({"queries": ["amber eclipse"]}),
                     }],
                 },
@@ -244,8 +244,8 @@ fn form(pairs: &[(&str, &str)]) -> String {
         .map(|(k, v)| {
             format!(
                 "{}={}",
-                mind_place_integration::oauth::percent_encode(k),
-                mind_place_integration::oauth::percent_encode(v)
+                abadika_integration::oauth::percent_encode(k),
+                abadika_integration::oauth::percent_encode(v)
             )
         })
         .collect::<Vec<_>>()
@@ -641,7 +641,7 @@ async fn c10_no_admin_or_write_surface_and_no_cross_tier_credentials() {
     .await;
     let count = listed.json()["result"]["tools"].as_array().unwrap().len();
     assert_eq!(count, mcp::cloud_catalog().len());
-    for tool in mind_place_integration::write_tool_catalog() {
+    for tool in abadika_integration::write_tool_catalog() {
         let reply = call(
             addr,
             mcp_post(
@@ -1048,7 +1048,7 @@ async fn silent_clients_cannot_hold_the_gateway_past_the_header_deadline() {
         }
         assert!(
             started.elapsed()
-                < mind_place_integration::cloud_transport::HEADER_DEADLINE + Duration::from_secs(5),
+                < abadika_integration::cloud_transport::HEADER_DEADLINE + Duration::from_secs(5),
             "silent clients still hold every slot"
         );
         tokio::time::sleep(Duration::from_millis(200)).await;

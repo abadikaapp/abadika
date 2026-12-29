@@ -18,7 +18,7 @@ use std::{
 use tauri::{Emitter, Manager, State};
 
 /// The page shows the locked gate when it receives this.
-pub(crate) const AUTO_LOCKED_EVENT: &str = "mind-place://auto-locked";
+pub(crate) const AUTO_LOCKED_EVENT: &str = "abadika://auto-locked";
 const IDLE_LIMIT: Duration = Duration::from_secs(30 * 60);
 const TICK: Duration = Duration::from_secs(15);
 /// A tick this late means the PC was asleep and no notification arrived.
@@ -255,7 +255,7 @@ mod events {
     pub(super) fn watch(sink: impl Fn(Trigger) + Send + 'static) -> Option<isize> {
         let (ready, listening) = mpsc::channel();
         std::thread::spawn(move || {
-            let class: Vec<u16> = "MindPlaceAutoLock\0".encode_utf16().collect();
+            let class: Vec<u16> = "AbadikaAutoLock\0".encode_utf16().collect();
             // SAFETY: the class name is NUL-terminated and outlives the window;
             // the sink box lives as long as the process.
             unsafe {

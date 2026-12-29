@@ -1,9 +1,9 @@
-use mind_place_archive::{ArchiveStore, Capture, Message};
-use mind_place_index::{
+use abadika_archive::{ArchiveStore, Capture, Message};
+use abadika_index::{
     ContextBudget, ContextPreset, ContextRequest, IndexError, IndexStore, QueryTerm,
     RetrievalFilters,
 };
-use mind_place_state::StateStore;
+use abadika_state::StateStore;
 use std::fs;
 
 const A: &str = "11111111-2222-4333-8444-555555555555";
@@ -72,12 +72,12 @@ impl Rig {
         title: &str,
         texts: &[&str],
         date: &str,
-    ) -> mind_place_archive::SaveReceipt {
+    ) -> abadika_archive::SaveReceipt {
         let receipt = self.archive.save(capture(id, title, texts, date)).unwrap();
         self.index.sync(&self.archive, &self.state).unwrap();
         receipt
     }
-    fn pack(&self, request: &ContextRequest) -> mind_place_index::ContextPack {
+    fn pack(&self, request: &ContextRequest) -> abadika_index::ContextPack {
         self.index.build_context(&self.archive, request).unwrap()
     }
 }

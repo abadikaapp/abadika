@@ -59,7 +59,7 @@ export function sourceIdentity() {
 
 export function productPaths() {
   const dir = path.join(repoRoot, 'release', `${process.platform}-${process.arch}`);
-  return { exe: path.join(dir, 'mind-place.exe'), host: path.join(dir, 'mind-place-capture-host.exe') };
+  return { exe: path.join(dir, 'abadika.exe'), host: path.join(dir, 'abadika-capture-host.exe') };
 }
 
 export function sha256File(file) {
@@ -86,7 +86,7 @@ export function verifyVaultFiles(runtime, legacyPath) {
 export async function startSession({ label, corpusOptions, log = () => {} }) {
   const { exe, host } = productPaths();
   if (!fs.existsSync(exe) || !fs.existsSync(host)) throw new Error('Missing packaged app: run npm run build first');
-  if (await portIsBusy(43731)) throw new Error('MCP port 43731 is in use: close any running Mind Place first');
+  if (await portIsBusy(43731)) throw new Error('MCP port 43731 is in use: close any running Abadika first');
   const base = path.resolve(process.env.MP_CONFORMANCE_DIR ?? os.tmpdir());
   fs.mkdirSync(base, { recursive: true });
   const runtime = fs.mkdtempSync(path.join(base, `${label}-`));
@@ -267,7 +267,7 @@ async function matrixPhase() {
 }
 
 /**
- * Owner test card helper: a disposable, unlocked Mind Place with the synthetic conformance corpus, left open
+ * Owner test card helper: a disposable, unlocked Abadika with the synthetic conformance corpus, left open
  * for the owner to connect a client that cannot be driven from here (hosted ChatGPT, Gemini app, Claude app).
  * Pass `--proxy` to expose a local recording proxy in front of 127.0.0.1:43731 and emit a scrubbed wire receipt.
  * The owner creates the access keys and picks chats in the real Connections screen. Nothing private is loaded.
@@ -283,7 +283,7 @@ async function servePhase(useProxy = false) {
     await session.close();
     throw error;
   }) : null;
-  console.log('Disposable Mind Place is running with a synthetic corpus (4 chats). It is unlocked and sharing is on.');
+  console.log('Disposable Abadika is running with a synthetic corpus (4 chats). It is unlocked and sharing is on.');
   if (proxy) console.log(`Recording proxy listening at ${proxy.url} (forwards to http://127.0.0.1:43731/mcp; writes scrubbed wire receipt on exit).`);
   console.log('In the app: open Connections -> create Key 1 ("<client>-main") with ZERO chats granted first for P0 (default deny).');
   console.log('Only AFTER P0 passes, Choose chats -> allow ONLY "Conformance medium conversation". Use a SEPARATE Key 2 for P4 whole-client revoke.');

@@ -6,10 +6,10 @@
 //! from a network route without that authorization layer.
 #![forbid(unsafe_code)]
 
-use mind_place_archive::ArchiveStore;
-use mind_place_index::{ContextRequest, FetchRequest, IndexError, IndexStore, RetrievalRequest};
-use mind_place_security::{SecurityError, SecurityGate, UnlockLease};
-use mind_place_state::SourceScope;
+use abadika_archive::ArchiveStore;
+use abadika_index::{ContextRequest, FetchRequest, IndexError, IndexStore, RetrievalRequest};
+use abadika_security::{SecurityError, SecurityGate, UnlockLease};
+use abadika_state::SourceScope;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::collections::BTreeSet;
@@ -108,7 +108,7 @@ pub type Result<T> = std::result::Result<T, IntegrationError>;
 
 #[derive(Debug, Error)]
 pub enum IntegrationError {
-    #[error("Mind Place read access was denied or revoked")]
+    #[error("Abadika read access was denied or revoked")]
     AccessDenied,
     #[error("invalid shared-brain request")]
     InvalidRequest,
@@ -116,14 +116,14 @@ pub enum IntegrationError {
     InvalidArguments,
     #[error("shared-brain resource limit exceeded")]
     ResourceLimit,
-    #[error("Mind Place is locked or its unlock epoch changed")]
+    #[error("Abadika is locked or its unlock epoch changed")]
     Locked,
     #[error("index operation failed: {0}")]
     Index(#[from] IndexError),
     #[error("response serialization failed")]
     Serialization,
-    #[error("Mind Place client authority is unavailable")]
-    Authority(#[from] mind_place_state::StateError),
+    #[error("Abadika client authority is unavailable")]
+    Authority(#[from] abadika_state::StateError),
     #[error("OS credential generation failed")]
     CredentialGeneration,
     #[error("curation run is closed: its generation is no longer staged")]
@@ -425,7 +425,7 @@ pub fn tool_catalog() -> Vec<ToolDefinition> {
 enum ArchiveSource<'a> {
     Legacy(&'a ArchiveStore),
     #[cfg(feature = "vault-mcp")]
-    Vault(&'a mind_place_index::vault_archive::VaultCaptureStore),
+    Vault(&'a abadika_index::vault_archive::VaultCaptureStore),
 }
 
 /// This core intentionally borrows existing stores. It neither starts an HTTP
@@ -451,7 +451,7 @@ impl<'a> IntegrationCore<'a> {
 
     #[cfg(feature = "vault-mcp")]
     pub fn new_vault(
-        archive: &'a mind_place_index::vault_archive::VaultCaptureStore,
+        archive: &'a abadika_index::vault_archive::VaultCaptureStore,
         index: &'a IndexStore,
         security: &'a SecurityGate,
     ) -> Self {
@@ -484,7 +484,7 @@ impl<'a> IntegrationCore<'a> {
         &self,
         batch: &ToolBatch,
         authorize_read: impl FnMut() -> Result<()>,
-        visible: &mut (impl mind_place_index::SourceVisibility + ?Sized),
+        visible: &mut (impl abadika_index::SourceVisibility + ?Sized),
     ) -> Result<ToolBatchResponse> {
         self.execute_batch_scoped(batch, authorize_read, visible, None)
     }
@@ -499,7 +499,7 @@ impl<'a> IntegrationCore<'a> {
         &self,
         batch: &ToolBatch,
         authorize_read: impl FnMut() -> Result<()>,
-        visible: &mut (impl mind_place_index::SourceVisibility + ?Sized),
+        visible: &mut (impl abadika_index::SourceVisibility + ?Sized),
         scope: Option<&[String]>,
     ) -> Result<ToolBatchResponse> {
         let scope = allow_set(scope);
@@ -517,10 +517,10 @@ impl<'a> IntegrationCore<'a> {
     /// read-only topic planning and compact curation indexes enforce grants.
     pub fn execute_batch_with_state(
         &self,
-        state: &mind_place_state::StateStore,
+        state: &abadika_state::StateStore,
         batch: &ToolBatch,
         authorize_read: impl FnMut() -> Result<()>,
-        visible: &mut (impl mind_place_index::SourceVisibility + ?Sized),
+        visible: &mut (impl abadika_index::SourceVisibility + ?Sized),
         scope: Option<&[String]>,
     ) -> Result<ToolBatchResponse> {
         let scope = allow_set(scope);
@@ -537,10 +537,10 @@ impl<'a> IntegrationCore<'a> {
     pub(crate) fn execute_batch_disclosing(
         &self,
         disclosure: Disclosure,
-        state: Option<&mind_place_state::StateStore>,
+        state: Option<&abadika_state::StateStore>,
         batch: &ToolBatch,
         mut authorize_read: impl FnMut() -> Result<()>,
-        visible: &mut (impl mind_place_index::SourceVisibility + ?Sized),
+        visible: &mut (impl abadika_index::SourceVisibility + ?Sized),
         batch_scope: BatchScope<'_>,
     ) -> Result<ToolBatchResponse> {
         let scope = batch_scope.source_scope();
@@ -689,7 +689,7 @@ impl<'a> IntegrationCore<'a> {
                 }
                 ToolName::TopicIndex => {
                     let state = state.ok_or(IntegrationError::InvalidRequest)?;
-                    let request: mind_place_state::TopicIndexRequest =
+                    let request: abadika_state::TopicIndexRequest =
                         serde_json::from_value(call.arguments.clone())
                             .map_err(|_| IntegrationError::InvalidArguments)?;
                     let index = state
@@ -699,7 +699,7 @@ impl<'a> IntegrationCore<'a> {
                 }
                 ToolName::CuratedTopics => {
                     let state = state.ok_or(IntegrationError::InvalidRequest)?;
-                    let request: mind_place_state::CuratedTopicsRequest =
+                    let request: abadika_state::CuratedTopicsRequest =
                         serde_json::from_value(call.arguments.clone())
                             .map_err(|_| IntegrationError::InvalidArguments)?;
                     let topics = state
@@ -709,7 +709,7 @@ impl<'a> IntegrationCore<'a> {
                 }
                 ToolName::CuratedNode => {
                     let state = state.ok_or(IntegrationError::InvalidRequest)?;
-                    let request: mind_place_state::CuratedNodeReadRequest =
+                    let request: abadika_state::CuratedNodeReadRequest =
                         serde_json::from_value(call.arguments.clone())
                             .map_err(|_| IntegrationError::InvalidArguments)?;
                     let node = state
@@ -719,7 +719,7 @@ impl<'a> IntegrationCore<'a> {
                 }
                 ToolName::CuratedEdges => {
                     let state = state.ok_or(IntegrationError::InvalidRequest)?;
-                    let request: mind_place_state::CuratedEdgesRequest =
+                    let request: abadika_state::CuratedEdgesRequest =
                         serde_json::from_value(call.arguments.clone())
                             .map_err(|_| IntegrationError::InvalidArguments)?;
                     let edges = state
@@ -753,7 +753,7 @@ impl<'a> IntegrationCore<'a> {
     /// and its transport refuses to serve if one is ever found.
     pub fn disclosure_fence(
         &self,
-    ) -> Result<Option<mind_place_security::vault_fence::PrivacyReadGuard>> {
+    ) -> Result<Option<abadika_security::vault_fence::PrivacyReadGuard>> {
         match self.archive {
             ArchiveSource::Legacy(_) => Ok(None),
             #[cfg(feature = "vault-mcp")]
@@ -771,7 +771,7 @@ impl<'a> IntegrationCore<'a> {
     /// archives cannot hold tombstones and have nothing to prune.
     pub(crate) fn prune_stale_projection(
         &self,
-        state: &mind_place_state::StateStore,
+        state: &abadika_state::StateStore,
         mut authorize_read: impl FnMut() -> Result<()>,
     ) -> Result<()> {
         let lease = self.security.require_unlocked()?;
@@ -806,9 +806,9 @@ impl<'a> IntegrationCore<'a> {
     /// Returns how many replacements masking made in the hit messages.
     fn mask_remote_snippets(
         &self,
-        hits: &mut [mind_place_index::RetrievalHit],
-        queries: &[mind_place_index::QueryTerm],
-        check: &mut impl FnMut() -> mind_place_index::Result<()>,
+        hits: &mut [abadika_index::RetrievalHit],
+        queries: &[abadika_index::QueryTerm],
+        check: &mut impl FnMut() -> abadika_index::Result<()>,
     ) -> Result<usize> {
         use std::collections::{BTreeMap, BTreeSet};
         type Revision = (String, String, String);
@@ -879,7 +879,7 @@ impl<'a> IntegrationCore<'a> {
         &self,
         lease: UnlockLease,
         authorize_read: &mut impl FnMut() -> Result<()>,
-    ) -> mind_place_index::Result<()> {
+    ) -> abadika_index::Result<()> {
         self.check(lease, authorize_read)
             .map_err(|_| IndexError::Revoked)
     }

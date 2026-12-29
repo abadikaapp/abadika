@@ -125,7 +125,7 @@ test("lists folders by name only: waiting ones first, removed ones hidden, no ID
   assert.match(rows[1]!.textContent ?? "", /Papers.*Index status not known yet.*Allowed/s);
   assert.ok(r.control("folder-0-approve"), "a waiting folder offers Approve");
   assert.ok(r.control("folder-1-index"), "an allowed folder with unknown status offers Index now");
-  assert.match(r.page.element.textContent ?? "", /Folders and files Mind Place may read/);
+  assert.match(r.page.element.textContent ?? "", /Folders and files Abadika may read/);
   assert.match(r.page.element.textContent ?? "", /Your files are never deleted/);
   assert.equal(r.button("Add files (coming later)")?.disabled, true);
   assertNoRaw(r.doc.body.innerHTML);
@@ -205,7 +205,7 @@ test("Remove access is two-step: the first click only asks; Confirm revokes and 
   r.control("folder-0-remove")!.click();
   await r.settle();
   assert.equal(r.calls.some((c) => c.command === "revoke_document_root"), false, "asking is not removing");
-  assert.match(r.rows()[0]!.textContent ?? "", /Stop Mind Place reading Papers\? Your files are never deleted\./);
+  assert.match(r.rows()[0]!.textContent ?? "", /Stop Abadika reading Papers\? Your files are never deleted\./);
   r.button("Cancel", r.rows()[0]!)!.click();
   assert.equal(r.calls.some((c) => c.command === "revoke_document_root"), false, "Cancel removes nothing");
   r.control("folder-0-remove")!.click();
@@ -292,7 +292,7 @@ test("picker closed, folder already allowed, list failures and malformed answers
   again.control("folder-choose")!.click();
   await again.settle();
   assert.equal(again.dialogOpen(), false);
-  assert.match(again.page.element.textContent ?? "", /Mind Place can already read Papers\./);
+  assert.match(again.page.element.textContent ?? "", /Abadika can already read Papers\./);
   again.page.destroy();
 
   const failed = rig({ failList: true });
@@ -357,7 +357,7 @@ test("Indonesian copy, and the shell mounts /sources", async () => {
   const r = rig({ locale: "id" });
   await r.settle();
   const text = r.page.element.textContent ?? "";
-  assert.match(text, /Folder dan file yang boleh dibaca Mind Place/);
+  assert.match(text, /Folder dan file yang boleh dibaca Abadika/);
   assert.match(text, /Menunggu persetujuanmu/);
   assert.match(text, /Status indeks belum diketahui/);
   assert.match(text, /Tambah file \(segera hadir\)/);

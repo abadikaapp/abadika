@@ -4,14 +4,14 @@
 //! Every test asserts on disk state (raw blobs, evidence, projections, job directory), not only
 //! on return values.
 
-use mind_place_archive::historical::{
+use abadika_archive::historical::{
     ImportJobLimits, ImportJobReceipt, ImportMember, ImportPoint, ImportProgress, ItemOutcome,
     ManifestLimits, MemberKind, SourceImportRequest, SourceManifest,
 };
-use mind_place_archive::importers::chatgpt_export::ChatGptExportParser;
-use mind_place_archive::importers::BoundedArrayLimits;
-use mind_place_archive::{ArchiveError, ArchiveStore, Result};
-use mind_place_security::{ImportAuthorizationCapability, SecurityGate};
+use abadika_archive::importers::chatgpt_export::ChatGptExportParser;
+use abadika_archive::importers::BoundedArrayLimits;
+use abadika_archive::{ArchiveError, ArchiveStore, Result};
+use abadika_security::{ImportAuthorizationCapability, SecurityGate};
 use sha2::{Digest, Sha256};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -154,7 +154,7 @@ impl Fx {
         self.run(
             &cap,
             members,
-            &mind_place_archive::historical::NoProgress,
+            &abadika_archive::historical::NoProgress,
             ImportJobLimits::default(),
         )
     }
@@ -428,7 +428,7 @@ fn gemini_cards_are_preserved_with_their_exact_bytes_and_non_card_bytes_are_coun
 
 #[test]
 fn a_live_capture_is_never_displaced_by_an_imported_snapshot() {
-    use mind_place_archive::{Capture, Message};
+    use abadika_archive::{Capture, Message};
     let fx = Fx::new("chatgpt");
     let live = Capture {
         schema_version: 1,
@@ -613,7 +613,7 @@ fn a_source_changed_after_authorization_is_refused_before_anything_is_written() 
         let message = error_text(fx.run(
             &cap,
             &[chatgpt("conversations.json")],
-            &mind_place_archive::historical::NoProgress,
+            &abadika_archive::historical::NoProgress,
             ImportJobLimits::default(),
         ));
         assert!(message.contains("E_SOURCE_CHANGED"), "{name}: {message}");
@@ -806,7 +806,7 @@ fn a_crash_at_any_publication_step_is_repaired_by_running_the_import_again() {
             .run(
                 &cap,
                 &members,
-                &mind_place_archive::historical::NoProgress,
+                &abadika_archive::historical::NoProgress,
                 ImportJobLimits::default(),
             )
             .unwrap();
@@ -909,7 +909,7 @@ fn revoking_the_authorization_mid_job_stops_publication() {
         .run(
             &again,
             &[chatgpt("conversations.json")],
-            &mind_place_archive::historical::NoProgress,
+            &abadika_archive::historical::NoProgress,
             ImportJobLimits::default(),
         )
         .unwrap();
@@ -927,7 +927,7 @@ fn a_foreign_gate_a_wrong_provider_and_a_vault_marker_write_nothing() {
     let message = error_text(fx.run(
         &cap,
         &[gemini("conversations.json")],
-        &mind_place_archive::historical::NoProgress,
+        &abadika_archive::historical::NoProgress,
         ImportJobLimits::default(),
     ));
     assert!(message.contains("E_MEMBERS"), "{message}");
@@ -973,7 +973,7 @@ fn a_foreign_gate_a_wrong_provider_and_a_vault_marker_write_nothing() {
     let message = error_text(fx.run(
         &cap,
         &members,
-        &mind_place_archive::historical::NoProgress,
+        &abadika_archive::historical::NoProgress,
         ImportJobLimits::default(),
     ));
     assert!(message.contains("Encrypted vault"), "{message}");
@@ -1001,7 +1001,7 @@ fn the_gate_manifest_hash_must_be_the_measured_one() {
     let message = error_text(fx.run(
         &forged,
         &[chatgpt("conversations.json")],
-        &mind_place_archive::historical::NoProgress,
+        &abadika_archive::historical::NoProgress,
         ImportJobLimits::default(),
     ));
     assert!(message.contains("E_SOURCE_CHANGED"), "{message}");
@@ -1086,7 +1086,7 @@ fn oversized_and_abusive_sources_are_bounded_and_leave_nothing() {
         error_text(fx.run(
             &cap,
             &members,
-            &mind_place_archive::historical::NoProgress,
+            &abadika_archive::historical::NoProgress,
             limits,
         ))
     };
@@ -1407,7 +1407,7 @@ fn resuming_with_a_different_raw_byte_cap_never_reuses_the_old_spool() {
     let message = error_text(fx.run(
         &cap,
         &members,
-        &mind_place_archive::historical::NoProgress,
+        &abadika_archive::historical::NoProgress,
         tighter,
     ));
     assert!(message.contains("E_SOURCE_LIMIT"), "{message}");
@@ -1823,7 +1823,7 @@ fn a_file_held_open_briefly_by_another_program_is_retried_and_the_import_complet
         .run(
             &cap,
             &members,
-            &mind_place_archive::historical::NoProgress,
+            &abadika_archive::historical::NoProgress,
             ImportJobLimits::default(),
         )
         .unwrap();
@@ -1861,7 +1861,7 @@ fn a_file_held_open_for_long_fails_with_a_stable_code_and_the_job_is_recoverable
     let message = error_text(fx.run(
         &cap,
         &members,
-        &mind_place_archive::historical::NoProgress,
+        &abadika_archive::historical::NoProgress,
         ImportJobLimits::default(),
     ));
     assert!(message.contains("E_STORAGE_BUSY"), "{message}");

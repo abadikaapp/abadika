@@ -19,7 +19,7 @@ interface Client {
   policy_revision: number;
 }
 
-const HOSTED_TUNNEL_NAME = "Mind Place hosted tunnel (ephemeral read-only)";
+const HOSTED_TUNNEL_NAME = "Abadika hosted tunnel (ephemeral read-only)";
 
 function rig(options: { running?: boolean; failShare?: boolean; failIssue?: boolean; failRegister?: boolean | string; otherInstalls?: Array<{ browser: string; token: string }>; failReplace?: string; registered?: string[]; tunnelError?: string; packaged?: boolean; clipboard?: "ok" | "missing" | "reject"; clientReload?: Promise<void>; grantCount?: Promise<void>; includeTunnelClient?: boolean; tunnelSources?: string[] } = {}) {
   const dom = new JSDOM('<!doctype html><body><div id="root"></div></body>', { pretendToBeVisual: true });
@@ -312,7 +312,7 @@ test("revoke describes the question on focused Cancel and Escape restores the sa
   const cancel = group.querySelector("button")!;
   const question = group.getAttribute("aria-labelledby")!;
   assert.equal(group.hidden, false);
-  assert.match(r.doc.getElementById(question)?.textContent ?? "", /Turn off Mind Place hosted tunnel/);
+  assert.match(r.doc.getElementById(question)?.textContent ?? "", /Turn off Abadika hosted tunnel/);
   assert.equal(r.doc.activeElement, cancel);
   assert.equal(cancel.getAttribute("aria-describedby"), question);
   refreshCounts();
@@ -338,7 +338,7 @@ test("hosted tunnel stays default deny per chat and keeps Choose chats while loc
   assert.match(rows[2]!.textContent ?? "", /Choose chats/);
   denied.button("Choose chats")!.click();
   await denied.settle();
-  assert.match(denied.doc.body.textContent ?? "", /Choose chats for Mind Place hosted tunnel/);
+  assert.match(denied.doc.body.textContent ?? "", /Choose chats for Abadika hosted tunnel/);
   assert.match(denied.doc.body.textContent ?? "", /sent to .*AI provider/, "hosted tunnel warns that allowed chats leave this computer");
   assert.ok(denied.calls.some((c) => c.command === "list_local_mcp_grantable_chats" && c.args.clientId === "client:v1:tunnel"));
 
@@ -372,11 +372,11 @@ const press = (scope: ParentNode, label: string, last = false) => {
   (last ? found.at(-1) : found[0])!.click();
 };
 
-test("a browser connected to another Mind Place says so and is switched only after a confirmation", async () => {
+test("a browser connected to another Abadika says so and is switched only after a confirmation", async () => {
   const r = rig({ registered: [], otherInstalls: SHARED_KEY });
   await r.settle();
   const sent = () => r.calls.filter((c) => /^(register|replace)_/.test(c.command));
-  assert.match(otherRow(r, "chrome")!.textContent ?? "", /Connected to a different copy of Mind Place, which may be old or already removed\./);
+  assert.match(otherRow(r, "chrome")!.textContent ?? "", /Connected to a different copy of Abadika, which may be old or already removed\./);
   assert.deepEqual([...r.page.element.querySelectorAll("button")].filter((b) => b.textContent === "Register").map((b) => b.getAttribute("aria-label")), ["Register Edge"]);
   assert.ok(!r.page.element.innerHTML.includes(TOKEN), "the token is never in the page");
 
@@ -397,12 +397,12 @@ test("a browser connected to another Mind Place says so and is switched only aft
 
 test("registration errors are one fixed sentence each, without paths or codes", async () => {
   for (const [reason, sentence, rechecks] of [
-    ["MP_BROWSER_OTHER_INSTALL:C:\\x", /connected to a different copy of Mind Place\. Nothing was changed\./, true],
+    ["MP_BROWSER_OTHER_INSTALL:C:\\x", /connected to a different copy of Abadika\. Nothing was changed\./, true],
     ["MP_BROWSER_CHANGED:x", /changed in the meantime/, true],
     ["MP_BROWSER_MACHINE_CONFLICT:x", /set for everyone on this computer/, false],
     ["MP_BROWSER_UNKNOWN_ENTRY:x", /does not recognise.*Trying again will not help/, false],
     ["MP_BROWSER_UNEXPECTED_FILE:x", /does not recognise/, false],
-    ["MP_BROWSER_HOST_MISSING:x", /Install Mind Place again/, false],
+    ["MP_BROWSER_HOST_MISSING:x", /Install Abadika again/, false],
     ["MP_BROWSER_WRITE_FAILED:x", /Could not register this browser/, false],
   ] as const) {
     const r = rig({ registered: [], failRegister: reason });
@@ -560,8 +560,8 @@ test("the curation skill is copied per app, uses MCP tools only, and names where
   });
   dom.window.document.body.append(section.element);
   const text = section.element.textContent ?? "";
-  assert.match(text, /~\/\.claude\/skills\/mind-place-curate\/SKILL\.md/);
-  assert.match(text, /~\/\.agents\/skills\/mind-place-curate\/SKILL\.md/);
+  assert.match(text, /~\/\.claude\/skills\/abadika-curate\/SKILL\.md/);
+  assert.match(text, /~\/\.agents\/skills\/abadika-curate\/SKILL\.md/);
   section.element.querySelector<HTMLButtonElement>('[data-ui2-skill="antigravity"]')!.click();
   await new Promise((resolve) => setTimeout(resolve, 0));
   assert.equal(written.length, 1);

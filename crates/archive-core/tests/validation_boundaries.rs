@@ -1,4 +1,4 @@
-use mind_place_archive::{
+use abadika_archive::{
     validate_capture, validate_historical_capture, validate_live_capture, validate_stored_capture,
     Capture, Message,
 };
@@ -187,7 +187,7 @@ fn test_validate_capture_wrapper_routes_correctly() {
 #[test]
 fn test_ordinary_save_rejects_historical_import_methods() {
     let d = tempfile::tempdir().unwrap();
-    let store = mind_place_archive::ArchiveStore::open(d.path().join("archive")).unwrap();
+    let store = abadika_archive::ArchiveStore::open(d.path().join("archive")).unwrap();
 
     let mut cap_export = base_chatgpt_capture();
     cap_export.capture_method = "export-import".into();
@@ -300,7 +300,7 @@ fn claude_export_captures_are_validated_as_their_own_provider() {
 #[test]
 fn ordinary_save_refuses_a_claude_export_capture() {
     let d = tempfile::tempdir().unwrap();
-    let store = mind_place_archive::ArchiveStore::open(d.path().join("archive")).unwrap();
+    let store = abadika_archive::ArchiveStore::open(d.path().join("archive")).unwrap();
     assert!(store.save(base_claude_export_capture()).is_err());
     // An export-import capture stays refused by the live writer.
     assert!(validate_live_capture(&mut base_claude_export_capture()).is_err());

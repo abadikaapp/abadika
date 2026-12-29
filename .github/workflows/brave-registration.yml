@@ -41,10 +41,10 @@ jobs:
         run: |
           npm ci
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          cargo build --locked -p mind-place-capture-host
+          cargo build --locked -p abadika-capture-host
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           New-Item -ItemType Directory -Force src-tauri/binaries | Out-Null
-          Copy-Item target/debug/mind-place-capture-host.exe src-tauri/binaries/mind-place-capture-host-x86_64-pc-windows-msvc.exe
+          Copy-Item target/debug/abadika-capture-host.exe src-tauri/binaries/abadika-capture-host-x86_64-pc-windows-msvc.exe
           node scripts/tunnel-helper.mjs
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           node scripts/generate-notices.mjs
@@ -52,11 +52,11 @@ jobs:
           npm run build:web
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
       - name: Browser registration regressions (isolated test registry)
-        run: cargo test --locked -p mind-place --bin mind-place browser_registration_tests -- --nocapture
+        run: cargo test --locked -p abadika --bin abadika browser_registration_tests -- --nocapture
       - name: Owner session and shutdown regressions
-        run: cargo test --locked -p mind-place --bin mind-place shutdown_race_regression_tests -- --nocapture
+        run: cargo test --locked -p abadika --bin abadika shutdown_race_regression_tests -- --nocapture
       - name: Encrypted native capture and Lock denial
-        run: cargo test --locked -p mind-place --bin mind-place native_capture_ipc::qualification -- --nocapture
+        run: cargo test --locked -p abadika --bin abadika native_capture_ipc::qualification -- --nocapture
       - name: Full repository baseline
         shell: pwsh
         run: |

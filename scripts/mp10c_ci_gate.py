@@ -790,7 +790,7 @@ def require_prerequisites(runs: list[dict], candidate: dict, *, repo: str,
                 "Qualify Phase 3E simulated MCP and revocation boundary",
                 "Test hosted tunnel desktop boundaries", "Test owner import commands",
                 "Build desktop app",
-                "Verify portable MIT license and third-party notices",
+                "Verify portable license and third-party notices",
                 "Record native proof", "Upload native proof"),
             "Windows Product / candidate result": ("Report actual execution boundary",),
         }
@@ -802,7 +802,7 @@ def require_prerequisites(runs: list[dict], candidate: dict, *, repo: str,
             "Test", "Stage capture sidecar for native desktop tests",
             "Qualify Phase 3E simulated MCP and revocation boundary",
             "Test hosted tunnel desktop boundaries", "Build desktop app",
-            "Verify portable MIT license and third-party notices",
+            "Verify portable license and third-party notices",
         )
     if vault:
         product_path = (

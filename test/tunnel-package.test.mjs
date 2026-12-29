@@ -85,7 +85,7 @@ test('the product package has no tunnel helper, and one that appears is refused'
     const extension = path.join(root, 'extension');
     for (const dir of [source, extension]) fs.mkdirSync(dir);
     const exe = process.platform === 'win32' ? '.exe' : '';
-    for (const name of ['mind-place', 'mind-place-capture-host']) fs.writeFileSync(path.join(source, name + exe), 'app fixture');
+    for (const name of ['abadika', 'abadika-capture-host']) fs.writeFileSync(path.join(source, name + exe), 'app fixture');
     fs.writeFileSync(path.join(source, 'tunnel-client.exe'), 'left in the build folder');
     fs.writeFileSync(path.join(extension, 'manifest.json'), JSON.stringify({
       permissions: ['activeTab', 'scripting', 'nativeMessaging', 'storage'],
@@ -125,7 +125,7 @@ test('stageProduct can still stage the verified helper, notices and receipt', { 
     const helper = path.join(root, 'helper');
     for (const dir of [source, extension, helper]) fs.mkdirSync(dir);
     const exe = process.platform === 'win32' ? '.exe' : '';
-    for (const name of [`mind-place${exe}`, `mind-place-capture-host${exe}`]) fs.writeFileSync(path.join(source, name), 'app fixture');
+    for (const name of [`abadika${exe}`, `abadika-capture-host${exe}`]) fs.writeFileSync(path.join(source, name), 'app fixture');
     fs.writeFileSync(path.join(extension, 'manifest.json'), JSON.stringify({
       permissions: ['activeTab', 'scripting', 'nativeMessaging', 'storage'],
       optional_host_permissions: ['https://chatgpt.com/*', 'https://claude.ai/*', 'https://gemini.google.com/*'],
@@ -240,7 +240,7 @@ test('Windows staging stops at helper failure before notices, web build or deskt
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'mp-helper-stage-'));
   try {
     fs.mkdirSync(path.join(root, 'target/debug'), { recursive: true });
-    fs.writeFileSync(path.join(root, 'target/debug/mind-place-capture-host.exe'), 'fixture');
+    fs.writeFileSync(path.join(root, 'target/debug/abadika-capture-host.exe'), 'fixture');
     const trace = path.join(root, 'trace.txt');
     // Real native child exit codes, with the shell's optional automatic native
     // error promotion disabled: the workflow itself must enforce fail-fast.
@@ -294,7 +294,7 @@ test('prepareTunnelHelper and stageProduct reject concurrent destination swaps a
     const binDir = path.join(root, 'src-tauri-binaries');
     for (const dir of [source, extension, helper, binDir]) fs.mkdirSync(dir, { recursive: true });
     const exe = process.platform === 'win32' ? '.exe' : '';
-    for (const name of [`mind-place${exe}`, `mind-place-capture-host${exe}`]) fs.writeFileSync(path.join(source, name), 'app fixture');
+    for (const name of [`abadika${exe}`, `abadika-capture-host${exe}`]) fs.writeFileSync(path.join(source, name), 'app fixture');
     fs.writeFileSync(path.join(extension, 'manifest.json'), JSON.stringify({
       permissions: ['activeTab', 'scripting', 'nativeMessaging', 'storage'],
       optional_host_permissions: ['https://chatgpt.com/*', 'https://claude.ai/*', 'https://gemini.google.com/*'],

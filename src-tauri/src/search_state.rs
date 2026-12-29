@@ -4,7 +4,7 @@
 //! Desktop updates of the archive search index go through `update`. An import
 //! syncs on its own and only reports a failure, with `record_failure`. A failure
 //! is remembered until a complete pass succeeds.
-use mind_place_index::{IndexError, Result};
+use abadika_index::{IndexError, Result};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
 pub(crate) struct SearchState {

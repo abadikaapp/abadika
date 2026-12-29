@@ -7,13 +7,13 @@
 //! rebuild -> a local agent proposes a topic from those chats, stages curated
 //! notes with evidence, and the owner publishes them.
 //! Synthetic data only; this is not evidence about a real browser or client.
-use mind_place_archive::Capture;
-use mind_place_index::{conversation_source_id, vault_archive::VaultCaptureStore, IndexStore};
-use mind_place_integration::{
+use abadika_archive::Capture;
+use abadika_index::{conversation_source_id, vault_archive::VaultCaptureStore, IndexStore};
+use abadika_integration::{
     extract_char_span, mcp, sha256_span_digest, ClientAuthority, IntegrationCore,
 };
-use mind_place_security::{vault::CryptoVault, SecurityGate};
-use mind_place_state::{ClientCapability, CnfRecord, CuratedNodeKind, EvidenceSpan, StateStore};
+use abadika_security::{vault::CryptoVault, SecurityGate};
+use abadika_state::{ClientCapability, CnfRecord, CuratedNodeKind, EvidenceSpan, StateStore};
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
 
@@ -164,7 +164,7 @@ fn fresh_vault_capture_search_curate_publish_across_three_providers() {
             .sync_vault_with_check(&archive, &state, || {
                 security
                     .validate_lease(lease)
-                    .map_err(|_| mind_place_index::IndexError::Revoked)
+                    .map_err(|_| abadika_index::IndexError::Revoked)
             })
             .unwrap();
         // 2. The reader decrypts the captured image of Claude and Gemini.

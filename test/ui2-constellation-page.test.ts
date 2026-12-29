@@ -486,7 +486,7 @@ test("items that cite forgotten chats are reported as hidden and block accepting
   r.button("Review")!.click();
   await r.settle();
   assert.match(r.page.element.textContent ?? "", /Some items are hidden/);
-  assert.match(r.page.element.textContent ?? "", /chats you asked Mind Place to forget/);
+  assert.match(r.page.element.textContent ?? "", /chats you asked Abadika to forget/);
   assert.equal(r.button("Accept these changes")!.disabled, true);
 });
 
@@ -720,7 +720,7 @@ test("MP-R1-WP05A Part B: new-topic draft package shows app, time, topic badge, 
   assert.ok(r.calls.some((c) => c.command === "remove_package_member" && c.args.generationId === "gen:pkg-tax" && c.args.sourceId === SRC_B));
   const afterText = r.page.element.textContent ?? "";
   assert.match(afterText, /2 summaries will be withheld/);
-  assert.match(afterText, /chats removed from this package or forgotten in Mind Place/);
+  assert.match(afterText, /chats removed from this package or forgotten in Abadika/);
   assert.match(afterText, /Removed/);
   assert.equal(r.button("Publish package")!.disabled, false, "Publish stays enabled for packages with withheld summaries");
   assert.notEqual(r.doc.activeElement, r.doc.body, "focus does not drop to body after removing a chat");

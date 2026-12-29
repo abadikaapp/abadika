@@ -2,6 +2,12 @@
 //! No SSE/session/tunnel, no cookies, no CORS, no raw filesystem endpoints.
 //! Never launch this listener before explicit trusted-owner unlock/start.
 use crate::mcp::{self, McpReply, BODY_LIMIT, MCP_PORT};
+use abadika_archive::ArchiveStore;
+#[cfg(feature = "vault-mcp")]
+use abadika_index::vault_archive::VaultCaptureStore;
+use abadika_index::IndexStore;
+use abadika_security::SecurityGate;
+use abadika_state::StateStore;
 use bytes::Bytes;
 use http_body_util::{BodyExt, Full};
 use hyper::body::Incoming;
@@ -9,12 +15,6 @@ use hyper::header::{ACCEPT, AUTHORIZATION, CONTENT_LENGTH, CONTENT_TYPE, HOST, O
 use hyper::service::service_fn;
 use hyper::{Method, Request, Response, StatusCode};
 use hyper_util::rt::TokioIo;
-use mind_place_archive::ArchiveStore;
-#[cfg(feature = "vault-mcp")]
-use mind_place_index::vault_archive::VaultCaptureStore;
-use mind_place_index::IndexStore;
-use mind_place_security::SecurityGate;
-use mind_place_state::StateStore;
 use std::net::{Ipv4Addr, SocketAddr, SocketAddrV4};
 use std::path::PathBuf;
 use std::sync::{
@@ -880,8 +880,8 @@ mod tests {
     }
 
     fn setup_concurrency_fixture() -> ConcurrencyFixture {
-        use mind_place_archive::{Capture, Message};
-        use mind_place_state::ClientCapability;
+        use abadika_archive::{Capture, Message};
+        use abadika_state::ClientCapability;
         let temp = tempfile::tempdir().unwrap();
         let archive = ArchiveStore::open(temp.path().join("archive-v1")).unwrap();
         let state_path = temp.path().join("state.sqlite3");

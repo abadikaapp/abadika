@@ -1,9 +1,9 @@
-use mind_place_index::{
+use abadika_index::{
     GraphEdge, GraphEvidence, GraphInputHashes, GraphKind, GraphMaintenanceBatch, GraphNode,
     GraphNodeRef, GraphRelation, IndexError, IndexStore,
 };
-use mind_place_security::SecurityGate;
-use mind_place_state::StateStore;
+use abadika_security::SecurityGate;
+use abadika_state::StateStore;
 use std::{cell::RefCell, fs, rc::Rc, time::Duration};
 
 fn setup() -> (
@@ -63,7 +63,7 @@ fn fixture(root: &str) -> (GraphMaintenanceBatch, GraphMaintenanceBatch) {
                 from: project,
                 to: file,
                 relation: GraphRelation::Contains,
-                origin: mind_place_index::GraphOrigin::Deterministic,
+                origin: abadika_index::GraphOrigin::Deterministic,
                 evidence: GraphEvidence {
                     source_ref: source,
                     source_revision: "b".repeat(64),

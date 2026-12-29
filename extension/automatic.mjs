@@ -176,7 +176,7 @@ export function initAutomaticSaving(chromeApi, { saveTimeoutMs = 15_000, attachm
           result = await saveWindow(next.message.sourceUrl, next.sender);
           if (result.error) await status(provider, { state: 'error', message: result.error });
         } catch (error) {
-          const uncertain = error?.nativeSubmitted || error?.message === 'MIND_PLACE_TIMEOUT';
+          const uncertain = error?.nativeSubmitted || error?.message === 'ABADIKA_TIMEOUT';
           const locked = !uncertain && isLocked(error?.message);
           const text = locked ? t('locked') : uncertain ? t('autoUncertain')
             : t('autoFailed', { detail: String(error?.message ?? '').slice(0, 300) });

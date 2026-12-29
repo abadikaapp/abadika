@@ -1,5 +1,5 @@
 [package]
-name = "mind-place-state"
+name = "abadika-state"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -17,7 +17,7 @@ getrandom = "0.4.3"
 
 zeroize = "1.9.0"
 
-mind-place-security = { path = "../security-core" }
+abadika-security = { path = "../security-core" }
 
 [features]
 # Opt-in SQLCipher qualification: the bundled 0.43.x (SQLCipher 4.20.0 / SQLite 3.54.1)

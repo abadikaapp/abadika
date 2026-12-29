@@ -20,7 +20,7 @@ const APP_NAMES: Readonly<Record<CurationSkillClient, string>> = {
 
 /**
  * MP-R1-WP09.6 Part E: hand an AI app the instructions for tidying a topic.
- * Copy only: Mind Place writes nothing into another program's folders, and the
+ * Copy only: Abadika writes nothing into another program's folders, and the
  * text can be read before it is pasted.
  */
 export function createCurationSection(deps: CurationSectionDeps): ConnectionsSection {

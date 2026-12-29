@@ -7,14 +7,14 @@
 //! notes and a link once cited that chat, so they are now hidden; in
 //! `Past::NeverHadNotes` they never existed. The caller supplies the same bytes
 //! to both, so the answers must be equal.
-use mind_place_archive::Capture;
-use mind_place_index::{conversation_source_id, vault_archive::VaultCaptureStore, IndexStore};
-use mind_place_integration::{
+use abadika_archive::Capture;
+use abadika_index::{conversation_source_id, vault_archive::VaultCaptureStore, IndexStore};
+use abadika_integration::{
     build_curation_plan, ingest_curation_submissions, mcp, sha256_span_digest, ClientAuthority,
     CurationIngestRequest, CurationPlan, CurationPlanRequest, CurationSubmission, IntegrationCore,
 };
-use mind_place_security::{vault::CryptoVault, SecurityGate};
-use mind_place_state::{
+use abadika_security::{vault::CryptoVault, SecurityGate};
+use abadika_state::{
     AssertionSource, ClientCapability, CnfRecord, CurationProfile, NewCurationGeneration, NewTopic,
     NewTopicMembership, StateStore, TopicMemberKind, TopicMemberRole,
 };
@@ -266,7 +266,7 @@ impl World {
                 proposal: None,
             },
             &mut || Ok(()),
-            &mut mind_place_index::AuthorityVisibility(&self.state),
+            &mut abadika_index::AuthorityVisibility(&self.state),
             scope,
         )
         .unwrap()

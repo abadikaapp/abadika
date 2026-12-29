@@ -9,16 +9,16 @@
 //! pending sign-in. Starting again needs fresh consent. Registrations persist.
 use super::{begin_unlocked, finish_unlocked, legacy_archive, owner_vault, AppState};
 use crate::hosted_tunnel::{self, ContainedFunnel, FunnelCleanup};
-use mind_place_integration::cloud_transport::{
+use abadika_integration::cloud_transport::{
     CloudGatewayConfig, CloudGatewayServer, OwnerConsent, CLOUD_GATEWAY_PORT,
 };
-use mind_place_integration::funnel::{self, FunnelProblem, PortState};
-use mind_place_integration::oauth::{
+use abadika_integration::funnel::{self, FunnelProblem, PortState};
+use abadika_integration::oauth::{
     self, registry, ClientClass, ClientMode, ConnectionFacts, GatewayHost, Limits, OAuthCore,
     PendingRequestView, SystemClock,
 };
-use mind_place_integration::transport::StoreTurn;
-use mind_place_integration::ClientAuthority;
+use abadika_integration::transport::StoreTurn;
+use abadika_integration::ClientAuthority;
 use serde::Serialize;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex};

@@ -1,9 +1,9 @@
-use mind_place_archive::{ArchiveStore, Capture, Message};
-use mind_place_index::{
+use abadika_archive::{ArchiveStore, Capture, Message};
+use abadika_index::{
     FetchRequest, IndexError, IndexStore, MatchMode, QueryTerm, RetrievalFilters, RetrievalRequest,
     WeightedQuery,
 };
-use mind_place_state::{canonical_source_id, SourceDescriptor, SourceKey, StateStore};
+use abadika_state::{canonical_source_id, SourceDescriptor, SourceKey, StateStore};
 use sha2::{Digest, Sha256};
 use std::{fs, path::Path};
 use tempfile::TempDir;

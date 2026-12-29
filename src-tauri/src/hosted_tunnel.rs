@@ -7,16 +7,16 @@
 //! 2. The desktop app writes a periodic heartbeat over the supervisor's stdin
 //!    pipe; pipe EOF, missed heartbeats (> 1 s), or parent exit immediately
 //!    terminates and reaps the helper process even without Drop.
-//! 3. On startup, Mind Place sweeps orphaned Mind Place helpers (never touching
+//! 3. On startup, Abadika sweeps orphaned Abadika helpers (never touching
 //!    unrelated processes such as Chat On Steroids) and revokes any orphaned
 //!    ephemeral hosted tunnel credentials on unlock / local MCP startup.
 use super::{begin_unlocked, finish_unlocked, AppState};
-use mind_place_index::vault_archive::VaultCaptureStore;
-use mind_place_index::IndexError;
-use mind_place_integration::funnel::{self, FunnelProblem};
-use mind_place_integration::ClientAuthority;
-use mind_place_security::{SecurityGate, UnlockLease};
-use mind_place_state::{StateError, StateStore};
+use abadika_index::vault_archive::VaultCaptureStore;
+use abadika_index::IndexError;
+use abadika_integration::funnel::{self, FunnelProblem};
+use abadika_integration::ClientAuthority;
+use abadika_security::{SecurityGate, UnlockLease};
+use abadika_state::{StateError, StateStore};
 use serde::{Deserialize, Serialize};
 use std::ffi::OsStr;
 use std::fs::{self, File, OpenOptions};
@@ -30,8 +30,8 @@ use tauri::State;
 use zeroize::{Zeroize, Zeroizing};
 
 const MCP_ORIGIN: &str = "http://127.0.0.1:43731/mcp";
-const HEADER_REF: &str = "Authorization: env:MIND_PLACE_HOSTED_BEARER";
-const CLIENT_NAME: &str = mind_place_integration::clients::HOSTED_TUNNEL_CLIENT_NAME;
+const HEADER_REF: &str = "Authorization: env:ABADIKA_HOSTED_BEARER";
+const CLIENT_NAME: &str = abadika_integration::clients::HOSTED_TUNNEL_CLIENT_NAME;
 const SUPERVISOR_FLAG: &str = "--hosted-tunnel-supervisor";
 const RUNTIME_MARKER_FILE: &str = "hosted-tunnel-runtime.json";
 const PENDING_REVOKES_FILE: &str = "hosted-tunnel-pending-revokes.json";
@@ -239,7 +239,7 @@ fn adjacent_client_binary(parent: &Path) -> Result<(PathBuf, File), String> {
     });
     let actual = expected
         .canonicalize()
-        .map_err(|_| "MP_TUNNEL_BINARY:Bundled helper missing; repair or reinstall Mind Place")?;
+        .map_err(|_| "MP_TUNNEL_BINARY:Bundled helper missing; repair or reinstall Abadika")?;
     let trusted_parent = parent
         .canonicalize()
         .map_err(|_| "MP_TUNNEL_BINARY:Cannot verify app directory")?;
@@ -255,7 +255,7 @@ fn adjacent_client_binary(parent: &Path) -> Result<(PathBuf, File), String> {
     }
     let mut file = options
         .open(&actual)
-        .map_err(|_| "MP_TUNNEL_BINARY:Cannot open bundled helper; repair Mind Place")?;
+        .map_err(|_| "MP_TUNNEL_BINARY:Cannot open bundled helper; repair Abadika")?;
     #[cfg(windows)]
     {
         use sha2::{Digest, Sha256};
@@ -273,7 +273,7 @@ fn adjacent_client_binary(parent: &Path) -> Result<(PathBuf, File), String> {
             .map_err(|_| "MP_TUNNEL_INTEGRITY:Cannot inspect bundled helper")?;
         if !metadata.is_file() || metadata.len() != expected_size {
             return Err(
-                "MP_TUNNEL_INTEGRITY:Bundled helper damaged; repair or reinstall Mind Place".into(),
+                "MP_TUNNEL_INTEGRITY:Bundled helper damaged; repair or reinstall Abadika".into(),
             );
         }
         let mut hasher = Sha256::new();
@@ -293,7 +293,10 @@ fn adjacent_client_binary(parent: &Path) -> Result<(PathBuf, File), String> {
             hasher.update(&buffer[..read]);
         }
         if total != expected_size || format!("{:x}", hasher.finalize()) != expected_hash {
-            return Err("MP_TUNNEL_INTEGRITY:Bundled helper checksum mismatch; repair or reinstall Mind Place".into());
+            return Err(
+                "MP_TUNNEL_INTEGRITY:Bundled helper checksum mismatch; repair or reinstall Abadika"
+                    .into(),
+            );
         }
     }
     Ok((actual, file))
@@ -325,7 +328,7 @@ fn build_client_command(
         .env("MCP_SERVER_URL", MCP_ORIGIN)
         .env("MCP_EXTRA_HEADERS", HEADER_REF)
         .env("MCP_DISCOVERY_EXTRA_HEADERS", HEADER_REF)
-        .env("MIND_PLACE_HOSTED_BEARER", bearer.as_str())
+        .env("ABADIKA_HOSTED_BEARER", bearer.as_str())
         .env("HEALTH_LISTEN_ADDR", "127.0.0.1:0")
         .env("ALLOW_REMOTE_UI", "false")
         .env("OPEN_WEB_UI", "false")
@@ -627,7 +630,7 @@ fn write_supervisor_error(stdout: &mut impl Write, message: &str) {
     let _ = stdout.flush();
 }
 
-/// Runs inside `mind-place.exe --hosted-tunnel-supervisor` (before Tauri initializes)
+/// Runs inside `abadika.exe --hosted-tunnel-supervisor` (before Tauri initializes)
 /// or inside the test fixture harness. Never reads secrets from CLI arguments or disk.
 fn run_supervisor_loop<S, G>(spawn_child: S) -> i32
 where
@@ -896,7 +899,7 @@ fn remove_from_pending_revokes(data_dir: &Path, removed: &[&str]) {
     }
 }
 
-/// Sweeps orphaned Mind Place runtime markers and their processes without opening
+/// Sweeps orphaned Abadika runtime markers and their processes without opening
 /// the encrypted database. Safe to run while locked at startup.
 fn sweep_runtime_marker_at_startup(data_dir: &Path) -> StartupSweepReport {
     sweep_marker_file(data_dir, RUNTIME_MARKER_FILE)
@@ -921,7 +924,7 @@ fn sweep_marker_file(data_dir: &Path, marker_file: &str) -> StartupSweepReport {
     if marker.parent_pid != std::process::id()
         && os::is_process_alive(marker.parent_pid, marker.parent_create_time)
     {
-        // Another live Mind Place desktop owns this helper; do not touch it.
+        // Another live Abadika desktop owns this helper; do not touch it.
         return report;
     }
 
@@ -957,17 +960,17 @@ fn sweep_marker_file(data_dir: &Path, marker_file: &str) -> StartupSweepReport {
 /// Runs at desktop startup before unlock:
 /// 1. Terminates any orphaned supervisor/helper recorded in `hosted-tunnel-runtime.json`.
 /// 2. On Windows, terminates any unmarked orphaned `tunnel-client.exe` living in a
-///    Mind Place directory (adjacent to `mind-place.exe`) whose parent is gone,
+///    Abadika directory (adjacent to `abadika.exe`) whose parent is gone,
 ///    never touching Chat On Steroids or any unrelated client.
 pub(crate) fn sweep_orphaned_helpers_at_startup(data_dir: &Path) -> StartupSweepReport {
     let mut report = sweep_runtime_marker_at_startup(data_dir);
-    report.terminated_processes += os::sweep_unmarked_mind_place_tunnel_helpers();
+    report.terminated_processes += os::sweep_unmarked_abadika_tunnel_helpers();
     report.terminated_processes += sweep_funnel_marker_at_startup(data_dir);
     report
 }
 
 /// Pure predicate deciding whether a Windows `tunnel-client.exe` process belongs
-/// to an orphaned Mind Place instance rather than Chat On Steroids or a live parent.
+/// to an orphaned Abadika instance rather than Chat On Steroids or a live parent.
 #[cfg_attr(not(any(windows, test)), allow(dead_code))]
 fn should_sweep_tunnel_candidate(
     exe_name: &str,
@@ -975,7 +978,7 @@ fn should_sweep_tunnel_candidate(
     current_pid: u32,
     parent_pid: u32,
     same_user_sid: bool,
-    dir_has_mind_place_exe: bool,
+    dir_has_abadika_exe: bool,
     dir_has_cos_exe: bool,
     parent_alive_and_older: bool,
 ) -> bool {
@@ -984,7 +987,7 @@ fn should_sweep_tunnel_candidate(
         && parent_pid != current_pid
         && exe_name.eq_ignore_ascii_case("tunnel-client.exe")
         && same_user_sid
-        && dir_has_mind_place_exe
+        && dir_has_abadika_exe
         && !dir_has_cos_exe
         && !parent_alive_and_older
 }
@@ -999,7 +1002,7 @@ pub(crate) fn active_client_id(state: &AppState) -> Option<String> {
 }
 
 /// Revokes all orphaned ephemeral hosted tunnel credentials in `store`, excluding
-/// `active_client_id` and any live sibling Mind Place instance's marker.
+/// `active_client_id` and any live sibling Abadika instance's marker.
 /// Never touches unrelated user/ChatGPT/CoS clients.
 pub(crate) fn revoke_orphaned_credentials_in_store(
     store: &StateStore,
@@ -1113,7 +1116,7 @@ pub(crate) async fn revoke_orphaned_credentials_for_state(
 fn open_state_with_busy_retry(
     security: &SecurityGate,
     lease: UnlockLease,
-    mut open: impl FnMut() -> mind_place_index::Result<StateStore>,
+    mut open: impl FnMut() -> abadika_index::Result<StateStore>,
 ) -> Result<StateStore, String> {
     let deadline = Instant::now() + Duration::from_secs(3);
     loop {
@@ -1154,7 +1157,7 @@ fn revoke_ephemeral(state: &AppState, client_id: &str) -> Result<(), String> {
         state.security.lock();
         drop(_lock_authority);
         state.mcp.lock().unwrap_or_else(|e| e.into_inner()).take();
-        return Err("MP_TUNNEL_REVOKE:Authority unavailable; Mind Place locked".into());
+        return Err("MP_TUNNEL_REVOKE:Authority unavailable; Abadika locked".into());
     }
     clear_runtime_marker_if_matches(data_dir, client_id);
     remove_from_pending_revokes(data_dir, &[client_id]);
@@ -1343,11 +1346,11 @@ pub(super) fn stop_hosted_tunnel(state: State<'_, AppState>) -> Result<HostedTun
 // ---------------------------------------------------------------------------
 // MP-R1-WP08 (MP-ADR-018 T14): the Tailscale Funnel process for the cloud-tier
 // gateway runs under exactly the containment above: the same supervisor
-// binary (`mind-place.exe --cloud-funnel-supervisor`), the same kill-on-close
+// binary (`abadika.exe --cloud-funnel-supervisor`), the same kill-on-close
 // Job Object, the same stdin heartbeat and the same marker-based orphan
 // sweep. The handshake carries no secret. The CLI is the owner-installed
 // Tailscale client at its fixed install path, validated by
-// `mind_place_integration::funnel::validate_cli`: no PATH search, no download,
+// `abadika_integration::funnel::validate_cli`: no PATH search, no download,
 // no shell. There is no unmarked sweep for `tailscale.exe`: the owner's own
 // Tailscale processes are never touched.
 
@@ -1414,7 +1417,7 @@ fn run_funnel_supervisor() -> i32 {
     };
     if hs.parent_pid == 0
         || hs.local_port == 0
-        || hs.local_port == mind_place_integration::mcp::MCP_PORT
+        || hs.local_port == abadika_integration::mcp::MCP_PORT
         || !(200..=10_000).contains(&hs.heartbeat_timeout_ms)
     {
         write_supervisor_error(&mut stdout, "MP_FUNNEL_SPAWN:Invalid Funnel configuration");
@@ -1615,7 +1618,7 @@ fn sweep_funnel_marker_at_startup(data_dir: &Path) -> usize {
             if let Ok(cli) = trusted_tailscale_cli() {
                 let _ = funnel::remove_our_funnel(
                     &cli,
-                    mind_place_integration::cloud_transport::CLOUD_GATEWAY_PORT,
+                    abadika_integration::cloud_transport::CLOUD_GATEWAY_PORT,
                 );
             }
         });
@@ -1919,14 +1922,14 @@ mod os {
             .is_ok_and(|meta| meta.file_type().is_dir() && !meta.file_type().is_symlink())
     }
 
-    pub(super) fn is_mind_place_only_helper_dir(dir: &Path) -> bool {
+    pub(super) fn is_abadika_only_helper_dir(dir: &Path) -> bool {
         is_real_directory(dir)
-            && is_real_regular_file(&dir.join("mind-place.exe"))
+            && is_real_regular_file(&dir.join("abadika.exe"))
             && std::fs::symlink_metadata(dir.join("cos.exe")).is_err()
             && std::fs::symlink_metadata(dir.join("chat-on-steroids.exe")).is_err()
     }
 
-    pub(super) fn sweep_unmarked_mind_place_tunnel_helpers() -> usize {
+    pub(super) fn sweep_unmarked_abadika_tunnel_helpers() -> usize {
         let Some(my_sid) = current_user_sid() else {
             return 0;
         };
@@ -1982,7 +1985,7 @@ mod os {
             let Some(dir) = image_path.parent() else {
                 continue;
             };
-            let has_mp = is_mind_place_only_helper_dir(dir);
+            let has_mp = is_abadika_only_helper_dir(dir);
             let has_cos = std::fs::symlink_metadata(dir.join("cos.exe")).is_ok()
                 || std::fs::symlink_metadata(dir.join("chat-on-steroids.exe")).is_ok();
             let parent_alive_and_older = active_pids.contains(&parent_pid)
@@ -2113,7 +2116,7 @@ mod os {
         !is_process_alive(pid, expected_create_time.unwrap_or(0))
     }
 
-    pub(super) fn sweep_unmarked_mind_place_tunnel_helpers() -> usize {
+    pub(super) fn sweep_unmarked_abadika_tunnel_helpers() -> usize {
         0
     }
 }
@@ -2127,11 +2130,11 @@ mod tests {
     fn test_app_state(
         dir: &Path,
         db_path: PathBuf,
-        security: mind_place_security::SecurityGate,
+        security: abadika_security::SecurityGate,
         hosted: Option<super::HostedTunnel>,
     ) -> super::AppState {
         super::AppState {
-            store: Some(mind_place_archive::ArchiveStore::open(dir.join("archive-v1")).unwrap()),
+            store: Some(abadika_archive::ArchiveStore::open(dir.join("archive-v1")).unwrap()),
             archive_root: dir.join("archive-v1"),
             vault_root: dir.join("encrypted-vault-v1"),
             pending_vault: std::sync::Arc::new(std::sync::Mutex::new(None)),
@@ -2234,7 +2237,7 @@ mod tests {
     #[test]
     fn bridge_configuration_is_loopback_only_and_secret_indirect() {
         assert_eq!(MCP_ORIGIN, "http://127.0.0.1:43731/mcp");
-        assert_eq!(HEADER_REF, "Authorization: env:MIND_PLACE_HOSTED_BEARER");
+        assert_eq!(HEADER_REF, "Authorization: env:ABADIKA_HOSTED_BEARER");
         assert!(!HEADER_REF.contains("mpc_v1_"));
     }
 
@@ -2279,7 +2282,7 @@ mod tests {
             Some(key)
         );
         assert_eq!(
-            env.get("MIND_PLACE_HOSTED_BEARER").map(String::as_str),
+            env.get("ABADIKA_HOSTED_BEARER").map(String::as_str),
             Some("Bearer mpc_v1_private_example")
         );
         assert_eq!(
@@ -2330,7 +2333,7 @@ mod tests {
             parent_pid: 1,
             parent_create_time: 2,
             heartbeat_timeout_ms: super::HEARTBEAT_TIMEOUT_MS,
-            local_port: mind_place_integration::cloud_transport::CLOUD_GATEWAY_PORT,
+            local_port: abadika_integration::cloud_transport::CLOUD_GATEWAY_PORT,
         };
         let value = serde_json::to_value(&handshake).unwrap();
         let mut keys: Vec<_> = value.as_object().unwrap().keys().cloned().collect();
@@ -2344,12 +2347,12 @@ mod tests {
                 "parent_pid"
             ]
         );
-        let args = mind_place_integration::funnel::funnel_args(handshake.local_port);
+        let args = abadika_integration::funnel::funnel_args(handshake.local_port);
         assert!(!args.iter().any(|a| a == "--bg"));
         assert!(args
             .iter()
             .all(|a| !a.contains("ts.net") && !a.contains("mpg_")));
-        assert_ne!(handshake.local_port, mind_place_integration::mcp::MCP_PORT);
+        assert_ne!(handshake.local_port, abadika_integration::mcp::MCP_PORT);
     }
 
     /// Review fix (#248 P1.3): a stopped session's cleanup removes the
@@ -2554,14 +2557,14 @@ mod tests {
     fn phase_3e_watchdog_revokes_crashed_helpers_read_identity_without_ui_poll() {
         let dir = tempfile::tempdir().unwrap();
         let state_path = dir.path().join("state.sqlite3");
-        let db = mind_place_state::StateStore::open(&state_path).unwrap();
+        let db = abadika_state::StateStore::open(&state_path).unwrap();
         let security =
-            mind_place_security::SecurityGate::open(dir.path().join("security.json")).unwrap();
+            abadika_security::SecurityGate::open(dir.path().join("security.json")).unwrap();
         security.initialize(b"phase-3e-test-secret").unwrap();
-        let issued = mind_place_integration::ClientAuthority::new(&db, &security)
+        let issued = abadika_integration::ClientAuthority::new(&db, &security)
             .issue(
                 "Crash-only hosted identity",
-                &[mind_place_state::ClientCapability::Read],
+                &[abadika_state::ClientCapability::Read],
             )
             .unwrap();
         let id = issued.client.id.clone();
@@ -2591,8 +2594,8 @@ mod tests {
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
         while std::time::Instant::now() < deadline {
             let stopped = state.hosted.lock().unwrap().is_none();
-            let revoked = mind_place_integration::ClientAuthority::new(&db, &security)
-                .authorize(&credential, mind_place_state::ClientCapability::Read)
+            let revoked = abadika_integration::ClientAuthority::new(&db, &security)
+                .authorize(&credential, abadika_state::ClientCapability::Read)
                 .is_err();
             if stopped && revoked {
                 break;
@@ -2604,8 +2607,8 @@ mod tests {
             "crashed helper was not reaped"
         );
         assert!(
-            mind_place_integration::ClientAuthority::new(&db, &security)
-                .authorize(&credential, mind_place_state::ClientCapability::Read)
+            abadika_integration::ClientAuthority::new(&db, &security)
+                .authorize(&credential, abadika_state::ClientCapability::Read)
                 .is_err(),
             "orphan hosted credential retained read access after helper exit"
         );
@@ -2792,27 +2795,24 @@ mod tests {
     {
         let dir = tempfile::tempdir().unwrap();
         let state_path = dir.path().join("state.sqlite3");
-        let db = mind_place_state::StateStore::open(&state_path).unwrap();
+        let db = abadika_state::StateStore::open(&state_path).unwrap();
         let security =
-            mind_place_security::SecurityGate::open(dir.path().join("security.json")).unwrap();
+            abadika_security::SecurityGate::open(dir.path().join("security.json")).unwrap();
         security
             .initialize(b"mp-sec-10-startup-sweep-secret")
             .unwrap();
 
-        let orphan_hosted = mind_place_integration::ClientAuthority::new(&db, &security)
+        let orphan_hosted = abadika_integration::ClientAuthority::new(&db, &security)
             .issue_ephemeral_hosted_tunnel()
             .unwrap();
-        let legacy_hosted = mind_place_integration::ClientAuthority::new(&db, &security)
+        let legacy_hosted = abadika_integration::ClientAuthority::new(&db, &security)
             .issue_ephemeral_hosted_tunnel()
             .unwrap();
-        let unrelated_chatgpt = mind_place_integration::ClientAuthority::new(&db, &security)
-            .issue("ChatGPT", &[mind_place_state::ClientCapability::Read])
+        let unrelated_chatgpt = abadika_integration::ClientAuthority::new(&db, &security)
+            .issue("ChatGPT", &[abadika_state::ClientCapability::Read])
             .unwrap();
-        let unrelated_cos = mind_place_integration::ClientAuthority::new(&db, &security)
-            .issue(
-                "Chat On Steroids",
-                &[mind_place_state::ClientCapability::Read],
-            )
+        let unrelated_cos = abadika_integration::ClientAuthority::new(&db, &security)
+            .issue("Chat On Steroids", &[abadika_state::ClientCapability::Read])
             .unwrap();
 
         // Spawn an uncontained orphan mock helper and an unrelated CoS-like helper.
@@ -2896,34 +2896,34 @@ mod tests {
         assert_eq!(revoked_count, 2);
 
         // Both the crashed marker credential and an unmarked legacy hosted credential are denied.
-        assert!(mind_place_integration::ClientAuthority::new(&db, &security)
+        assert!(abadika_integration::ClientAuthority::new(&db, &security)
             .authorize(
                 orphan_hosted.credential(),
-                mind_place_state::ClientCapability::Read
+                abadika_state::ClientCapability::Read
             )
             .is_err());
-        assert!(mind_place_integration::ClientAuthority::new(&db, &security)
+        assert!(abadika_integration::ClientAuthority::new(&db, &security)
             .authorize(
                 legacy_hosted.credential(),
-                mind_place_state::ClientCapability::Read
+                abadika_state::ClientCapability::Read
             )
             .is_err());
 
         // Unrelated owner/ChatGPT/CoS clients stay authorized!
         assert_eq!(
-            mind_place_integration::ClientAuthority::new(&db, &security)
+            abadika_integration::ClientAuthority::new(&db, &security)
                 .authorize(
                     unrelated_chatgpt.credential(),
-                    mind_place_state::ClientCapability::Read
+                    abadika_state::ClientCapability::Read
                 )
                 .unwrap(),
             unrelated_chatgpt.client.id
         );
         assert_eq!(
-            mind_place_integration::ClientAuthority::new(&db, &security)
+            abadika_integration::ClientAuthority::new(&db, &security)
                 .authorize(
                     unrelated_cos.credential(),
-                    mind_place_state::ClientCapability::Read
+                    abadika_state::ClientCapability::Read
                 )
                 .unwrap(),
             unrelated_cos.client.id
@@ -2932,7 +2932,7 @@ mod tests {
 
     #[test]
     fn mp_sec_10_candidate_filter_isolates_cos_and_live_instances() {
-        // Legacy orphan in Mind Place directory (dead parent) -> sweep.
+        // Legacy orphan in Abadika directory (dead parent) -> sweep.
         assert!(should_sweep_tunnel_candidate(
             "tunnel-client.exe",
             4564,
@@ -2943,7 +2943,7 @@ mod tests {
             false,
             false
         ));
-        // Unrelated Chat On Steroids tunnel-client.exe (no mind-place.exe beside it) -> NEVER sweep.
+        // Unrelated Chat On Steroids tunnel-client.exe (no abadika.exe beside it) -> NEVER sweep.
         assert!(!should_sweep_tunnel_candidate(
             "tunnel-client.exe",
             19436,
@@ -2954,7 +2954,7 @@ mod tests {
             true,
             false
         ));
-        // Even if cos.exe wasn't detected, missing mind-place.exe refuses sweep.
+        // Even if cos.exe wasn't detected, missing abadika.exe refuses sweep.
         assert!(!should_sweep_tunnel_candidate(
             "tunnel-client.exe",
             19436,
@@ -2965,7 +2965,7 @@ mod tests {
             false,
             false
         ));
-        // Live sibling Mind Place instance (parent alive and older) -> NEVER sweep.
+        // Live sibling Abadika instance (parent alive and older) -> NEVER sweep.
         assert!(!should_sweep_tunnel_candidate(
             "tunnel-client.exe",
             22200,
@@ -2991,29 +2991,29 @@ mod tests {
 
     #[cfg(windows)]
     #[test]
-    fn mp_sec_10_directory_guard_distinguishes_mind_place_from_cos_dir() {
+    fn mp_sec_10_directory_guard_distinguishes_abadika_from_cos_dir() {
         let mp_dir = tempfile::tempdir().unwrap();
-        std::fs::write(mp_dir.path().join("mind-place.exe"), b"stub").unwrap();
+        std::fs::write(mp_dir.path().join("abadika.exe"), b"stub").unwrap();
         std::fs::write(mp_dir.path().join("tunnel-client.exe"), b"stub").unwrap();
-        assert!(super::os::is_mind_place_only_helper_dir(mp_dir.path()));
+        assert!(super::os::is_abadika_only_helper_dir(mp_dir.path()));
 
         let cos_dir = tempfile::tempdir().unwrap();
         std::fs::write(cos_dir.path().join("cos.exe"), b"stub").unwrap();
         std::fs::write(cos_dir.path().join("tunnel-client.exe"), b"stub").unwrap();
-        assert!(!super::os::is_mind_place_only_helper_dir(cos_dir.path()));
+        assert!(!super::os::is_abadika_only_helper_dir(cos_dir.path()));
     }
 
     #[test]
     fn mp_sec_10_normal_stop_and_revoke_clears_runtime_marker_and_denies_old_credential() {
         let dir = tempfile::tempdir().unwrap();
         let state_path = dir.path().join("state.sqlite3");
-        let db = mind_place_state::StateStore::open(&state_path).unwrap();
+        let db = abadika_state::StateStore::open(&state_path).unwrap();
         let security =
-            mind_place_security::SecurityGate::open(dir.path().join("security.json")).unwrap();
+            abadika_security::SecurityGate::open(dir.path().join("security.json")).unwrap();
         security
             .initialize(b"mp-sec-10-normal-stop-secret")
             .unwrap();
-        let issued = mind_place_integration::ClientAuthority::new(&db, &security)
+        let issued = abadika_integration::ClientAuthority::new(&db, &security)
             .issue_ephemeral_hosted_tunnel()
             .unwrap();
         let exe = std::env::current_exe().unwrap();
@@ -3064,11 +3064,8 @@ mod tests {
         super::stop_and_revoke(&state).unwrap();
         assert!(!super::os::is_process_alive(helper_pid, helper_ct));
         assert!(!dir.path().join(super::RUNTIME_MARKER_FILE).exists());
-        assert!(mind_place_integration::ClientAuthority::new(&db, &security)
-            .authorize(
-                issued.credential(),
-                mind_place_state::ClientCapability::Read
-            )
+        assert!(abadika_integration::ClientAuthority::new(&db, &security)
+            .authorize(issued.credential(), abadika_state::ClientCapability::Read)
             .is_err());
     }
 
@@ -3114,11 +3111,10 @@ mod tests {
     #[test]
     fn mp_sec_10_revoked_credential_denied_by_live_mcp_server_after_restart() {
         let dir = tempfile::tempdir().unwrap();
-        let archive =
-            mind_place_archive::ArchiveStore::open(dir.path().join("archive-v1")).unwrap();
+        let archive = abadika_archive::ArchiveStore::open(dir.path().join("archive-v1")).unwrap();
         let conv_id = "11111111-2222-4333-8444-555555555555";
         archive
-            .save(mind_place_archive::Capture {
+            .save(abadika_archive::Capture {
                 schema_version: 1,
                 provider: "chatgpt".into(),
                 conversation_id: conv_id.into(),
@@ -3130,7 +3126,7 @@ mod tests {
                 capture_method: "manual-dom".into(),
                 completeness: "partial".into(),
                 warnings: vec![],
-                messages: vec![mind_place_archive::Message {
+                messages: vec![abadika_archive::Message {
                     id: "m1".into(),
                     role: "user".into(),
                     text: "sapphire phoenix evidence".into(),
@@ -3143,19 +3139,19 @@ mod tests {
             .unwrap();
         let state_path = dir.path().join("state.sqlite3");
         let index_path = dir.path().join("index.sqlite3");
-        let db = mind_place_state::StateStore::open(&state_path).unwrap();
-        let index = mind_place_index::IndexStore::open(&index_path).unwrap();
+        let db = abadika_state::StateStore::open(&state_path).unwrap();
+        let index = abadika_index::IndexStore::open(&index_path).unwrap();
         index.sync(&archive, &db).unwrap();
 
         let security =
-            mind_place_security::SecurityGate::open(dir.path().join("security.json")).unwrap();
+            abadika_security::SecurityGate::open(dir.path().join("security.json")).unwrap();
         security.initialize(b"mp-sec-10-live-mcp-pass").unwrap();
 
-        let probe = mind_place_integration::IntegrationCore::new(&archive, &index, &security)
+        let probe = abadika_integration::IntegrationCore::new(&archive, &index, &security)
             .execute_batch(
-                &mind_place_integration::ToolBatch {
-                    calls: vec![mind_place_integration::ToolCall {
-                        name: mind_place_integration::ToolName::MemorySearch,
+                &abadika_integration::ToolBatch {
+                    calls: vec![abadika_integration::ToolCall {
+                        name: abadika_integration::ToolName::MemorySearch,
                         arguments: serde_json::json!({"queries": ["sapphire phoenix"]}),
                     }],
                 },
@@ -3167,13 +3163,13 @@ mod tests {
             .unwrap()
             .to_owned();
 
-        let authority = mind_place_integration::ClientAuthority::new(&db, &security);
+        let authority = abadika_integration::ClientAuthority::new(&db, &security);
         let orphan_hosted = authority.issue_ephemeral_hosted_tunnel().unwrap();
         authority
             .grant_read_sources(&orphan_hosted.client.id, std::slice::from_ref(&source_id))
             .unwrap();
         let unrelated_chatgpt = authority
-            .issue("ChatGPT Web", &[mind_place_state::ClientCapability::Read])
+            .issue("ChatGPT Web", &[abadika_state::ClientCapability::Read])
             .unwrap();
         authority
             .grant_read_sources(
@@ -3207,7 +3203,7 @@ mod tests {
         let orphan_token = orphan_hosted.credential().to_owned();
         let unrelated_token = unrelated_chatgpt.credential().to_owned();
         tauri::async_runtime::block_on(async move {
-            let server = mind_place_integration::transport::LocalMcpServer::start(
+            let server = abadika_integration::transport::LocalMcpServer::start(
                 archive, security, state_path, index_path,
             )
             .await
@@ -3220,7 +3216,7 @@ mod tests {
                 .unwrap()
                 .to_owned();
             let meta = serde_json::json!({
-                "io.modelcontextprotocol/protocolVersion": mind_place_integration::mcp::MODERN,
+                "io.modelcontextprotocol/protocolVersion": abadika_integration::mcp::MODERN,
                 "io.modelcontextprotocol/clientCapabilities": {}
             });
             let params = serde_json::json!({
@@ -3255,19 +3251,19 @@ mod tests {
     fn mp_sec_10_live_in_process_tunnel_not_revoked_by_mcp_start_or_reentry() {
         let dir = tempfile::tempdir().unwrap();
         let state_path = dir.path().join("state.sqlite3");
-        let db = mind_place_state::StateStore::open(&state_path).unwrap();
+        let db = abadika_state::StateStore::open(&state_path).unwrap();
         let security =
-            mind_place_security::SecurityGate::open(dir.path().join("security.json")).unwrap();
+            abadika_security::SecurityGate::open(dir.path().join("security.json")).unwrap();
         security
             .initialize(b"mp-sec-10-live-tunnel-secret")
             .unwrap();
         let lease = security.require_unlocked().unwrap();
 
-        let authority = mind_place_integration::ClientAuthority::new(&db, &security);
+        let authority = abadika_integration::ClientAuthority::new(&db, &security);
         let active_issued = authority.issue_ephemeral_hosted_tunnel().unwrap();
         let stale_issued = authority.issue_ephemeral_hosted_tunnel().unwrap();
         let chatgpt_issued = authority
-            .issue("ChatGPT Web", &[mind_place_state::ClientCapability::Read])
+            .issue("ChatGPT Web", &[abadika_state::ClientCapability::Read])
             .unwrap();
 
         let exe = std::env::current_exe().unwrap();
@@ -3323,10 +3319,10 @@ mod tests {
 
         // Active in-process tunnel credential and runtime marker must remain intact.
         assert_eq!(
-            mind_place_integration::ClientAuthority::new(&db, &security)
+            abadika_integration::ClientAuthority::new(&db, &security)
                 .authorize(
                     active_issued.credential(),
-                    mind_place_state::ClientCapability::Read
+                    abadika_state::ClientCapability::Read
                 )
                 .unwrap(),
             active_issued.client.id
@@ -3334,17 +3330,17 @@ mod tests {
         assert!(dir.path().join(super::RUNTIME_MARKER_FILE).exists());
 
         // Stale ephemeral orphan is still revoked, while unrelated ChatGPT stays enabled.
-        assert!(mind_place_integration::ClientAuthority::new(&db, &security)
+        assert!(abadika_integration::ClientAuthority::new(&db, &security)
             .authorize(
                 stale_issued.credential(),
-                mind_place_state::ClientCapability::Read
+                abadika_state::ClientCapability::Read
             )
             .is_err());
         assert_eq!(
-            mind_place_integration::ClientAuthority::new(&db, &security)
+            abadika_integration::ClientAuthority::new(&db, &security)
                 .authorize(
                     chatgpt_issued.credential(),
-                    mind_place_state::ClientCapability::Read
+                    abadika_state::ClientCapability::Read
                 )
                 .unwrap(),
             chatgpt_issued.client.id

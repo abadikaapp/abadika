@@ -3,8 +3,8 @@
 //! `MP_FAKE_TAILSCALE` is set, the fake CLI. The runner copies itself to
 //! `<temp>/Tailscale/tailscale(.exe)` and drives it through the real
 //! validation and the bounded runner. No real Tailscale, account or network.
-use mind_place_integration::cloud_transport::CLOUD_GATEWAY_PORT;
-use mind_place_integration::funnel::{
+use abadika_integration::cloud_transport::CLOUD_GATEWAY_PORT;
+use abadika_integration::funnel::{
     expected_cli_path, read_gateway_host, read_port_state, remove_our_funnel, run_cli,
     validate_cli, FunnelProblem, PortState,
 };

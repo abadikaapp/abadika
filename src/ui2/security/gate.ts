@@ -7,7 +7,7 @@ import { addStrengthHint, isLongEnough, NEW_SECRET_MIN, SECRET_MAX } from "./pas
  * MP-UI2 security gate (lock screen, first-run setup, offline recovery).
  *
  * Security behaviour carried over unchanged from the classic gate:
- * - Mind Place starts locked; the shell mounts only through `onUnlocked`.
+ * - Abadika starts locked; the shell mounts only through `onUnlocked`.
  * - Secrets (PIN/password, recovery code) are cleared from their inputs before
  *   any await, and never written to storage, URLs or logs. An entry the gate
  *   refuses itself (empty, short, not repeated) is sent nowhere and stays.

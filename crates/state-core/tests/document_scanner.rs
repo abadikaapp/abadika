@@ -1,4 +1,4 @@
-use mind_place_state::{DocumentScanner, ScanPolicy, StateError, StateStore, WatchEvent};
+use abadika_state::{DocumentScanner, ScanPolicy, StateError, StateStore, WatchEvent};
 use std::{collections::BTreeSet, fs};
 
 fn fixture() -> (tempfile::TempDir, StateStore, String) {
@@ -195,7 +195,7 @@ fn windows_global_traversal_budget_and_total_bytes_are_bounded() {
 #[cfg(windows)]
 mod mid_refresh {
     use super::*;
-    use mind_place_state::{DocumentObjectStore, VirtualDocumentPath};
+    use abadika_state::{DocumentObjectStore, VirtualDocumentPath};
     use sha2::{Digest, Sha256};
     use std::path::{Path, PathBuf};
 

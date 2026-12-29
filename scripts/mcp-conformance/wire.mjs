@@ -1,6 +1,6 @@
 /**
  * Minimal MCP Streamable HTTP wire client for conformance checks. It speaks
- * both protocol eras the Mind Place listener supports and never branches on a
+ * both protocol eras the Abadika listener supports and never branches on a
  * provider name: a "client" is only a bearer credential plus a protocol era.
  *
  * This is a SYNTHETIC client. Anything it observes is evidence about the
@@ -77,7 +77,7 @@ export function createWire(options = {}) {
       const init = await post(
         token,
         'initialize',
-        { protocolVersion: era, capabilities: {}, clientInfo: { name: 'mind-place-conformance', version: '1' } },
+        { protocolVersion: era, capabilities: {}, clientInfo: { name: 'abadika-conformance', version: '1' } },
         { era },
       );
       const initialized = await post(token, 'notifications/initialized', {}, { era, notification: true });

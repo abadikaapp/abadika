@@ -118,14 +118,12 @@ impl SourceManifest {
         limits: ManifestLimits,
         interrupt: Interrupt<'_>,
     ) -> Result<Self> {
-        mind_place_security::vault_import_auth::validate_import_source(source_root).map_err(
-            |_| {
-                coded(
-                    "E_SOURCE_ROOT",
-                    "Import source is not a safe folder or file",
-                )
-            },
-        )?;
+        abadika_security::vault_import_auth::validate_import_source(source_root).map_err(|_| {
+            coded(
+                "E_SOURCE_ROOT",
+                "Import source is not a safe folder or file",
+            )
+        })?;
         let meta = fs::symlink_metadata(source_root)
             .map_err(|_| coded("E_SOURCE_ROOT", "Import source cannot be inspected"))?;
         if meta.is_file() {
@@ -173,7 +171,7 @@ impl SourceManifest {
         hash_files: bool,
         interrupt: Interrupt<'_>,
     ) -> Result<Self> {
-        mind_place_security::vault_import_auth::validate_source_directory(source_root).map_err(
+        abadika_security::vault_import_auth::validate_source_directory(source_root).map_err(
             |_| {
                 coded(
                     "E_SOURCE_ROOT",

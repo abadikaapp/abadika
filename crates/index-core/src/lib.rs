@@ -1,10 +1,8 @@
 //! Rebuildable, non-authoritative archive search projection.
 //! Every durable source ID is registered in state.sqlite3, never assigned by this DB.
-use mind_place_archive::{
-    ArchiveStore, Capture, Conversation, ConversationSummary, SnapshotSummary,
-};
-use mind_place_security::vault_fence::VaultWriterFence;
-use mind_place_state::{CipherKey, SourceDescriptor, SourceKey, StateStore};
+use abadika_archive::{ArchiveStore, Capture, Conversation, ConversationSummary, SnapshotSummary};
+use abadika_security::vault_fence::VaultWriterFence;
+use abadika_state::{CipherKey, SourceDescriptor, SourceKey, StateStore};
 use rusqlite::{params, Connection, OpenFlags, Transaction, TransactionBehavior};
 use serde::Serialize;
 use sha2::{Digest, Sha256};
@@ -39,11 +37,11 @@ pub(crate) fn namespace_for_provider(provider: &str) -> Option<&'static str> {
 /// match saved chats to a client's read grants; it is never shown to people.
 pub fn conversation_source_id(provider: &str, conversation_id: &str) -> Option<String> {
     let namespace = namespace_for_provider(provider)?;
-    mind_place_state::canonical_source_id(&mind_place_state::SourceDescriptor {
+    abadika_state::canonical_source_id(&abadika_state::SourceDescriptor {
         provider,
         source_namespace: namespace,
         source_kind: "conversation",
-        key: mind_place_state::SourceKey::External(conversation_id),
+        key: abadika_state::SourceKey::External(conversation_id),
     })
     .ok()
 }
@@ -115,12 +113,12 @@ pub enum IndexError {
     #[error("index SQLite: {0}")]
     Sql(#[source] rusqlite::Error),
     #[error("archive: {0}")]
-    Archive(#[from] mind_place_archive::ArchiveError),
+    Archive(#[from] abadika_archive::ArchiveError),
     #[error("authority: {0}")]
-    State(#[from] mind_place_state::StateError),
+    State(#[from] abadika_state::StateError),
     #[error("unsafe index path")]
     UnsafePath,
-    #[error("not a Mind Place derived index")]
+    #[error("not an Abadika derived index")]
     ForeignDatabase,
     #[error("unknown or damaged derived index; remove the disposable file to rebuild")]
     InvalidIndex,
@@ -136,7 +134,7 @@ pub enum IndexError {
 
 impl From<rusqlite::Error> for IndexError {
     fn from(error: rusqlite::Error) -> Self {
-        mind_place_state::report_damage(&error);
+        abadika_state::report_damage(&error);
         Self::Sql(error)
     }
 }
@@ -147,7 +145,7 @@ impl IndexError {
             Self::Io(_) => "MP_INDEX_IO",
             Self::Sql(_) => "MP_INDEX_SQL",
             Self::Archive(_) => "MP_INDEX_ARCHIVE",
-            Self::State(mind_place_state::StateError::MigrationRequired { .. }) => {
+            Self::State(abadika_state::StateError::MigrationRequired { .. }) => {
                 "MP_STATE_MIGRATION_REQUIRED"
             }
             Self::State(_) => "MP_INDEX_AUTHORITY",
@@ -475,8 +473,8 @@ impl IndexStore {
     pub fn open_encrypted(
         path: impl AsRef<Path>,
         raw_key: [u8; 32],
-        gate: &mind_place_security::SecurityGate,
-        lease: mind_place_security::UnlockLease,
+        gate: &abadika_security::SecurityGate,
+        lease: abadika_security::UnlockLease,
     ) -> Result<Self> {
         Self::open_internal(path, Some(CipherKey::new(raw_key, gate, lease)))
     }
@@ -489,7 +487,7 @@ impl IndexStore {
             opened,
             Err(IndexError::InvalidIndex | IndexError::ForeignDatabase)
         ) {
-            mind_place_security::report_database_damage();
+            abadika_security::report_database_damage();
         }
         opened
     }
@@ -497,7 +495,7 @@ impl IndexStore {
         path: impl AsRef<Path>,
         cipher_key: Option<std::sync::Arc<CipherKey>>,
     ) -> Result<Self> {
-        let reports = mind_place_security::database_damage_reports();
+        let reports = abadika_security::database_damage_reports();
         let path = path.as_ref().to_owned();
         let parent = path.parent().ok_or(IndexError::UnsafePath)?;
         safe_path(parent)?;
@@ -818,8 +816,7 @@ impl IndexStore {
             check()?;
             let namespace =
                 namespace_for_provider(&chat.provider).ok_or(IndexError::InvalidEvidence)?;
-            if mind_place_archive::archive_id(&chat.provider, &chat.conversation_id)
-                != chat.archive_id
+            if abadika_archive::archive_id(&chat.provider, &chat.conversation_id) != chat.archive_id
                 || !chat.snapshots.contains(&chat.current)
             {
                 return Err(IndexError::InvalidEvidence);
@@ -832,7 +829,7 @@ impl IndexStore {
                 source_kind: "conversation",
                 key: SourceKey::External(&chat.conversation_id),
             };
-            let source_id = mind_place_state::canonical_source_id(&source)?;
+            let source_id = abadika_state::canonical_source_id(&source)?;
             if !registered.contains(&source_id) {
                 authority.register_source(&source)?;
             }

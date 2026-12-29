@@ -265,7 +265,7 @@ impl StateStore {
         let mut md = String::new();
         writeln!(
             &mut md,
-            "<!-- Read-only Mind Place curated export (accepted nodes only). Authoritative state lives in state.sqlite3. -->"
+            "<!-- Read-only Abadika curated export (accepted nodes only). Authoritative state lives in state.sqlite3. -->"
         )
         .map_err(|_| StateError::Corrupt)?;
         writeln!(&mut md, "# {}", escape_inline(&topic.name)).map_err(|_| StateError::Corrupt)?;

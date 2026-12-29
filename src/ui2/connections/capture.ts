@@ -52,9 +52,9 @@ export interface CaptureDeps {
 
 /**
  * Connections > Save chats from your browser, and Saving options. No status is
- * shown that Mind Place cannot verify: a provider row says what it can do, and
+ * shown that Abadika cannot verify: a provider row says what it can do, and
  * a browser is "Registered" only when the native setup reports it. A browser
- * connected to another Mind Place says so and is switched only through its own
+ * connected to another Abadika says so and is switched only through its own
  * two-step control, never by Register. Automatic
  * save is set inside the browser extension (opt-in, loaded messages only,
  * never scrolls), so this page explains it and does not offer a switch.
@@ -83,7 +83,7 @@ export function createCaptureSection(deps: CaptureDeps): ConnectionsSection {
     return h;
   }
 
-  /** Connected to another Mind Place: say so, and offer the two-step switch. */
+  /** Connected to another Abadika: say so, and offer the two-step switch. */
   function otherInstallRow(id: BrowserId, browser: string, token: string): HTMLElement {
     const control = createUi2InlineConfirm(doc, {
       triggerLabel: i18n.t("conn.switch"),

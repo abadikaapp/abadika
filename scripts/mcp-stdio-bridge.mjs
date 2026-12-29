@@ -4,7 +4,7 @@
  *
  * Installation status: standalone Node.js (>= 20) script in the repository
  * (used by the conformance harness); it is NOT yet bundled into the Windows
- * desktop installer (`mind-place.exe` / MSI / NSIS). See
+ * desktop installer (`abadika.exe` / MSI / NSIS). See
  * `docs/qualification/mcp-parity/README.md` for supported release usage.
  *
  * Security invariants:
@@ -20,7 +20,7 @@ import readline from 'node:readline';
 import { fileURLToPath } from 'node:url';
 
 const DEFAULT_URL = 'http://127.0.0.1:43731/mcp';
-const DEFAULT_TOKEN_ENV = 'MIND_PLACE_MCP_TOKEN';
+const DEFAULT_TOKEN_ENV = 'ABADIKA_MCP_TOKEN';
 const DEFAULT_PROTOCOL = '2025-03-26';
 const REQUEST_TIMEOUT_MS = 35000;
 

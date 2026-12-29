@@ -133,7 +133,7 @@ jobs:
       run: node scripts/verify-settings-render.mjs
       if: steps.slot.outputs.native == 'true'
     - name: Qualify bundled SQLite runtime
-      run: cargo test -p mind-place-state bundled_sqlite_version_is_supported -- --nocapture
+      run: cargo test -p abadika-state bundled_sqlite_version_is_supported -- --nocapture
       if: steps.slot.outputs.native == 'true'
     - name: Test
       run: npm test
@@ -142,13 +142,13 @@ jobs:
       shell: pwsh
       run: '$ErrorActionPreference = "Stop"
 
-        cargo build -p mind-place-capture-host
+        cargo build -p abadika-capture-host
 
         if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
         New-Item -ItemType Directory -Force src-tauri/binaries | Out-Null
 
-        Copy-Item "target/debug/mind-place-capture-host.exe" "src-tauri/binaries/mind-place-capture-host-x86_64-pc-windows-msvc.exe"
+        Copy-Item "target/debug/abadika-capture-host.exe" "src-tauri/binaries/abadika-capture-host-x86_64-pc-windows-msvc.exe"
 
         node scripts/tunnel-helper.mjs
 
@@ -165,10 +165,10 @@ jobs:
         '
       if: steps.slot.outputs.native == 'true'
     - name: Qualify Phase 3E simulated MCP and revocation boundary
-      run: cargo test -p mind-place-integration --test mcp -- --nocapture
+      run: cargo test -p abadika-integration --test mcp -- --nocapture
       if: steps.slot.outputs.native == 'true'
     - name: Test hosted tunnel desktop boundaries
-      run: cargo test -p mind-place --bin mind-place hosted_tunnel::tests -- --nocapture
+      run: cargo test -p abadika --bin abadika hosted_tunnel::tests -- --nocapture
       if: steps.slot.outputs.native == 'true'
     - name: Test owner import commands
       if: steps.slot.outputs.native == 'true'
@@ -176,7 +176,7 @@ jobs:
       run: |
         # MP-IMPORT-APP-01: owner import commands (zip source, re-authentication, cancel,
         # Lock). Do not let Cargo's successful zero-test filter masquerade as a pass.
-        $listing = & cargo test -p mind-place --bin mind-place import_commands::tests -- --list 2>&1
+        $listing = & cargo test -p abadika --bin abadika import_commands::tests -- --list 2>&1
         if ($LASTEXITCODE -ne 0) { throw 'Cannot enumerate owner import command tests' }
         foreach ($required in @(
           'import_commands::tests::a_source_changed_since_inspection_is_refused: test',
@@ -196,14 +196,14 @@ jobs:
         )) {
           if (-not ($listing | Select-String -SimpleMatch $required)) { throw "Missing import test: $required" }
         }
-        cargo test -p mind-place --bin mind-place import_commands::tests -- --nocapture
+        cargo test -p abadika --bin abadika import_commands::tests -- --nocapture
     - name: Qualify native capture encrypted IPC and revoked owner epoch
       if: steps.slot.outputs.native == 'true' && hashFiles('.github/workflows/mp9b-sqlcipher-qualification.yml') != ''
       shell: pwsh
       run: |
         # Without MP-9B the named native module is absent. With MP-9B, do not
         # let Cargo's successful zero-test filter masquerade as qualification.
-        $listing = & cargo test -p mind-place --bin mind-place native_capture_ipc::qualification -- --list 2>&1
+        $listing = & cargo test -p abadika --bin abadika native_capture_ipc::qualification -- --list 2>&1
         if ($LASTEXITCODE -ne 0) { throw 'Cannot enumerate native encrypted IPC qualification' }
         foreach ($required in @(
           'native_capture_ipc::qualification::separate_process_capture_probe: test',
@@ -211,11 +211,11 @@ jobs:
         )) {
           if (-not ($listing | Select-String -SimpleMatch $required)) { throw "Missing qualification: $required" }
         }
-        cargo test -p mind-place --bin mind-place native_capture_ipc::qualification -- --nocapture
+        cargo test -p abadika --bin abadika native_capture_ipc::qualification -- --nocapture
     - name: Build desktop app
       run: npm run build
       if: steps.slot.outputs.native == 'true'
-    - name: Verify portable MIT license and third-party notices
+    - name: Verify portable license and third-party notices
       run: npm run verify:distribution-license
       if: steps.slot.outputs.native == 'true'
     - name: Record native proof

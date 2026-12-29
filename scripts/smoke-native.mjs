@@ -9,11 +9,11 @@ const project=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'..');
 // MP_SMOKE_OUTPUT keeps archive paths short: capture file names are 64+64 hex characters, so a deep checkout path can pass MAX_PATH.
 const output=process.env.MP_SMOKE_OUTPUT?path.resolve(process.env.MP_SMOKE_OUTPUT):path.join(project,'outputs');fs.mkdirSync(output,{recursive:true});
 const archive=fs.mkdtempSync(path.join(output,'native-smoke-'));
-const host=path.resolve(process.argv[2]||path.join(project,`release/${process.platform}-${process.arch}/mind-place-capture-host${process.platform==='win32'?'.exe':''}`));
+const host=path.resolve(process.argv[2]||path.join(project,`release/${process.platform}-${process.arch}/abadika-capture-host${process.platform==='win32'?'.exe':''}`));
 const origin='chrome-extension://dninfeidggaaioioficnigfpfjkdicjh/';
 function roundtrip(request,archiveRoot=archive){
  const body=Buffer.from(JSON.stringify(request));const prefix=Buffer.alloc(4);prefix.writeUInt32LE(body.length);
- const result=spawnSync(host,[origin],{input:Buffer.concat([prefix,body]),env:{...process.env,MIND_PLACE_DATA_DIR:archiveRoot},windowsHide:true,timeout:20000,maxBuffer:2*1024*1024});
+ const result=spawnSync(host,[origin],{input:Buffer.concat([prefix,body]),env:{...process.env,ABADIKA_DATA_DIR:archiveRoot},windowsHide:true,timeout:20000,maxBuffer:2*1024*1024});
  if(result.status!==0)throw new Error(`Host process failed: ${result.error?.message||result.stderr.toString()}`);
  if(result.stdout.length<4||result.stdout.readUInt32LE(0)!==result.stdout.length-4)throw new Error('Invalid stdout native framing');
  return JSON.parse(result.stdout.subarray(4).toString());

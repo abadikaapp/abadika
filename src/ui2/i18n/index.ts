@@ -8,14 +8,14 @@ export type Ui2Locale = "en" | "id";
 export type Ui2TestLocale = Ui2Locale | "pseudo";
 
 export const UI2_LOCALES: readonly Ui2Locale[] = ["en", "id"] as const;
-export const UI2_LOCALE_STORAGE_KEY = "mind_place.ui2.locale";
+export const UI2_LOCALE_STORAGE_KEY = "abadika.ui2.locale";
 
 /**
  * Product, provider, and technical format names that must never be localized
  * in translations or pseudo-locale transformations.
  */
 export const PROTECTED_PRODUCT_NAMES: readonly string[] = [
-  "Mind Place",
+  "Abadika",
   "Constellation",
   "ChatGPT",
   "Claude Desktop",

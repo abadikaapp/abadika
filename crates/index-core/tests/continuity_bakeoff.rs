@@ -1,7 +1,7 @@
 //! MP-10B: synthetic, isolated bake-off using the actual IndexStore FTS5 retrieval engine.
 //! This test-only projection is NOT the application's authorized source ingestion path.
 //! The real graph API runs on a synthetic, test-only derived projection, not live authority.
-use mind_place_index::{
+use abadika_index::{
     GraphDirection, GraphEdge, GraphEvidence, GraphKind, GraphNeighborhoodRequest, GraphNode,
     GraphNodeRef, GraphOrigin, GraphProjection, GraphRelation, IndexStore, MatchMode, QueryTerm,
     RetrievalFilters, RetrievalRequest, WeightedQuery,

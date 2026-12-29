@@ -220,7 +220,7 @@ try {
       await tab.goto(chatUrl, { waitUntil: "domcontentloaded" });
       const t = createTranslator({ i18n: { getUILanguage: () => (locale === "id" ? "id" : "en-US") } });
       tab.evaluate(captureConversation, { loadHistory: true, operationId: "visual", settleMs: 10000, maxDurationMs: 60000, labels: overlayLabels(t) }).catch(() => {});
-      const panel = tab.locator("[data-mind-place-capture]");
+      const panel = tab.locator("[data-abadika-capture]");
       await panel.locator('[role="status"]:not(:empty)').waitFor({ timeout: 30000 });
       const panelFile = `panel-${theme}-${locale}.png`;
       await panel.screenshot({ path: path.join(outDir, panelFile) });

@@ -19,8 +19,8 @@ export function parseClaudeConversationUrl(value) {
 export function captureClaudeConversation(options = {}) {
   const fail = error => ({ ok: false, error });
   if (options.automatic && options.loadHistory) return fail('Automatic saving is loaded-only and cannot scroll.');
-  if (options.automatic && globalThis.__mindPlaceManualScroll) return fail('Automatic saving is paused during manual history loading.');
-  if (!options.loadHistory && globalThis.__mindPlaceManualScroll) return fail('A manual capture is already loading in this tab.');
+  if (options.automatic && globalThis.__abadikaManualScroll) return fail('Automatic saving is paused during manual history loading.');
+  if (!options.loadHistory && globalThis.__abadikaManualScroll) return fail('A manual capture is already loading in this tab.');
   if (globalThis.self !== globalThis.top) return fail('Only top-frame capture is allowed.');
   const MAX_MESSAGES = 10_000;
   const MAX_MESSAGE_TEXT_BYTES = 4 * 1024 * 1024;
@@ -91,7 +91,7 @@ export function captureClaudeConversation(options = {}) {
     const tag = node.tagName.toLowerCase();
     if (['span', 'small'].includes(tag) && node !== root && relativeClock.test(node.textContent?.trim() ?? '')) return true;
     if (['script', 'style', 'noscript', 'button', 'input', 'textarea', 'select', 'time', 'template'].includes(tag)) return true;
-    if (node.hasAttribute('inert') || node.matches('.sr-only,[data-mind-place-capture]')) return true;
+    if (node.hasAttribute('inert') || node.matches('.sr-only,[data-abadika-capture]')) return true;
     if (node.matches('[data-testid*="timestamp" i],[data-testid*="relative-time" i],[data-testid*="message-time" i],[data-state="tooltip"],[role="tooltip"]')) return true;
     if (node.matches('[data-testid*="thinking" i],[data-testid*="reasoning" i],[data-testid="TurnStatus" i],[contenteditable="true"]')) return true;
     const style = globalThis.getComputedStyle?.(node);
@@ -379,7 +379,7 @@ export function captureClaudeConversation(options = {}) {
     return info.artifact ? `[Artifact: ${info.label.replace(/[[\]]/g, '')}]` : '';
   };
   // TurnStatus is Claude's thinking and tool-activity row inside an answer.
-  const excluded = '[data-testid*="thinking" i],[data-testid*="reasoning" i],[data-testid="TurnStatus" i],[contenteditable="true"],[data-mind-place-capture]';
+  const excluded = '[data-testid*="thinking" i],[data-testid*="reasoning" i],[data-testid="TurnStatus" i],[contenteditable="true"],[data-abadika-capture]';
 
   // ---- Message discovery and identity ----------------------------------------
   const selector = '[data-testid="user-message"],[data-testid="assistant-message"],[data-message-author-role="user"],[data-message-author-role="assistant"]';
@@ -389,7 +389,7 @@ export function captureClaudeConversation(options = {}) {
     const surface = mains.find(main => [...main.querySelectorAll(selector)].some(visible)) ?? mains[0] ?? document;
     const candidates = [];
     for (const element of surface.querySelectorAll(selector)) {
-      if (!visible(element) || element.closest('[contenteditable="true"],[data-mind-place-capture]') || element.parentElement?.closest(selector)) continue;
+      if (!visible(element) || element.closest('[contenteditable="true"],[data-abadika-capture]') || element.parentElement?.closest(selector)) continue;
       const role = element.matches('[data-testid="user-message"],[data-message-author-role="user"]') ? 'user' : 'assistant';
       candidates.push({ element, role });
     }
@@ -483,7 +483,7 @@ export function captureClaudeConversation(options = {}) {
     if (!messages.length) return fail('No recognizable Claude messages were found in this page (Claude page structure may have changed); nothing was saved.');
     if (fallback) addWarning('Some Claude turns lack provider message IDs; their identities are content fingerprints, so repeated identical turns or their order cannot be verified.');
     if (hasBranch) addWarning('Observed branch/regeneration tokens are encoded in message IDs; unseen versions are not inferred.');
-    if (messages.some(message => message.attachments.some(attachment => attachment.source_url))) addWarning('Remote media are stored as references only; Mind Place does not download them during capture.');
+    if (messages.some(message => message.attachments.some(attachment => attachment.source_url))) addWarning('Remote media are stored as references only; Abadika does not download them during capture.');
     if (messages.some(message => message.attachments.some(attachment => attachment.unavailable_reason))) addWarning('Some media could not be copied and are recorded with an unavailable reason.');
     const title = (document.title ?? '').replace(/\s*[-|–]\s*Claude\s*$/i, '').trim().slice(0, 1024) || 'Claude conversation ' + conversationId;
     const capture = { schema_version: 1, provider: 'claude', conversation_id: conversationId, source_url: startingUrl,
@@ -498,7 +498,7 @@ export function captureClaudeConversation(options = {}) {
   // ---- Bounded manual history job (MP-ADR-019 D3) ------------------------------
   // Everything needed by this async job stays in the serialized isolated-world function.
   return (async () => {
-    const stateKey = '__mindPlaceManualScroll';
+    const stateKey = '__abadikaManualScroll';
     if (globalThis[stateKey]) return fail('Another manual capture is already loading in this tab.');
     const operationId = String(options.operationId ?? 'manual');
     const state = { operationId, stop: false, cancelled: false };
@@ -621,7 +621,7 @@ export function captureClaudeConversation(options = {}) {
     // Spinners and skeletons are weak signs: they may belong to something else on the
     // page, so they extend the wait at the top only, and never past a fixed limit.
     const looksLoading = () => [...scroller.querySelectorAll('.animate-spin,.animate-pulse,[class*="spinner" i],[class*="skeleton" i],[data-testid*="loading" i]')]
-      .some(element => !element.closest('[data-mind-place-capture]') && element.getClientRects().length > 0 && getComputedStyle(element).visibility !== 'hidden');
+      .some(element => !element.closest('[data-abadika-capture]') && element.getClientRects().length > 0 && getComputedStyle(element).visibility !== 'hidden');
     // Ends early as soon as older messages arrive; otherwise it waits out the patience.
     // Returns true when the hard limit ended the wait. That limit keeps running across
     // visits to the top until a new message is collected, so a height that keeps
@@ -676,23 +676,23 @@ export function captureClaudeConversation(options = {}) {
     };
     try {
       panel = document.createElement('aside');
-      panel.setAttribute('data-mind-place-capture', operationId);
-      panel.setAttribute('aria-label', 'Mind Place manual capture');
+      panel.setAttribute('data-abadika-capture', operationId);
+      panel.setAttribute('aria-label', 'Abadika manual capture');
       const dark = Boolean(globalThis.matchMedia?.('(prefers-color-scheme: dark)').matches);
       const tone = dark ? { surface: '#111113', fg: '#f4f4f5', line: '#27272a', strong: '#3f3f46', accent: '#f4f4f5', onAccent: '#09090b' }
         : { surface: '#ffffff', fg: '#18181b', line: '#e4e4e7', strong: '#d4d4d8', accent: '#18181b', onAccent: '#fafafa' };
       panel.style.cssText = `box-sizing:border-box;position:fixed;z-index:2147483647;right:16px;bottom:16px;max-width:min(360px,calc(100vw - 32px));padding:16px;border:1px solid ${tone.line};border-radius:10px;background:${tone.surface};color:${tone.fg};font:14px/1.45 Inter,system-ui,sans-serif;box-shadow:0 12px 40px rgba(9,9,11,0.14);`;
       const heading = document.createElement('strong');
-      heading.textContent = labels.title ?? 'Mind Place · manual capture';
+      heading.textContent = labels.title ?? 'Abadika · manual capture';
       progress = document.createElement('p');
       progress.setAttribute('role', 'status');
       progress.setAttribute('aria-live', 'polite');
       const stop = document.createElement('button');
-      stop.setAttribute('data-mind-place-stop', '');
+      stop.setAttribute('data-abadika-stop', '');
       stop.textContent = labels.stop ?? 'Stop & save';
       stop.addEventListener('click', () => { state.stop = true; stop.disabled = true; });
       const cancel = document.createElement('button');
-      cancel.setAttribute('data-mind-place-cancel', '');
+      cancel.setAttribute('data-abadika-cancel', '');
       cancel.textContent = labels.cancel ?? 'Cancel';
       cancel.addEventListener('click', () => { state.cancelled = true; cancel.disabled = true; });
       for (const button of [stop, cancel]) button.style.cssText = `margin:4px 8px 0 0;padding:8px 12px;border:1px solid ${tone.strong};border-radius:7px;background:${tone.surface};color:${tone.fg};font:inherit;cursor:pointer;`;

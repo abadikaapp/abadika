@@ -1,11 +1,11 @@
-use mind_place_index::{
+use abadika_index::{
     graphify_prompt, inferred_edge, qualify_graphify_batch, submit_graphify_batch, GraphDirection,
     GraphEdge, GraphEvidence, GraphInputHashes, GraphKind, GraphMaintenanceBatch,
     GraphNeighborhoodRequest, GraphNode, GraphNodeRef, GraphOrigin, GraphRelation, GraphifyProfile,
     GraphifyPromptInput, IndexError, IndexStore,
 };
-use mind_place_security::SecurityGate;
-use mind_place_state::StateStore;
+use abadika_security::SecurityGate;
+use abadika_state::StateStore;
 use rusqlite::Connection;
 use sha2::{Digest, Sha256};
 use std::{fs, time::Duration};

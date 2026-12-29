@@ -35,8 +35,8 @@ jobs:
         with:
           app-id: ${{ vars.WINDOWS_PRODUCT_APP_ID }}
           private-key: ${{ secrets.WINDOWS_PRODUCT_APP_PRIVATE_KEY }}
-          owner: KaisAbiyyi
-          repositories: mind-place
+          owner: abadikaapp
+          repositories: abadika
           permission-contents: read
           permission-actions: read
           permission-pull-requests: read

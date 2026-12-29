@@ -42,7 +42,7 @@ export function summarize(suite, outputs) {
       throw new Error(strategy + ' exposed a restricted or excluded synthetic source');
     }
     evaluated[strategy] = {
-      engine: strategy.includes('graph_api') ? 'MIND_PLACE_GRAPH_API_SYNTHETIC_PROJECTION' : 'MIND_PLACE_FTS5_ISOLATED_INDEX',
+      engine: strategy.includes('graph_api') ? 'ABADIKA_GRAPH_API_SYNTHETIC_PROJECTION' : 'ABADIKA_FTS5_ISOLATED_INDEX',
       summary: report.summary,
       misses: report.cases.filter(c => c.relevant_total > 0 && c.recall_at_k < 1)
         .map(c => ({ id: c.id, recall_at_k: c.recall_at_k, rank: c.reciprocal_rank })),
@@ -87,7 +87,7 @@ function main() {
   if (args.length !== 0 && (args.length !== 2 || args[0] !== '--output')) {
     throw new Error('usage: node scripts/benchmark-retrieval.mjs [--output OUTPUT.json]');
   }
-  const result = run('cargo', ['test', '-p', 'mind-place-index', '--test', 'continuity_bakeoff', '--', '--nocapture']);
+  const result = run('cargo', ['test', '-p', 'abadika-index', '--test', 'continuity_bakeoff', '--', '--nocapture']);
   if (result.error || result.status !== 0) {
     throw new Error('Rust synthetic FTS5 test failed:\n' + (result.stderr || result.error || result.stdout).toString());
   }

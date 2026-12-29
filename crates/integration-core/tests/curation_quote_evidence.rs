@@ -1,11 +1,11 @@
 //! MP-R1-WP09.6 Part E: an agent curates with MCP tools alone. Evidence is
-//! given as a verbatim quote (`{src,msg,quote,occurrence?}`); Mind Place
+//! given as a verbatim quote (`{src,msg,quote,occurrence?}`); Abadika
 //! computes the character span and digest, and rejects anything it cannot
 //! pin to one place in the immutable message. Synthetic data only, through
 //! `mcp::dispatch`; this is not evidence about a real client.
-use mind_place_archive::{ArchiveStore, Capture, Message};
-use mind_place_index::{conversation_source_id, IndexStore};
-use mind_place_integration::{
+use abadika_archive::{ArchiveStore, Capture, Message};
+use abadika_index::{conversation_source_id, IndexStore};
+use abadika_integration::{
     mcp,
     oauth::{
         pkce_s256, AuthorizeRequest, ClientClass, ClientMode, ConsentOutcome, GatewayHost, Limits,
@@ -13,8 +13,8 @@ use mind_place_integration::{
     },
     ClientAuthority, IntegrationCore, IssuedClient,
 };
-use mind_place_security::SecurityGate;
-use mind_place_state::{ClientCapability, StateStore};
+use abadika_security::SecurityGate;
+use abadika_state::{ClientCapability, StateStore};
 use serde_json::{json, Value};
 use std::sync::Arc;
 use zeroize::Zeroizing;
@@ -378,8 +378,8 @@ fn an_agent_curates_with_verbatim_quotes_only_and_the_cloud_tier_reads_the_resul
 #[cfg(feature = "vault-mcp")]
 #[test]
 fn a_quote_from_a_forgotten_source_is_never_staged() {
-    use mind_place_index::vault_archive::VaultCaptureStore;
-    use mind_place_security::vault::CryptoVault;
+    use abadika_index::vault_archive::VaultCaptureStore;
+    use abadika_security::vault::CryptoVault;
     use sha2::Digest;
 
     let temp = tempfile::tempdir().unwrap();

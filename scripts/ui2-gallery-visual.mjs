@@ -12,7 +12,7 @@ const GALLERY_HTML = `<!DOCTYPE html>
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Mind Place — Design System v2 Gallery</title>
+  <title>Abadika — Design System v2 Gallery</title>
   <link rel="stylesheet" href="/src/ui2/ui-kit/tokens.css" />
   <link rel="stylesheet" href="/src/ui2/ui-kit/primitives.css" />
 </head>
