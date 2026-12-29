@@ -8,18 +8,18 @@ Panduan ini menggabungkan pemeriksaan WP01, WP06, WP07, WP08, WP09, WP09.8, WP09
 
 ## 0. Siapkan (sekali)
 
-> **Penting.** Aplikasi yang terpasang selalu memakai `%APPDATA%\Abadika`, folder arsip aslimu. Host browser juga memakai folder itu. Jadi amankan foldernya dengan mengganti namanya. Jangan mengandalkan `ABADIKA_DATA_DIR`: aplikasi dari Start menu dan host browser tidak membawanya.
+> **Penting.** Abadika adalah aplikasi terpisah dari Mind Place. Arsipnya di `%APPDATA%\Abadika` dan mulai kosong. Arsip Mind Place tetap di `%APPDATA%\Mind Place` (dan `%APPDATA%\Mind Place - lama`, kalau dulu kamu mengganti namanya). Abadika tidak membaca, memindah atau menghapus folder itu. Jangan hapus foldernya dan jangan copot Mind Place selama tes ini. Jangan mengandalkan `ABADIKA_DATA_DIR`: aplikasi dari Start menu dan host browser tidak membawanya.
 
-1. Tutup Abadika dan semua browser yang memakai extension-nya. Tutup juga game dan aplikasi berat lain.
-2. Ganti nama folder arsip lama. Perintah ini berhenti kalau Abadika masih berjalan atau kalau nama tujuannya sudah ada:
+1. Tutup Mind Place, Abadika dan semua browser yang memakai extension-nya. Mind Place harus tetap tertutup selama tes, karena keduanya memakai port yang sama untuk aplikasi AI. Tutup juga game dan aplikasi berat lain.
+2. Pastikan tidak ada yang masih berjalan dan arsip Abadika belum ada. Perintah ini hanya memeriksa, tidak mengubah apa pun:
 
    ```powershell
-   $lama = Join-Path $env:APPDATA 'Abadika'
-   $aman = Join-Path $env:APPDATA 'Abadika - lama'
-   if (Get-Process abadika, abadika-capture-host -ErrorAction SilentlyContinue) { throw 'Tutup Abadika dan browser dulu.' }
-   if (Test-Path $aman) { throw 'Folder "Abadika - lama" sudah ada. Berhenti dan periksa dulu.' }
-   if (Test-Path $lama) { Rename-Item -LiteralPath $lama -NewName 'Abadika - lama' -ErrorAction Stop }
+   if (Get-Process mind-place, mind-place-capture-host, abadika, abadika-capture-host -ErrorAction SilentlyContinue) { throw 'Tutup Mind Place, Abadika dan browser dulu.' }
+   if (Test-Path (Join-Path $env:APPDATA 'Abadika')) { throw 'Folder Abadika sudah ada. Berhenti dan periksa dulu.' }
+   'Siap.'
    ```
+
+   Kalau folder Abadika sudah ada dari tes sebelumnya, ganti namanya, misalnya menjadi `Abadika - uji 1`, lalu ulangi pemeriksaan.
 
 3. Unduh artefak `abadika-windows-<versi>` dari run Release build kandidat, lalu ekstrak. Isinya installer, ZIP portable dan `SHA256SUMS.txt`.
 4. Bandingkan hash installer dengan baris di `SHA256SUMS.txt`. Kalau berbeda, berhenti.
@@ -29,7 +29,7 @@ Panduan ini menggabungkan pemeriksaan WP01, WP06, WP07, WP08, WP09, WP09.8, WP09
    ```
 
 5. Jalankan installer. Installer belum ditandatangani, jadi Windows SmartScreen bisa memperingatkan. Lanjutkan hanya kalau hash di langkah 4 cocok.
-6. Buka Abadika dari Start menu. **Harus muncul penyiapan baru.** Kalau yang muncul layar kunci atau chat lamamu, tutup dan ulangi langkah 2.
+6. Buka Abadika dari Start menu. **Harus muncul penyiapan baru.** Kalau yang muncul layar kunci atau chat lama, tutup dan ulangi langkah 2.
 
 Catat SHA kandidat, nomor run, versi, versi Windows dan tanggal.
 
@@ -54,8 +54,8 @@ Catat SHA kandidat, nomor run, versi, versi Windows dan tanggal.
 
 ## C. Simpan dari browser
 
-1. Koneksi > **Simpan obrolan dari browser**: tekan **Daftarkan** untuk browsermu, walaupun dulu sudah terdaftar. Pendaftaran lama bisa menunjuk ke build lama.
-2. Di halaman extension browser, hapus extension Abadika yang lama, lalu muat folder yang ditunjukkan aplikasi. Versinya harus **1.4.2**.
+1. Koneksi > **Simpan obrolan dari browser**: tekan **Daftarkan** untuk browsermu, walaupun dulu sudah terdaftar. Pendaftaran lama menunjuk ke Mind Place atau build lama.
+2. Di halaman extension browser, hapus extension Mind Place atau Abadika yang lama, lalu muat folder yang ditunjukkan aplikasi. Versinya harus **1.4.2**.
 3. Simpan satu chat panjang secara manual di ChatGPT, Claude dan Gemini, dengan memuat pesan lama. Pesan pertama ikut tersimpan. Kalau batas waktu tercapai, aplikasi harus mengatakannya.
 4. Nyalakan simpan otomatis untuk satu layanan, lalu kirim satu pesan. Chat tersimpan tanpa halaman bergeser sendiri.
 5. Simpan dua chat berturut-turut. Keduanya berhasil dan muncul di pencarian.
@@ -141,8 +141,8 @@ Lakukan saat tidak ada impor yang berjalan. Buka kunci lagi di antara tiap langk
 1. Hentikan akses jarak jauh, matikan berbagi, cabut semua aplikasi, hapus konektor di Claude dan Gemini. `tailscale funnel status` harus kosong.
 2. Tutup Abadika dan browser.
 3. Pilih satu:
-   - **Lanjut memakai arsip baru ini.** Biarkan `Abadika - lama` sampai chat penting sudah pindah dan bisa dibuka.
-   - **Kembali ke arsip lama.** Ganti nama `Abadika` menjadi `Abadika - uji`, lalu `Abadika - lama` menjadi `Abadika`. Arsip lama yang terenkripsi bisa ditingkatkan formatnya saat dibuka dengan versi baru, dan setelah itu versi lama tidak bisa membukanya. Salin dulu foldernya.
+   - **Lanjut memakai Abadika.** Biarkan folder arsip Mind Place sampai chat penting sudah ada di Abadika dan bisa dibuka.
+   - **Kembali ke Mind Place.** Tutup Abadika, buka Mind Place, lalu daftarkan lagi browser dan muat lagi extension Mind Place. Arsip lamanya tidak berubah karena tes ini.
 
 Kalau komputer blackscreen atau restart, berhenti. Catat langkah dan jamnya, lalu laporkan. Itu tidak otomatis berarti Abadika gagal, tetapi langkah itu harus diulang.
 
