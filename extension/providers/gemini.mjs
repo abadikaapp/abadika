@@ -706,9 +706,9 @@ export function captureGeminiConversation(options = {}) {
       panel.setAttribute('data-abadika-capture', operationId);
       panel.setAttribute('aria-label', 'Abadika manual capture');
       const dark = Boolean(globalThis.matchMedia?.('(prefers-color-scheme: dark)').matches);
-      const tone = dark ? { surface: '#111113', fg: '#f4f4f5', line: '#27272a', strong: '#3f3f46', accent: '#f4f4f5', onAccent: '#09090b' }
-        : { surface: '#ffffff', fg: '#18181b', line: '#e4e4e7', strong: '#d4d4d8', accent: '#18181b', onAccent: '#fafafa' };
-      panel.style.cssText = `box-sizing:border-box;position:fixed;z-index:2147483647;right:16px;bottom:16px;max-width:min(360px,calc(100vw - 32px));padding:16px;border:1px solid ${tone.line};border-radius:10px;background:${tone.surface};color:${tone.fg};font:14px/1.45 Inter,system-ui,sans-serif;box-shadow:0 12px 40px rgba(9,9,11,0.14);`;
+      const tone = dark ? { surface: '#121735', fg: '#f4ead6', line: '#28305f', strong: '#46518a', accent: '#f4ead6', onAccent: '#1b2350' }
+        : { surface: '#fffdf8', fg: '#1b2350', line: '#e6dac2', strong: '#cdbd9e', accent: '#1b2350', onAccent: '#f4ead6' };
+      panel.style.cssText = `box-sizing:border-box;position:fixed;z-index:2147483647;right:16px;bottom:16px;max-width:min(360px,calc(100vw - 32px));padding:16px;border:1px solid ${tone.line};border-radius:10px;background:${tone.surface};color:${tone.fg};font:14px/1.45 Inter,system-ui,sans-serif;box-shadow:0 12px 40px rgba(27,35,80,0.14);`;
       const heading = document.createElement('strong');
       heading.textContent = labels.title ?? 'Abadika · manual capture';
       progress = document.createElement('p');

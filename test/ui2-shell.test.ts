@@ -43,7 +43,8 @@ test("MP-UI2-04: navigation and clickable breadcrumbs, language switch, a11y key
   const shell = mountUi2Shell(root, { i18n: locale, onLock: () => { lockCalls++; } });
   const doc = dom.window.document;
   assert.equal(doc.querySelectorAll(".ui2-shell-nav-button").length, 7);
-  assert.equal(doc.querySelector(".ui2-shell-brand")?.textContent, "m", "logo-only sidebar header");
+  assert.equal(doc.querySelector(".ui2-shell-brand")?.textContent, "Abadika", "logo plus name, no letter mark");
+  assert.ok(doc.querySelector(".ui2-shell-brand > svg.ui2-logo[aria-hidden='true']"), "sidebar header shows the logo");
   assert.match(doc.querySelector(".ui2-shell-placeholder")?.textContent ?? "", /not ready/i);
 
   const memory = doc.querySelector<HTMLButtonElement>('[data-ui2-route="/memory"]')!;
@@ -495,4 +496,11 @@ test("MP-UI2-12: Ctrl+R while unlocked re-locks natively, the correct secret unl
     else delete (globalThis as { localStorage?: Storage }).localStorage;
     dom.window.close();
   }
+});
+
+test("Abadika brand: collapsing hides the name on wide screens and keeps it in the drawer", () => {
+  const css = fs.readFileSync(path.join(process.cwd(), "src/ui2/shell/shell.css"), "utf8");
+  const [wide, drawer] = css.split("@media (max-width: 780px)");
+  assert.match(wide!, /\[data-collapsed="true"\] \.ui2-shell-brand-name \{\s*display: none;/);
+  assert.match(drawer!, /\[data-collapsed="true"\] \.ui2-shell-brand-name \{\s*display: inline;/);
 });

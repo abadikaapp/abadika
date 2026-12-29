@@ -37,6 +37,7 @@ Release 1 is accepted only after the owner's Gate L, the 100K qualification and 
 - A browser that is still connected to a different copy of Abadika says so in Connections. You can switch it to this copy after you confirm.
 - Backups let you choose the folder in the Windows folder window.
 - Abadika is a single window: opening it twice brings the first window forward.
+- The app and browser extension use the Abadika logo and its colours. The sidebar shows the logo with the name, and the extension has its own icon.
 - Extension version 1.4.2. Load it again from the folder shown in Connections.
 
 ### Removed

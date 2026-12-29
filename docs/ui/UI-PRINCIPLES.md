@@ -73,15 +73,15 @@ When a new capability fits two places, choose the one where a person would look 
 
 ## 7. Visual system (tokens only)
 
-- **Look**: monochrome zinc neutrals, near-black primary, white surfaces; light and dark themes designed together. Semantic color only for ok (green) and warn (amber), used sparingly.
+- **Look** (owner decision, 2026-12-29): the palette comes from the Abadika logo: ivory and nila (deep indigo) neutrals, nila primary in light and ivory primary in dark; light and dark themes designed together. The logo orange (`--brand`) is a highlight only (the logo and the marker on the active sidebar item), never text or a background behind text. Semantic color only for ok (green) and warn (amber), used sparingly.
 - **Type scale** (px): 12, 13, 14 (base), 16, 20, 28. Weights 400, 500, 600. One family (Inter, with system fallback). Page title 28/600, section title 16/600, body 14/400, meta 13 muted, caption 12 faint. Do not add sizes.
 - **Spacing scale** (px): 4, 8, 12, 16, 24, 32, 48. Use layout `gap`, not ad-hoc margins.
 - **Radius**: 7 (controls), 10 (cards), 14 (dialogs). **Shadow** only on floating layers (aside, dialog, toast).
 - **Page width**: 880 for lists and dashboards, 720 for reading and settings. Aside 400. Dialog 620. Sidebar 232 (64 collapsed). Top bar 56.
-- **Shell**: sidebar header holds only the logo; the toggle lives in the top bar; the top bar also holds the breadcrumb, search, language, lock. The breadcrumb **always starts at Home** and shows the nested path (for example `Home > Memory > Projects > Mind Place > chat title`); every part except the last is a link.
+- **Shell**: sidebar header holds the logo and the name "Abadika", left-aligned (collapsed: the logo only, centred; owner decision, 2026-12-29); the toggle lives in the top bar; the top bar also holds the breadcrumb, search, language, lock. The breadcrumb **always starts at Home** and shows the nested path (for example `Home > Memory > Projects > Mind Place > chat title`); every part except the last is a link.
 - **Density**: one primary action per page head or dialog. No more than one row of controls above a list. Prefer fewer, larger targets over many small ones. If a screen needs a toolbar of more than four controls, it is doing too much.
 - **Motion**: minimal; respect reduced motion.
-- **Forbidden**: new hex colors, new font sizes, gradients, nested cards, cards inside cards inside cards, icons-as-decoration, emoji, tiny inputs, helper text beside inputs, text-only walls longer than about 60 characters per line.
+- **Forbidden**: hex colors outside the token set, new font sizes, gradients, nested cards, cards inside cards inside cards, icons-as-decoration, emoji, tiny inputs, helper text beside inputs, text-only walls longer than about 60 characters per line.
 
 ## 8. Words (copy and i18n)
 

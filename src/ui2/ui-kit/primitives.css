@@ -905,3 +905,9 @@ button.ui2-list-row:hover {
 .ui2-skeleton-line-short {
   width: 55%;
 }
+
+/* Abadika logo (createUi2Logo): the slip is the only place --brand fills a shape. */
+.ui2-logo { display: block; flex: 0 0 auto; }
+.ui2-logo-tile { fill: var(--logo-tile); }
+.ui2-logo-ink { fill: var(--logo-ink); }
+.ui2-logo-slip { fill: var(--brand); }

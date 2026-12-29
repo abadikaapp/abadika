@@ -29,16 +29,9 @@
 }
 
 .ui2-gate-mark {
-  display: grid;
-  place-items: center;
   width: var(--touch-min);
   height: var(--touch-min);
   margin-bottom: var(--s1);
-  background: var(--accent);
-  color: var(--on-accent);
-  border-radius: var(--r);
-  font-size: var(--t-lg);
-  font-weight: var(--w-semibold);
 }
 
 .ui2-gate-title {
