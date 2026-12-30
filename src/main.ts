@@ -8,6 +8,8 @@ import "./ui2/security/gate.css";
 import type { Invoke } from "./reader.js";
 import { mountApplication } from "./app.js";
 import { renderGateStartupFailure } from "./security.js";
+import { createI18nController } from "./ui2/i18n/index.js";
+import { pushTrayText } from "./ui2/shell/tray-text.js";
 import type { ArchiveUpdates } from "./ui2/chats/page.js";
 
 const root = document.querySelector<HTMLElement>("#app");
@@ -27,6 +29,9 @@ const autoLocks = (listener: () => void) => {
   const stop = listen("abadika://auto-locked", () => listener()).catch(() => () => {});
   return () => { void stop.then((unlisten) => unlisten()); };
 };
+
+// The tray works while locked, so it gets the chosen language before any unlock.
+pushTrayText(createI18nController(), tauriInvoke);
 
 mountApplication({ root, invoke: tauriInvoke, archiveUpdates, autoLocks }).catch(() => {
   // Fail closed: no archive, no unlock form, only a restart instruction.

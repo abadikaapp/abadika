@@ -4,6 +4,7 @@ import { JSDOM } from "jsdom";
 import type { Invoke } from "../src/reader.js";
 import { createI18nController } from "../src/ui2/i18n/index.js";
 import { createUi2SignInToast } from "../src/ui2/shell/sign-in-toast.js";
+import { pushTrayText } from "../src/ui2/shell/tray-text.js";
 
 // MP-R1-WP09: the Windows Allow/Deny notification gets its words from the
 // i18n catalogs (EN and ID together). The title keeps {app}: the desktop side
@@ -77,4 +78,19 @@ test("MP-R1-WP09: a desktop build without the notification command keeps the in-
     toast.destroy();
     dom.window.close();
   }
+});
+
+test("the tray gets its menu and notice words in EN and ID", () => {
+  const sent: Array<Record<string, Record<string, string>>> = [];
+  const invoke = (async (command: string, args?: Record<string, unknown>) => {
+    assert.equal(command, "set_tray_text");
+    sent.push(args as Record<string, Record<string, string>>);
+    return null;
+  }) as Invoke;
+  const i18n = createI18nController({ storage: undefined, initialLocale: "en" });
+  pushTrayText(i18n, invoke);
+  i18n.setLocale("id");
+  pushTrayText(i18n, invoke);
+  assert.deepEqual(Object.keys(sent[0]!.text!).sort(), ["lock", "notice_body", "notice_title", "open", "quit"]);
+  assert.deepEqual(sent.map((call) => call.text!.quit), ["Quit Abadika", "Keluar dari Abadika"]);
 });

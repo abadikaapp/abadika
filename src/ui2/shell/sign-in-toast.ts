@@ -1,6 +1,7 @@
 import type { Invoke } from "../../reader.js";
 import type { Ui2I18nController } from "../i18n/index.js";
 import { createUi2Icon } from "../ui-kit/index.js";
+import { pushTrayText } from "./tray-text.js";
 
 /** How often the shell asks whether a remote sign-in waits for the owner. */
 export const UI2_SIGN_IN_WATCH_MS = 2000;
@@ -132,6 +133,7 @@ export function createUi2SignInToast(options: Ui2SignInToastOptions): Ui2SignInT
     } catch {
       // Not available (tests, older desktop build): the in-app toast still works.
     }
+    pushTrayText(i18n, invoke);
   }
 
   async function refresh(): Promise<void> {

@@ -23,6 +23,7 @@ import {
   asHelperStatus,
   asIndexStats,
   asListenerStatus,
+  asAutostart,
   asLockWithWindows,
   asStorageUse,
   asVaultMode,
@@ -63,6 +64,7 @@ export function createSettingsPage(deps: SettingsPageDeps): Ui2PageHandle {
   let migration: Loaded<MigrationView> = { state: "loading" };
   let storage: Loaded<StorageUse> = { state: "loading" };
   let lockWithWindows: Loaded<boolean> = { state: "loading" };
+  let autostart: Loaded<boolean> = { state: "loading" };
   let rebuilding = false;
   let clearing = false;
   let notice: { kind: "ok" | "warn"; text: () => string } | null = null;
@@ -242,41 +244,62 @@ export function createSettingsPage(deps: SettingsPageDeps): Ui2PageHandle {
     return createUi2Tag(doc, { label: i18n.t("set.checking"), tone: "muted" });
   }
 
-  async function setLockWithWindows(enabled: boolean): Promise<void> {
-    let saved: Loaded<boolean> = { state: "failed" };
+  /** A switch the desktop owns: what it answers is what is shown. */
+  async function setSystemSwitch<T>(
+    command: string,
+    enabled: boolean,
+    guard: (value: unknown) => T | null,
+    keep: (value: Loaded<T>) => void,
+    failedKey: "set.lockWin.failed" | "set.autostart.failed",
+    id: string,
+  ): Promise<void> {
+    let value: T | null = null;
     try {
-      const value = asLockWithWindows(await invoke<unknown>("set_lock_with_windows", { enabled }));
-      if (value !== null) saved = { state: "ready", value };
+      value = guard(await invoke<unknown>(command, { enabled }));
     } catch {
       // Keep what was there and say it was not saved.
     }
     if (!alive) return;
-    if (saved.state === "ready") lockWithWindows = saved;
-    else notice = { kind: "warn", text: () => i18n.t("set.lockWin.failed") };
+    if (value !== null) keep({ state: "ready", value });
+    else notice = { kind: "warn", text: () => i18n.t(failedKey) };
     paint();
-    refocus("lock-windows");
+    refocus(id);
   }
 
-  function lockWithWindowsRow(): Ui2SettingsRowOptions {
-    const title = i18n.t("set.lockWin");
-    if (lockWithWindows.state !== "ready") {
-      const loading = lockWithWindows.state === "loading";
+  function systemSwitchRow(
+    title: string,
+    current: Loaded<boolean>,
+    onKey: "set.lockWin.onV" | "set.autostart.onV",
+    offKey: "set.lockWin.offV" | "set.autostart.offV",
+    id: string,
+    onChange: (next: boolean) => void,
+  ): Ui2SettingsRowOptions {
+    if (current.state !== "ready") {
+      const loading = current.state === "loading";
       return {
         title,
         description: i18n.t(loading ? "set.checking" : "set.unknownV"),
         control: loading ? checkingTag() : createUi2Tag(doc, { label: i18n.t("state.unknown"), tone: "muted" }),
       };
     }
-    const on = lockWithWindows.value;
+    const on = current.value;
     return {
       title,
-      description: i18n.t(on ? "set.lockWin.onV" : "set.lockWin.offV"),
-      control: control(createUi2Switch(doc, {
-        ariaLabel: title,
-        checked: on,
-        onChange: (next) => { void setLockWithWindows(next); },
-      }), "lock-windows"),
+      description: i18n.t(on ? onKey : offKey),
+      control: control(createUi2Switch(doc, { ariaLabel: title, checked: on, onChange }), id),
     };
+  }
+
+  function lockWithWindowsRow(): Ui2SettingsRowOptions {
+    return systemSwitchRow(i18n.t("set.lockWin"), lockWithWindows, "set.lockWin.onV", "set.lockWin.offV", "lock-windows", (next) => {
+      void setSystemSwitch("set_lock_with_windows", next, asLockWithWindows, (value) => { lockWithWindows = value; }, "set.lockWin.failed", "lock-windows");
+    });
+  }
+
+  function autostartRow(): Ui2SettingsRowOptions {
+    return systemSwitchRow(i18n.t("set.autostart"), autostart, "set.autostart.onV", "set.autostart.offV", "autostart", (next) => {
+      void setSystemSwitch("set_autostart", next, asAutostart, (value) => { autostart = value; }, "set.autostart.failed", "autostart");
+    });
   }
 
   function securityRows(): Ui2SettingsRowOptions[] {
@@ -311,6 +334,7 @@ export function createSettingsPage(deps: SettingsPageDeps): Ui2PageHandle {
     return [
       { title: i18n.t("set.lock"), description: i18n.t("set.lockV"), control: lockButton },
       lockWithWindowsRow(),
+      autostartRow(),
       { title: i18n.t("set.pw"), description: i18n.t("set.pwV"), control: passwordButton },
       { title: i18n.t("set.enc"), description: encText, control: encTag },
       {
@@ -518,19 +542,21 @@ export function createSettingsPage(deps: SettingsPageDeps): Ui2PageHandle {
   }
 
   async function refresh(): Promise<void> {
-    const [nextVault, nextStats, nextListener, nextHelper, nextMigration, nextLockWithWindows] = await Promise.all([
+    const [nextVault, nextStats, nextListener, nextHelper, nextMigration, nextLockWithWindows, nextAutostart] = await Promise.all([
       load("get_security_status", asVaultMode),
       load("get_archive_index_stats", asIndexStats),
       load("get_local_mcp_status", asListenerStatus),
       load("get_hosted_tunnel_status", asHelperStatus),
       load("get_vault_state_migration_status", asMigrationStatus),
       load("get_auto_lock_settings", asLockWithWindows),
+      load("get_autostart", asAutostart),
     ]);
     if (!alive) return;
     vault = nextVault;
     migration = migrationFor(nextVault, nextMigration);
     stats = nextStats;
     lockWithWindows = nextLockWithWindows;
+    autostart = nextAutostart;
     listener = nextListener;
     helper = nextHelper;
     paint();

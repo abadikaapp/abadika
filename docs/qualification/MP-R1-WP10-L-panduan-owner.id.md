@@ -10,11 +10,11 @@ Panduan ini menggabungkan pemeriksaan WP01, WP06, WP07, WP08, WP09, WP09.8, WP09
 
 > **Penting.** Abadika adalah aplikasi terpisah dari Mind Place. Arsipnya di `%APPDATA%\Abadika` dan mulai kosong. Arsip Mind Place tetap di `%APPDATA%\Mind Place` (dan `%APPDATA%\Mind Place - lama`, kalau dulu kamu mengganti namanya). Abadika tidak membaca, memindah atau menghapus folder itu. Jangan hapus foldernya dan jangan copot Mind Place selama tes ini. Jangan mengandalkan `ABADIKA_DATA_DIR`: aplikasi dari Start menu dan host browser tidak membawanya.
 
-1. Tutup Mind Place, Abadika dan semua browser yang memakai extension-nya. Mind Place harus tetap tertutup selama tes, karena keduanya memakai port yang sama untuk aplikasi AI. Tutup juga game dan aplikasi berat lain.
+1. Menutup jendela Abadika hanya menyembunyikannya ke system tray. Untuk benar-benar keluar: klik kanan ikon Abadika di tray (mungkin di balik tanda `^`), lalu **Keluar dari Abadika**. Keluar dari Abadika dengan cara itu kalau masih berjalan, lalu tutup Mind Place dan semua browser yang memakai extension-nya. Mind Place harus tetap tertutup selama tes, karena keduanya memakai port yang sama untuk aplikasi AI. Tutup juga game dan aplikasi berat lain.
 2. Pastikan tidak ada yang masih berjalan dan arsip Abadika belum ada. Perintah ini hanya memeriksa, tidak mengubah apa pun:
 
    ```powershell
-   if (Get-Process mind-place, mind-place-capture-host, abadika, abadika-capture-host -ErrorAction SilentlyContinue) { throw 'Tutup Mind Place, Abadika dan browser dulu.' }
+   if (Get-Process mind-place, mind-place-capture-host, abadika, abadika-capture-host -ErrorAction SilentlyContinue) { throw 'Keluar dari Abadika lewat ikon tray, lalu tutup Mind Place dan browser dulu.' }
    if (Test-Path (Join-Path $env:APPDATA 'Abadika')) { throw 'Folder Abadika sudah ada. Berhenti dan periksa dulu.' }
    'Siap.'
    ```
@@ -136,13 +136,32 @@ Lakukan saat tidak ada impor yang berjalan. Buka kunci lagi di antara tiap langk
 2. Ulangi sekilas pada skala Windows 100%, 125% dan 150%.
 3. Tidak ada teks terpotong, bahasa campur, atau hash dan ID mentah di tampilan biasa.
 
+## I. Tray dan buka saat Windows menyala
+
+Kerjakan dengan Abadika terpasang dari installer. Buka kunci lagi di antara langkah bila perlu.
+
+| # | Lakukan | Yang benar |
+| --- | --- | --- |
+| I1 | Tekan X pada jendela, lalu buka lagi dan coba Alt+F4 | Jendela hilang, ikon Abadika ada di tray. Pada X yang pertama muncul satu notifikasi Windows; selanjutnya tidak |
+| I2 | Dengan jendela tersembunyi dan belum dikunci, simpan satu chat dari browser | Tersimpan |
+| I3 | Klik kiri ikon tray | Jendela muncul, masih terbuka (tidak terkunci) |
+| I4 | Sembunyikan lagi, lalu buka Abadika dari Start menu | Jendela yang sama muncul; tidak ada salinan kedua |
+| I5 | Klik kanan ikon tray > **Kunci sekarang**, lalu **Buka Abadika** | Layar kunci tampil |
+| I6 | Buka kunci, sembunyikan, diamkan 30 menit tanpa memakai apa pun; ulangi sekali dengan `Win+L` | Terkunci dalam keadaan tersembunyi |
+| I7 | Klik kanan ikon tray > **Keluar dari Abadika** | Ikon hilang dan proses `abadika` tidak ada di Task Manager |
+| I8 | Pengaturan > nyalakan **Buka saat Windows menyala**, lalu sign out dan sign in | Abadika terbuka dengan layar kunci dan kursor siap di kotak kata sandi |
+| I9 | Matikan Abadika di Task Manager > Startup apps, lalu lihat Pengaturan | Sakelar tampil mati; menyalakannya lagi mengaktifkan kembali |
+| I10 | Dengan sakelar menyala, pasang installer yang sama atau yang lebih baru di atasnya | Sakelar tetap menyala |
+| I11 | Saat Abadika berjalan di tray, sign out atau matikan Windows | Tidak ada peringatan "aplikasi menghalangi shutdown" |
+| I12 | Hapus instalasi Abadika (hanya bila kamu memang mau) | Tidak ada entri Abadika di Startup apps |
+
 ## Setelah selesai
 
 1. Hentikan akses jarak jauh, matikan berbagi, cabut semua aplikasi, hapus konektor di Claude dan Gemini. `tailscale funnel status` harus kosong.
-2. Tutup Abadika dan browser.
+2. Keluar dari Abadika lewat ikon tray, lalu tutup browser.
 3. Pilih satu:
    - **Lanjut memakai Abadika.** Biarkan folder arsip Mind Place sampai chat penting sudah ada di Abadika dan bisa dibuka.
-   - **Kembali ke Mind Place.** Tutup Abadika, buka Mind Place, lalu daftarkan lagi browser dan muat lagi extension Mind Place. Arsip lamanya tidak berubah karena tes ini.
+   - **Kembali ke Mind Place.** Matikan **Buka saat Windows menyala** kalau sempat dinyalakan, keluar dari Abadika lewat tray, buka Mind Place, lalu daftarkan lagi browser dan muat lagi extension Mind Place. Arsip lamanya tidak berubah karena tes ini.
 
 Kalau komputer blackscreen atau restart, berhenti. Catat langkah dan jamnya, lalu laporkan. Itu tidak otomatis berarti Abadika gagal, tetapi langkah itu harus diulang.
 
@@ -161,6 +180,7 @@ E Kurasi:                       <aplikasi dan versi>, <hasil>
 F Web:                          Claude <hasil> | Gemini <hasil>
 G Kunci otomatis:
 H Tampilan:
+I Tray dan startup:
 Temuan:                         <langkah, yang terjadi; tanpa isi chat>
 Keputusan owner:                PASS | PARTIAL diterima untuk <bagian> | FAIL
 ```
