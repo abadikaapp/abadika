@@ -3,38 +3,44 @@
 [![CI](https://github.com/abadikaapp/abadika/actions/workflows/ci.yml/badge.svg)](https://github.com/abadikaapp/abadika/actions/workflows/ci.yml)
 [![License: AGPL v3](https://img.shields.io/badge/License-AGPL_v3-blue.svg)](./LICENSING.md)
 
-Abadika (formerly Mind Place) is a local-first archive for AI conversations. It saves ChatGPT conversations into an immutable local archive, then lets you read, search, inspect revisions, copy, and export them from a small desktop app.
+**Models change. Your memory stays.**
 
-The current product is a Rust archive core, a Tauri 2 desktop reader, and a dedicated Manifest V3 browser extension. Windows x64 is the qualified platform.
+Abadika (formerly Mind Place) saves your ChatGPT, Claude and Gemini conversations into one encrypted archive on your own PC. You can read and search them in one place, keep notes by topic, and let AI apps you approve read them.
+
+It is a Rust archive core, a Tauri 2 desktop app and a Manifest V3 browser extension. Windows x64 is the qualified platform.
 
 ## What it does
 
-- **Manual capture** — save the current ChatGPT conversation from the extension.
-- **Bounded history loading** — an explicit manual Save can scroll through rendered history with progress, Stop & save, and Cancel controls.
-- **Optional automatic saving** — when enabled, Abadika saves only messages already loaded in the current ChatGPT DOM. It never scrolls or loads older history automatically.
-- **Immutable revisions** — distinct captures are preserved instead of overwriting earlier evidence.
-- **Offline reader** — browse and search saved conversations without keeping the browser or capture host running.
-- **Markdown export** — export a selected saved revision with local image assets where available.
-- **Legacy import** — import compatible archives from an earlier Mind Place format while preserving the original source data.
+- **Import**: bring in the export files from ChatGPT, Claude and Gemini (Google Takeout).
+- **Save from the browser**: save the ChatGPT, Claude or Gemini conversation you have open. A manual save can load older messages within limits, with progress, **Stop & save** and **Cancel**.
+- **Optional automatic saving**: off by default and turned on separately for each site. It saves only messages that are already loaded and never scrolls.
+- **Encrypted archive**: opens with your password and locks when the PC sleeps, when Windows locks, and after 30 minutes without use.
+- **Every saved copy is kept**: a new capture never overwrites an earlier one.
+- **Search and read offline**: chats, notes and shared files in one search, with Markdown export.
+- **Notes by topic**: an AI app on your PC can draft notes that quote your chats. Nothing is published until you publish it.
+- **AI access you control**: connect apps on your PC, or Claude and Gemini on the web through Tailscale (read-only). Sharing is off until you turn it on.
 
-Automatic saving is **off by default** and requires optional access to `https://chatgpt.com/*`. The extension otherwise uses only `activeTab`, `scripting`, `nativeMessaging`, and `storage`.
+The interface is in English and Indonesian.
 
 ## Architecture
 
 ```text
-ChatGPT tab
-    │
-    │ explicit Save / optional loaded-message observation
-    ▼
-Browser extension
-    │ native messaging
-    ▼
-Capture host ──────► immutable local archive
-                         │
-                         ▼
-                   Tauri reader
-                  search / revisions
-                    copy / export
+ChatGPT / Claude / Gemini tab          Export files
+    │                                      │
+    │ manual save or opt-in                │
+    │ automatic saving                     │
+    ▼                                      │
+Browser extension                          │
+    │ native messaging                     │
+    ▼                                      ▼
+Capture host ───────────────► Abadika desktop app (unlocked)
+                                           │
+                                           ▼
+                                 encrypted local archive
+                                           │
+                       ┌───────────────────┼───────────────────┐
+                       ▼                   ▼                   ▼
+                read and search      notes by topic     AI apps you approve
 ```
 
 Raw captures are the archive authority. Markdown and search text are derived views that can be rebuilt. Automatic captures are intentionally marked partial because the loaded DOM cannot prove that the complete remote conversation is present.
@@ -94,36 +100,39 @@ Generated output is written under `target/`, `release/`, `dist/`, and `outputs/`
 
 The optional hosted ChatGPT tunnel helper (`tunnel-client.exe`) is not part of the package (MP-R1-WP09.8, decision O4), and Connections does not offer it when it is absent. Its code, pinned verification (`scripts/tunnel-helper.mjs`) and tests stay in the repository. The packaging checks fail if the helper is present.
 
-The GitHub `Release build` workflow repeats the release checks on Windows and uploads the installer, portable ZIP, and SHA-256 checksums as workflow artifacts. Tag names must match the desktop version, for example `v0.2.5`.
+The GitHub `Release build` workflow repeats the release checks on Windows and uploads the installer, portable ZIP, and SHA-256 checksums as workflow artifacts. Tag names must match the desktop version, for example `v1.0.0`.
 
 ## Browser setup
 
-1. Open Abadika and select **Manual capture setup**.
-2. Register Chrome or Edge. This installs the native messaging registration for the current Windows user.
-3. Open the browser's extensions page, enable Developer mode, and load the extension folder shown by Abadika.
-4. Open a ChatGPT conversation and use **Save this conversation**.
+1. Open Abadika, go to **Connections**, and select **Register** next to Chrome, Edge or Brave.
+2. Open the browser's extensions page, enable Developer mode, choose **Load unpacked**, and select the extension folder. The installer puts it in `%LOCALAPPDATA%\Abadika\extension`. In the portable version it is the `extension` folder next to `abadika.exe`.
+3. Open a ChatGPT, Claude or Gemini conversation, click the Abadika button, and choose **Save this conversation**.
 
-The desktop app does not need to remain open while saving. The browser starts the native capture host for the request and the host exits after responding.
+Abadika must be running and unlocked to save. Closing the window keeps it running in the system tray.
 
 ## Local storage
 
-On Windows, archives are stored under:
+On Windows, the encrypted archive is stored under:
 
 ```text
-%APPDATA%\Abadika\archive-v1\
+%APPDATA%\Abadika\encrypted-vault-v1\
 ```
 
-The archive contains immutable capture revisions, conversation metadata, derived Markdown/search views, local image assets, exports, and preserved legacy evidence. User archives are never part of the application package or Git repository.
+It holds the saved conversations, original import records, notes and search indexes. The portable version uses the same folder. User archives are never part of the application package or Git repository.
+
+Keep your recovery code somewhere safe. If you lose both the password and the code, nobody can open the archive. Encrypted backups can be made in Settings, but **restoring one is not available in the app yet**, so keep your original export files.
 
 ## Privacy and security
 
-- Abadika is local-first; conversation archives stay on the user's device.
-- Automatic saving is opt-in and limited to loaded ChatGPT content.
+- Abadika is local-first: the archive stays on your device. Text leaves it only through an AI app you connect, which sends what it reads to its provider.
+- Apps on your PC that you add can read all saved chats, including private ones. Web apps can read every chat except the ones you keep private, only after you confirm sharing and allow the sign-in.
+- For web apps, recognized passwords, keys and private links are masked. This is best-effort, not a guarantee.
+- The extension has no access to any site by default. Automatic saving asks only for the site you turn on.
 - Automatic saving never scrolls, changes the scroll position, or loads older history.
-- Manual history loading runs only inside an explicit Save job and is bounded and cancellable.
-- Proven Temporary Chat/private state blocks capture.
-- Saved Markdown/HTML is sanitized before rendering, and the desktop reader uses a restrictive Content Security Policy.
-- The extension does not declare unconditional content scripts or broad host access.
+- Loading older messages runs only inside a manual save and is bounded and cancellable.
+- Private windows and chats known to be temporary are not saved.
+- Saved Markdown/HTML is sanitized before rendering, and the desktop app uses a restrictive Content Security Policy.
+- Encryption does not protect against malware that runs while the archive is open.
 
 See [SECURITY.md](./SECURITY.md) for vulnerability reporting.
 
@@ -133,7 +142,7 @@ Current desktop version: **1.0.0**
 
 Current browser extension version: **1.4.2**
 
-The manual and opt-in automatic capture paths have been exercised against signed-in ChatGPT on Windows. Windows packaging is verified. The project does not claim complete coverage of every future ChatGPT layout, route, branch, attachment type, or streaming state.
+The installed Windows app has been tested on Windows 11 x64. The installer is not code-signed, so Windows may warn; check the SHA-256 value published with the release. Saving from the browser depends on how ChatGPT, Claude and Gemini build their pages, so a change on their side can break it until Abadika is updated.
 
 See [CHANGELOG.md](./CHANGELOG.md) for release notes.
 
