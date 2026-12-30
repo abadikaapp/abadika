@@ -4,9 +4,9 @@ All notable user-facing changes to Abadika (called Mind Place before 1.0.0) are 
 
 The project follows Semantic Versioning. The browser extension has an independent version because Chrome extension updates may ship without changing the desktop binary.
 
-## 1.0.0 — Release 1 candidate (not published)
+## 1.0.0
 
-Release 1 is accepted only after the owner's Gate L, the 100K qualification and the final review. Until then this version exists only as a workflow artifact.
+The first release under the name Abadika.
 
 ### License
 
@@ -16,7 +16,7 @@ Release 1 is accepted only after the owner's Gate L, the 100K qualification and 
 
 - The app, installer, browser extension, commands and repository are now called Abadika. The repository is `abadikaapp/abadika`.
 - **Abadika starts with a new, empty archive** in `%APPDATA%\Abadika`. It does not read, move or delete `%APPDATA%\Mind Place`, and it installs next to Mind Place instead of replacing it.
-- Set up again after installing: register the browser and load the new extension folder in Connections, then create new access for each AI app. The local MCP server is now called `abadika`, the key variable is `ABADIKA_MCP_TOKEN`, and the curation skill is `abadika-curate`.
+- Set up again after installing: register the browser in Connections, load the new extension from `%LOCALAPPDATA%\Abadika\extension`, then create new access for each AI app. The local MCP server is now called `abadika`, the key variable is `ABADIKA_MCP_TOKEN`, and the curation skill is `abadika-curate`.
 - Environment variables that started with `MIND_PLACE_` now start with `ABADIKA_`.
 - Labels inside the archive format and its encryption keep their original names, so the data format does not change.
 
@@ -40,7 +40,7 @@ Release 1 is accepted only after the owner's Gate L, the 100K qualification and 
 - Backups let you choose the folder in the Windows folder window.
 - Abadika is a single window: opening it twice brings the first window forward.
 - The app and browser extension use the Abadika logo and its colours. The sidebar shows the logo with the name, and the extension has its own icon.
-- Extension version 1.4.2. Load it again from the folder shown in Connections.
+- Extension version 1.4.2. Load it again from `%LOCALAPPDATA%\Abadika\extension`, or from the `extension` folder of the portable version.
 
 ### Removed
 
@@ -58,43 +58,12 @@ Release 1 is accepted only after the owner's Gate L, the 100K qualification and 
 - Search uses the original text: a web app can learn that a masked word exists from whether a search finds it.
 - Recovery and the password do not protect against malware that runs while the archive is open.
 
-## 1.0.0 details (pending release gate)
+### Technical notes
 
-### License and attribution (October 2026, replaced by the AGPL change above)
-
-- Target first-party license: MIT, replacing AGPL-3.0-or-later for source revisions distributed after the relicensing rights and third-party review gate passes.
-- Existing AGPL-licensed source/binary distributions remain valid under their original grants; there is no retroactive revocation.
-- Bundled dependencies remain under their respective upstream license terms; the Windows package must continue including third-party notices. The OpenAI tunnel helper is no longer bundled.
-- See [MIT transition audit](./docs/licensing/MIT-TRANSITION.md) for remaining provenance gates and the effective commit/tag to record after approval. No new MIT release tag has been published by this change.
-
-### Import into the encrypted vault (MP-R1-WP01 phase 2)
-
-Design: `docs/implementation-plan/2026-11-29-mp-r1-wp01-phase2-vault-import-design.md`.
-
-- **Vault catalog v3, one-time migration.**
-  - The encrypted archive catalog (`archive-index.sqlite3`) moves to schema v3: import jobs, evidence, dispositions, capture origin and a publication counter.
-  - The first start of this version migrates a v1 or v2 catalog in one transaction. It decrypts **every** saved capture once to record its origin (live, migrated, or unknown if unreadable), so the start takes longer the larger the vault.
-  - An object that cannot be read is recorded as `unknown` and is protected like a live capture: an import never replaces it as the current version.
-- **No downgrade.** An older build refuses a v3 catalog and fails closed (`MP_INDEX_INVALID`). Keep a backup made before upgrading if you may need to go back.
-- **Importer version `mp-import-raw-01/2`.** It is bumped with its new number 2 because the phase 1 parser changes alter results for identical export bytes. On the deprecated plaintext import path:
-  - re-importing an export that a phase-1-era build imported is a new job;
-  - a record whose parser metadata (`metadata_json`) changed fails with `E_EVIDENCE_CONFLICT` instead of returning the old receipt.
-  
-  New installations never use that path.
-- **Backup format v2.**
-  - Portable and online backups now include `import-raw/` and `import-evidence/`. Objects of finished import items are required; objects named only by an interrupted batch are allowed.
-  - The import staging spool is never backed up, and a restored unfinished import restages from its source.
-  - Older builds refuse a v2 backup, and **this build refuses v1 backups made by older builds**: make a new backup after upgrading.
-  - Backups are refused while an import runs ("An import is in progress").
-- **Import speed.** Importing into the encrypted vault is about 5–6× slower than the old plaintext path. Owner's real exports on Windows x64: ChatGPT 10.6 min vs 1.9 min (2,729 conversations), Gemini 15.6 min vs 2.5 min (4,112 cards).
-- **New dependency `tauri-plugin-dialog =2.8.4`**, for the native file picker.
-  - It is opened from Rust only. The webview has no dialog permission: `capabilities/default.json` stays `["core:default"]`, and `verify:repo` enforces that exact allowlist.
-  - Measured cost (release build, Windows x64, `0505f91` against the same tree without the plugin):
-    - `mind-place.exe` grows by 195,584 bytes (13,381,120 → 13,576,704, +1.5 %).
-    - Idle memory of the app process about 20 s after launch shows no measurable change (median of 3 runs each):
-      - working set 28.9 MiB without the plugin and 28.9 MiB with it;
-      - private bytes 6.2 MiB without and 6.1 MiB with.
-    - Memory while the native dialog is open was not measured.
+- The encrypted archive catalog uses schema v3. The first start migrates an older catalog in one transaction and reads every saved capture once, so it takes longer for a large archive. Older builds refuse the new catalog.
+- Backups use format v2 and include the original import records. This version refuses v1 backups made by older builds, and older builds refuse v2 backups. Backups are refused while an import runs.
+- Importing into an encrypted archive is slower than the old unencrypted import. Measured on Windows x64: 10.6 minutes for 2,729 ChatGPT conversations and 15.6 minutes for 4,112 Gemini records.
+- The native file picker is opened from Rust only; the interface has no dialog permission.
 
 ## 0.2.5 — 2026-10-16
 
