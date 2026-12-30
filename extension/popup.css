@@ -1,0 +1,158 @@
+/* Abadika UI2 for the extension popup. Palette, type, spacing and radii mirror
+   src/ui2/ui-kit/tokens.css; a test keeps the colours in step. No remote fonts. */
+:root {
+  --bg: #fbf6ec;
+  --surface: #fffdf8;
+  --sunken: #f4ead6;
+  --line: #e6dac2;
+  --line-strong: #cdbd9e;
+  --fg: #1b2350;
+  --fg-2: #4a5178;
+  --fg-3: #5f6484;
+  --accent: #1b2350;
+  --on-accent: #f4ead6;
+  --warn-bg: #fdeecb;
+  --warn-fg: #7d5000;
+  --ok: #1c6e45;
+  --ok-bg: #e6f2e6;
+  --focus-ring: #1b2350;
+  --brand: #e8743b;
+  --logo-tile: #1b2350;
+  --logo-ink: #f4ead6;
+  --r-sm: 7px;
+  --r: 10px;
+  color-scheme: light dark;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #0c1026;
+    --surface: #121735;
+    --sunken: #1b2350;
+    --line: #28305f;
+    --line-strong: #46518a;
+    --fg: #f4ead6;
+    --fg-2: #bdb9c2;
+    --fg-3: #9a9ab2;
+    --accent: #f4ead6;
+    --on-accent: #1b2350;
+    --warn-bg: #33290f;
+    --warn-fg: #e8c170;
+    --ok: #5ec796;
+    --ok-bg: #10302a;
+    --focus-ring: #f4ead6;
+    --brand: #e8743b;
+    --logo-tile: #f4ead6;
+    --logo-ink: #1b2350;
+  }
+}
+
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+html { background: var(--bg); }
+body {
+  width: 352px;
+  margin: 0;
+  padding: 12px;
+  color: var(--fg);
+  background: var(--bg);
+  font: 400 14px/1.45 "Inter", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+}
+h1, h2, p { margin: 0; }
+h1 { font-size: 16px; font-weight: 600; }
+h2 { font-size: 14px; font-weight: 600; }
+main { display: grid; gap: 8px; }
+
+.head { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
+.mark { width: 24px; height: 24px; }
+.logo-tile { fill: var(--logo-tile); }
+.logo-ink { fill: var(--logo-ink); }
+.logo-slip { fill: var(--brand); }
+.version { margin-left: auto; color: var(--fg-3); font-size: 12px; }
+
+.card {
+  display: grid;
+  gap: 8px;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--r);
+  background: var(--surface);
+}
+.card-head p, .foot, .option small { color: var(--fg-3); font-size: 12px; }
+
+.button {
+  min-height: 36px;
+  padding: 8px 12px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-sm);
+  color: var(--fg);
+  background: var(--surface);
+  font: 500 14px/1.2 inherit;
+  font-family: inherit;
+  cursor: pointer;
+}
+.button.primary { width: 100%; border-color: var(--accent); color: var(--on-accent); background: var(--accent); }
+.button:disabled { cursor: wait; opacity: 0.6; }
+.controls { display: flex; gap: 8px; }
+.controls:not(:has(button:not([hidden]))) { display: none; }
+.controls .button { flex: 1; }
+:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+
+.option { display: flex; align-items: flex-start; gap: 8px; }
+.option input { margin: 4px 0 0; accent-color: var(--accent); }
+.option small { display: block; }
+
+.status { color: var(--fg-2); font-size: 13px; }
+.notes { border-radius: var(--r-sm); color: var(--warn-fg); background: var(--warn-bg); font-size: 12px; }
+.notes summary { padding: 8px; cursor: pointer; }
+.notes p { max-height: 96px; overflow: auto; padding: 0 8px 8px; }
+
+.row {
+  display: grid;
+  grid-template-columns: 1fr auto auto;
+  align-items: center;
+  gap: 4px 8px;
+  padding-top: 8px;
+  border-top: 1px solid var(--line);
+}
+.row label { font-weight: 500; }
+.tag {
+  padding: 0 8px;
+  border-radius: 9999px;
+  color: var(--fg-2);
+  background: var(--sunken);
+  font-size: 12px;
+}
+.tag[data-tone="ok"] { color: var(--ok); background: var(--ok-bg); }
+.tag[data-tone="warn"] { color: var(--warn-fg); background: var(--warn-bg); }
+.detail { grid-column: 1 / -1; color: var(--fg-2); font-size: 12px; overflow-wrap: anywhere; }
+
+.switch {
+  appearance: none;
+  position: relative;
+  width: 40px;
+  height: 22px;
+  margin: 0;
+  border: 1px solid var(--line-strong);
+  border-radius: 9999px;
+  background: var(--sunken);
+  cursor: pointer;
+}
+.switch::after {
+  content: "";
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 16px;
+  height: 16px;
+  border-radius: 9999px;
+  background: var(--fg-3);
+  transition: transform 140ms;
+}
+.switch:checked { border-color: var(--accent); background: var(--accent); }
+.switch:checked::after { background: var(--on-accent); transform: translateX(18px); }
+.switch:disabled { cursor: wait; opacity: 0.6; }
+
+@media (prefers-reduced-motion: reduce) {
+  .switch::after { transition: none; }
+}

@@ -23,6 +23,18 @@ test('automatic capture origin access is optional and manual capture keeps its n
   assert.deepEqual(manifest.background, { service_worker: 'worker.mjs', type: 'module' });
   assert.ok(Number(manifest.minimum_chrome_version) >= 105);
   assert.equal(Object.hasOwn(manifest, 'host_permissions'), false);
-  assert.deepEqual(manifest.optional_host_permissions, ['https://chatgpt.com/*']);
+  assert.deepEqual(manifest.optional_host_permissions, ['https://chatgpt.com/*', 'https://claude.ai/*', 'https://gemini.google.com/*']);
   assert.equal(manifest.permissions.includes('debugger'), false);
+});
+
+test('extension icons named in the manifest exist on disk at their declared size', async () => {
+  const manifest = JSON.parse(await readFile(path.join(root, 'extension', 'manifest.json'), 'utf8'));
+  for (const icons of [manifest.icons, manifest.action.default_icon]) {
+    assert.deepEqual(Object.keys(icons), ['16', '32', '48', '128']);
+    for (const [size, file] of Object.entries(icons)) {
+      const png = await readFile(path.join(root, 'extension', file));
+      assert.equal(png.readUInt32BE(16), Number(size), file);
+      assert.equal(png.readUInt32BE(20), Number(size), file);
+    }
+  }
 });

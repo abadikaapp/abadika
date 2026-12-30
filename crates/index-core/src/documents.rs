@@ -2,15 +2,15 @@
 //! Only explicit owner-triggered rescans create generations; searches revalidate
 //! current authoritative heads AND live source bytes before disclosing snippets.
 use crate::{configure, safe_path, IndexError, Result};
-use mind_place_documents::{
+use abadika_documents::{
     extract_with_check, DocumentFormat, ExtractionError, ExtractionLimits, EXTRACTOR_REVISION,
 };
-use mind_place_security::{
+use abadika_security::{
     vault::CryptoVault, vault_fence::VaultWriterFence, SecurityGate, UnlockLease,
 };
-use mind_place_state::{
-    CipherKey, DocumentObjectStore, DocumentScanner, ScanPolicy, StateError, StateStore,
-    VirtualDocumentPath,
+use abadika_state::{
+    CipherKey, DocumentObjectStore, DocumentScanner, DocumentStepTimings, ScanPolicy, StateError,
+    StateStore, StepClock, VirtualDocumentPath,
 };
 use rusqlite::{params, Connection, OpenFlags, OptionalExtension, TransactionBehavior};
 use serde::Serialize;
@@ -130,6 +130,22 @@ pub struct DocumentIndexReport {
     pub skip_breakdown: DocumentSkipBreakdown,
 }
 
+/// Where one `refresh_root` spent its time, in nanoseconds. Measurement only:
+/// kept out of `DocumentIndexReport`, and free of paths and document text.
+#[derive(Clone, Copy, Debug, Default, Serialize, PartialEq, Eq)]
+pub struct DocumentRefreshTimings {
+    /// Whole folder scan, including listing; `scan` splits its per-file work.
+    pub scan_total_ns: u64,
+    pub scan: DocumentStepTimings,
+    pub open_index_ns: u64,
+    pub permission_checks_ns: u64,
+    pub read_and_hash_ns: u64,
+    /// Parsing, including the permission polls the parser makes.
+    pub extract_ns: u64,
+    pub search_insert_ns: u64,
+    pub commit_ns: u64,
+}
+
 /// Bounded, freshly verified owner-only extracted source preview.
 #[derive(Clone, Debug, Serialize, PartialEq, Eq)]
 pub struct DocumentPreview {
@@ -204,8 +220,8 @@ impl DocumentIndex {
     pub fn open_encrypted(
         path: impl AsRef<Path>,
         raw_key: [u8; 32],
-        gate: &mind_place_security::SecurityGate,
-        lease: mind_place_security::UnlockLease,
+        gate: &abadika_security::SecurityGate,
+        lease: abadika_security::UnlockLease,
     ) -> Result<Self> {
         Self::open_internal(path, Some(CipherKey::new(raw_key, gate, lease)))
     }
@@ -263,6 +279,7 @@ impl DocumentIndex {
         path: impl AsRef<Path>,
         cipher_key: Option<std::sync::Arc<CipherKey>>,
     ) -> Result<Self> {
+        let reports = abadika_security::database_damage_reports();
         let path = path.as_ref().to_owned();
         let parent = path.parent().ok_or(IndexError::UnsafePath)?;
         safe_path(parent)?;
@@ -294,7 +311,10 @@ impl DocumentIndex {
                 return Err(IndexError::InvalidIndex);
             }
             if version == SCHEMA_VERSION {
-                verify_document_database(&ro, true)?;
+                let scanned = cipher_key
+                    .as_ref()
+                    .is_some_and(|key| key.scan_passed(&path));
+                verify_document_database(&ro, !scanned)?;
             } else {
                 let health: String = ro.query_row("PRAGMA quick_check(1)", [], |r| r.get(0))?;
                 if health != "ok" {
@@ -331,6 +351,9 @@ impl DocumentIndex {
             tx.commit()?;
         }
         verify_document_database(&db, false)?;
+        if let Some(key) = cipher_key.as_ref() {
+            key.record_scan(&path, reports);
+        }
         Ok(Self {
             path,
             cipher_key,
@@ -376,9 +399,27 @@ impl DocumentIndex {
         &self,
         state: &StateStore,
         root_id: &str,
-        mut check: impl FnMut() -> Result<()>,
+        check: impl FnMut() -> Result<()>,
     ) -> Result<DocumentIndexReport> {
-        self.refresh_root_with_limits(state, root_id, ExtractionLimits::default(), &mut check)
+        Ok(self.refresh_root_timed(state, root_id, check)?.0)
+    }
+
+    /// `refresh_root` plus the time each step took.
+    pub fn refresh_root_timed(
+        &self,
+        state: &StateStore,
+        root_id: &str,
+        mut check: impl FnMut() -> Result<()>,
+    ) -> Result<(DocumentIndexReport, DocumentRefreshTimings)> {
+        let mut timings = DocumentRefreshTimings::default();
+        let report = self.refresh_root_with_limits(
+            state,
+            root_id,
+            ExtractionLimits::default(),
+            &mut timings,
+            &mut check,
+        )?;
+        Ok((report, timings))
     }
 
     fn refresh_root_with_limits(
@@ -386,8 +427,10 @@ impl DocumentIndex {
         state: &StateStore,
         root_id: &str,
         limits: ExtractionLimits,
+        timings: &mut DocumentRefreshTimings,
         check: &mut impl FnMut() -> Result<()>,
     ) -> Result<DocumentIndexReport> {
+        let mut clock = StepClock::start();
         check()?;
         // One approved-root generation spans scanner object/state publication
         // and the FTS transaction below. A per-connection fence alone permits
@@ -406,7 +449,12 @@ impl DocumentIndex {
         let uris = scanner
             .current_uris(root_id, || lease(check))?
             .ok_or(IndexError::InvalidEvidence)?;
+        timings.scan = scanner.last_timings();
+        clock.lap(&mut timings.scan_total_ns);
         let objects = self.objects(state)?;
+        // Read-only authority checks of this refresh reuse one connection that
+        // lives only until this function returns (dropped on any error).
+        let scope = state.document_read_scope()?;
         let mut db = self.connection()?;
         let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
         tx.execute("DELETE FROM document_fts WHERE root_id=?1", [root_id])?;
@@ -430,6 +478,7 @@ impl DocumentIndex {
             generation,
             skip_breakdown: DocumentSkipBreakdown::default(),
         };
+        clock.lap(&mut timings.open_index_ns);
         for uri in uris {
             check()?;
             let Some(format) = format_for_uri(&uri) else {
@@ -437,7 +486,7 @@ impl DocumentIndex {
                 report.skip_breakdown.unsupported_extension += 1;
                 continue;
             };
-            let Some(head) = objects.current_version(&uri, || lease(check))? else {
+            let Some(head) = objects.current_version_in(&scope, &uri, || lease(check))? else {
                 return Err(IndexError::InvalidEvidence);
             };
             if head.byte_length > limits.max_input_bytes as u64 {
@@ -445,19 +494,26 @@ impl DocumentIndex {
                 report.skip_breakdown.oversized_input += 1;
                 continue;
             }
-            let bytes = objects.read_version(&uri, &head.id, || lease(check))?;
             // A source can mutate after the scan; a version alone never proves
-            // the indexed bytes are still the live approved file.
-            let live = state.read_document_bytes(&uri, limits.max_input_bytes)?;
-            if Sha256::digest(&live).as_slice() != Sha256::digest(&bytes).as_slice() {
+            // the indexed bytes are still the live approved file. The live
+            // bytes must hash to the head's content hash, which the rescan above
+            // published only after verifying (or re-verifying) the immutable
+            // object. Equal SHA-256 means the extracted bytes are the evidence
+            // bytes, so the object is not read a second time here.
+            clock.lap(&mut timings.permission_checks_ns);
+            let bytes = scope.read_document_bytes(&uri, limits.max_input_bytes)?;
+            if bytes.len() as u64 != head.byte_length
+                || format!("{:x}", Sha256::digest(&bytes)) != head.content_hash
+            {
                 return Err(IndexError::InvalidEvidence);
             }
+            clock.lap(&mut timings.read_and_hash_ns);
             let extracted = extract_with_check(format, &bytes, limits, || {
                 #[cfg(test)]
                 let hook_allowed = test_hooks::on_extract_auth_poll(&uri);
                 #[cfg(not(test))]
                 let hook_allowed = true;
-                hook_allowed && check().is_ok() && state.require_approved_document_uri(&uri).is_ok()
+                hook_allowed && check().is_ok() && scope.require_approved_document_uri(&uri).is_ok()
             });
             let extracted = match extracted {
                 Ok(value) => value,
@@ -472,13 +528,15 @@ impl DocumentIndex {
                     continue;
                 }
             };
+            clock.lap(&mut timings.extract_ns);
             if objects
-                .current_version(&uri, || lease(check))?
+                .current_version_in(&scope, &uri, || lease(check))?
                 .map(|v| v.id)
                 != Some(head.id.clone())
             {
                 return Err(IndexError::InvalidEvidence);
             }
+            clock.lap(&mut timings.permission_checks_ns);
             let warnings_json = serde_json::to_string(&extracted.warnings)
                 .map_err(|_| IndexError::InvalidEvidence)?;
             for chunk in extracted.chunks {
@@ -491,6 +549,7 @@ impl DocumentIndex {
                 report.indexed_chunks += 1;
             }
             report.indexed_files += 1;
+            clock.lap(&mut timings.search_insert_ns);
         }
         check()?;
         // Reconcile the latest inventory before the final authority fence.
@@ -510,6 +569,7 @@ impl DocumentIndex {
             tx.commit()?;
             Ok::<(), IndexError>(())
         })?;
+        clock.lap(&mut timings.commit_ns);
         Ok(report)
     }
 
@@ -1301,7 +1361,13 @@ mod tests {
                 ..ExtractionLimits::default()
             };
             let report = index
-                .refresh_root_with_limits(&state, &root.id, total_limits, &mut || Ok(()))
+                .refresh_root_with_limits(
+                    &state,
+                    &root.id,
+                    total_limits,
+                    &mut DocumentRefreshTimings::default(),
+                    &mut || Ok(()),
+                )
                 .unwrap();
             assert!(injected.load(Ordering::SeqCst));
             assert_eq!(report.scanned_files, 1);
@@ -1347,7 +1413,13 @@ mod tests {
                 ..ExtractionLimits::default()
             };
             let report = index
-                .refresh_root_with_limits(&state, &root.id, parser_limits, &mut || Ok(()))
+                .refresh_root_with_limits(
+                    &state,
+                    &root.id,
+                    parser_limits,
+                    &mut DocumentRefreshTimings::default(),
+                    &mut || Ok(()),
+                )
                 .unwrap();
             assert!(polls.load(Ordering::SeqCst) >= 1);
             assert_eq!(report.scanned_files, 1);
@@ -1416,5 +1488,85 @@ mod tests {
                 .unwrap()
                 .is_empty());
         }
+    }
+
+    /// MP-10C: dropping the second object read in `refresh_root` must not hide
+    /// a corrupted immutable object: the rescan re-verifies an existing object
+    /// before it can be reused, so the refresh fails and the blob is untouched.
+    #[cfg(windows)]
+    #[test]
+    fn windows_refresh_root_rejects_corrupted_existing_object() {
+        let (dir, state, index, root_id) = approved_fixture();
+        index.refresh_root(&state, &root_id, || Ok(())).unwrap();
+        let hash = format!("{:x}", Sha256::digest(b"safefixture uniquephrase text"));
+        let object = dir
+            .path()
+            .join("authority/document-objects/v1/sha256")
+            .join(&hash[..2])
+            .join(&hash);
+        std::fs::write(&object, b"tampered evidence bytes!!!!!!").unwrap();
+        assert!(index.refresh_root(&state, &root_id, || Ok(())).is_err());
+        assert_eq!(
+            std::fs::read(&object).unwrap(),
+            b"tampered evidence bytes!!!!!!"
+        );
+    }
+
+    /// MP-CI-100K-02: a revocation between two files of the scan must leave
+    /// neither a new generation nor a partly refreshed search index.
+    #[cfg(windows)]
+    #[test]
+    fn revoke_between_scanned_files_publishes_no_generation() {
+        let (dir, state, index, root_id) = approved_fixture();
+        std::fs::write(dir.path().join("approved/second.md"), "second").unwrap();
+        let uri = VirtualDocumentPath::from_segments(&root_id, &["notes.md".into()])
+            .unwrap()
+            .to_uri();
+        let objects = DocumentObjectStore::open(state.clone()).unwrap();
+        let mut revoked = false;
+        let result = index.refresh_root(&state, &root_id, || {
+            if !revoked && objects.current_version(&uri, || Ok(()))?.is_some() {
+                state.revoke_document_root(&root_id)?;
+                revoked = true;
+            }
+            Ok(())
+        });
+        assert!(revoked, "the middle of the refresh was not exercised");
+        assert!(result.is_err());
+        for table in ["document_meta", "document_fts"] {
+            let rows: i64 = index
+                .connection()
+                .unwrap()
+                .query_row(&format!("SELECT COUNT(*) FROM {table}"), [], |r| r.get(0))
+                .unwrap();
+            assert_eq!(rows, 0, "{table} was published");
+        }
+    }
+
+    /// MP-10C: multi-entry directory enumeration must return every entry when
+    /// one directory needs several bounded 64 KiB buffer fills.
+    #[cfg(windows)]
+    #[test]
+    fn windows_refresh_root_enumerates_directories_larger_than_one_buffer() {
+        let dir = tempfile::tempdir().unwrap();
+        let state = StateStore::open(dir.path().join("authority/state.sqlite3")).unwrap();
+        let folder = dir.path().join("approved");
+        std::fs::create_dir_all(&folder).unwrap();
+        let long = "n".repeat(200);
+        // ~3 x (64 + 2 x 210) bytes per record: needs several buffer fills.
+        for i in 0..400 {
+            std::fs::write(
+                folder.join(format!("{long}-{i:04}.md")),
+                format!("entry {i}"),
+            )
+            .unwrap();
+            std::fs::write(folder.join(format!("{long}-{i:04}.bin")), b"x").unwrap();
+        }
+        let root = state.register_document_root(&folder).unwrap();
+        state.approve_document_root(&root.id).unwrap();
+        let index = DocumentIndex::open(dir.path().join("document-index.sqlite3")).unwrap();
+        let report = index.refresh_root(&state, &root.id, || Ok(())).unwrap();
+        assert_eq!(report.scanned_files, 400);
+        assert_eq!(report.indexed_files, 400);
     }
 }

@@ -1,12 +1,12 @@
 # Current product architecture
 
-This document describes the behavior shipped by the current Mind Place desktop app and browser extension. The numbered architecture documents in this directory include future roadmap work and should not be read as implemented features.
+This document describes the behavior shipped by the current Abadika desktop app and browser extension. The numbered architecture documents in this directory include future roadmap work and should not be read as implemented features.
 
 **MP-9B branch qualification (2026-10-28, Draft #127):** the encrypted-vault candidate includes a separately invoked Windows source maintenance command for explicitly confirmed offline legacy migration, authenticated resume/rollback and coherent encrypted backup/restore. Read the [owner runtime contract](implementation-plan/2026-10-28-mp9b-owner-runtime-and-writers.md) and [implementation evidence](implementation-summary/2026-10-28-mp9b-ci100k-local-takeover.md). These candidate changes are not a shipped release or approval to migrate owner data. Installed-owner recovery/migration and actual hostile Windows-account acceptance remain separate.
 
 ## Components
 
-Mind Place has four product components:
+Abadika has four product components:
 
 1. **Browser extension** — captures the active ChatGPT conversation after an explicit Save, or observes already-loaded messages after the user enables automatic saving.
 2. **Native capture host** — receives validated native-messaging requests and writes them through the archive core.
@@ -17,7 +17,7 @@ The browser extension and native host communicate only for a capture request. No
 
 ## Optional AI connections
 
-The unlocked owner can explicitly start the read-only local MCP listener and optional outbound OpenAI Secure MCP Tunnel. Windows x64 packages include the pinned official `tunnel-client.exe`, its upstream license/notice files and a receipt under `tunnel/`. No manual helper download/copy is needed. Build-time and pre-launch SHA-256 checks reject missing or modified helper bytes; repair/reinstall the package if verification fails. Other platforms are not qualified for bundled-helper distribution.
+The unlocked owner can explicitly start the read-only local MCP listener. The outbound OpenAI Secure MCP Tunnel is not offered: since MP-R1-WP09.8 (decision O4) packages do not include its helper `tunnel-client.exe`, the packaging checks fail if it is present, and Connections hides its card. The tunnel code, its integrity checks and tests remain, so it can return later.
 
 Local read-only setup for Claude Code and Antigravity is generated from one source (`scripts/lib/mcp-local-read-setup.mjs`) with guides in English ([docs/setup/mcp-local-read.en.md](setup/mcp-local-read.en.md)) and Indonesian ([docs/setup/mcp-local-read.id.md](setup/mcp-local-read.id.md)); real-client qualification of that setup is a separate local gate (MP-R1-WP02).
 
@@ -46,7 +46,7 @@ Distinct capture contents are immutable revisions. Repeating an identical captur
 On Windows the default archive root is:
 
 ```text
-%APPDATA%\Mind Place\archive-v1\
+%APPDATA%\Abadika\archive-v1\
 ```
 
 Representative layout:
@@ -78,4 +78,4 @@ Raw capture records preserve source identity, timestamps when exposed by the pro
 
 Windows x64 is the qualified build target. The source layout is portable, but browser registration, packaging, and installed-app behavior on macOS/Linux are not currently qualified.
 
-Desktop version **0.2.5** and extension version **1.3.1** are the current milestone described by this repository baseline.
+Desktop version **1.0.0** (Release 1 candidate, not published) and extension version **1.4.2** are the current milestone described by this repository baseline. The last published desktop release is 0.2.5.

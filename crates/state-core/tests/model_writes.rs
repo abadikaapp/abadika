@@ -1,6 +1,6 @@
 //! MP-SEC-11: model-client writes are always `asserted_by=model`, never accepted,
 //! never promoted, and cloud-tier writes are confined to a per-client quarantine.
-use mind_place_state::{
+use abadika_state::{
     quarantine_scope_id, serialize_ranked_context, ClaimEvidence, ClientCapability as Cap,
     CredentialTier, MemoryClaim, MemoryWrite, ModelClaimProposal, RankingMode, RankingPolicy,
     SourceDescriptor, SourceKey, StateError, StateStore,

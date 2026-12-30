@@ -5,6 +5,7 @@ import path from 'node:path';
 import { createHash } from 'node:crypto';
 import { test } from 'node:test';
 import { spawnSync } from 'node:child_process';
+import { assertNoTunnelHelper } from '../scripts/notice-coverage.mjs';
 import { stageProduct } from '../scripts/tauri.mjs';
 import {
   downloadPinnedAsset,
@@ -77,7 +78,46 @@ test('descriptor-bound verification enforces regular files, size bounds and non-
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
 });
 
-test('Windows portable payload includes the verified helper, notices and receipt', { skip: process.platform !== 'win32' }, () => {
+test('the product package has no tunnel helper, and one that appears is refused', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'mp-no-helper-'));
+  try {
+    const source = path.join(root, 'source');
+    const extension = path.join(root, 'extension');
+    for (const dir of [source, extension]) fs.mkdirSync(dir);
+    const exe = process.platform === 'win32' ? '.exe' : '';
+    for (const name of ['abadika', 'abadika-capture-host']) fs.writeFileSync(path.join(source, name + exe), 'app fixture');
+    fs.writeFileSync(path.join(source, 'tunnel-client.exe'), 'left in the build folder');
+    fs.writeFileSync(path.join(extension, 'manifest.json'), JSON.stringify({
+      permissions: ['activeTab', 'scripting', 'nativeMessaging', 'storage'],
+      optional_host_permissions: ['https://chatgpt.com/*', 'https://claude.ai/*', 'https://gemini.google.com/*'],
+      background: { service_worker: 'worker.mjs', type: 'module' },
+    }));
+    fs.writeFileSync(path.join(root, 'notices'), 'product notices');
+    fs.writeFileSync(path.join(root, 'license'), 'MIT License');
+    const output = path.join(root, 'output');
+    const stage = () => stageProduct(source, output, extension, path.join(root, 'notices'), path.join(root, 'license'));
+    stage();
+    assert.equal(fs.existsSync(path.join(output, 'tunnel-client.exe')), false);
+    assertNoTunnelHelper(output, 'product notices');
+    assert.throws(() => assertNoTunnelHelper(output, 'OpenAI tunnel-client 0.0.16'), /not packaged/);
+    fs.writeFileSync(path.join(output, 'tunnel-client.exe'), 'left by an older build');
+    assert.throws(stage, /Unexpected legacy payload/);
+    assert.throws(() => assertNoTunnelHelper(output, ''), /must not be packaged/);
+    fs.unlinkSync(path.join(output, 'tunnel-client.exe'));
+    fs.mkdirSync(path.join(output, 'tunnel'));
+    fs.writeFileSync(path.join(output, 'tunnel', 'receipt.json'), '{}');
+    assert.throws(stage, /Unexpected legacy payload/);
+    assert.throws(() => assertNoTunnelHelper(output, ''), /must not be packaged/);
+  } finally { fs.rmSync(root, { recursive: true, force: true }); }
+});
+
+test('the packaging settings name no tunnel helper', () => {
+  for (const file of ['../src-tauri/tauri.conf.json', '../src-tauri/tauri.windows.conf.json']) {
+    assert.doesNotMatch(fs.readFileSync(new URL(file, import.meta.url), 'utf8'), /tunnel/);
+  }
+});
+
+test('stageProduct can still stage the verified helper, notices and receipt', { skip: process.platform !== 'win32' }, () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'mp-package-'));
   try {
     const source = path.join(root, 'source');
@@ -85,10 +125,10 @@ test('Windows portable payload includes the verified helper, notices and receipt
     const helper = path.join(root, 'helper');
     for (const dir of [source, extension, helper]) fs.mkdirSync(dir);
     const exe = process.platform === 'win32' ? '.exe' : '';
-    for (const name of [`mind-place${exe}`, `mind-place-capture-host${exe}`]) fs.writeFileSync(path.join(source, name), 'app fixture');
+    for (const name of [`abadika${exe}`, `abadika-capture-host${exe}`]) fs.writeFileSync(path.join(source, name), 'app fixture');
     fs.writeFileSync(path.join(extension, 'manifest.json'), JSON.stringify({
       permissions: ['activeTab', 'scripting', 'nativeMessaging', 'storage'],
-      optional_host_permissions: ['https://chatgpt.com/*'],
+      optional_host_permissions: ['https://chatgpt.com/*', 'https://claude.ai/*', 'https://gemini.google.com/*'],
       background: { service_worker: 'worker.mjs', type: 'module' },
     }));
     fs.writeFileSync(path.join(root, 'notices'), 'product notices');
@@ -200,7 +240,7 @@ test('Windows staging stops at helper failure before notices, web build or deskt
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'mp-helper-stage-'));
   try {
     fs.mkdirSync(path.join(root, 'target/debug'), { recursive: true });
-    fs.writeFileSync(path.join(root, 'target/debug/mind-place-capture-host.exe'), 'fixture');
+    fs.writeFileSync(path.join(root, 'target/debug/abadika-capture-host.exe'), 'fixture');
     const trace = path.join(root, 'trace.txt');
     // Real native child exit codes, with the shell's optional automatic native
     // error promotion disabled: the workflow itself must enforce fail-fast.
@@ -254,10 +294,10 @@ test('prepareTunnelHelper and stageProduct reject concurrent destination swaps a
     const binDir = path.join(root, 'src-tauri-binaries');
     for (const dir of [source, extension, helper, binDir]) fs.mkdirSync(dir, { recursive: true });
     const exe = process.platform === 'win32' ? '.exe' : '';
-    for (const name of [`mind-place${exe}`, `mind-place-capture-host${exe}`]) fs.writeFileSync(path.join(source, name), 'app fixture');
+    for (const name of [`abadika${exe}`, `abadika-capture-host${exe}`]) fs.writeFileSync(path.join(source, name), 'app fixture');
     fs.writeFileSync(path.join(extension, 'manifest.json'), JSON.stringify({
       permissions: ['activeTab', 'scripting', 'nativeMessaging', 'storage'],
-      optional_host_permissions: ['https://chatgpt.com/*'],
+      optional_host_permissions: ['https://chatgpt.com/*', 'https://claude.ai/*', 'https://gemini.google.com/*'],
       background: { service_worker: 'worker.mjs', type: 'module' },
     }));
     fs.writeFileSync(path.join(root, 'notices'), 'product notices');

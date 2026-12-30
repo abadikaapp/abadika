@@ -1,12 +1,12 @@
-use mind_place_archive::{ArchiveStore, Capture, Message};
-use mind_place_index::IndexStore;
-use mind_place_integration::{
+use abadika_archive::{ArchiveStore, Capture, Message};
+use abadika_index::IndexStore;
+use abadika_integration::{
     mcp::{self, dispatch, LEGACY, MODERN},
     transport::LocalMcpServer,
     ClientAuthority, IntegrationCore,
 };
-use mind_place_security::SecurityGate;
-use mind_place_state::{ClientCapability, StateStore};
+use abadika_security::SecurityGate;
+use abadika_state::{ClientCapability, StateStore};
 use serde_json::{json, Value};
 use std::io::{Read, Write};
 
@@ -59,9 +59,9 @@ impl Fixture {
         // Default deny: grant the single fixture source via the trusted path.
         let probe = IntegrationCore::new(&archive, &index, &security)
             .execute_batch(
-                &mind_place_integration::ToolBatch {
-                    calls: vec![mind_place_integration::ToolCall {
-                        name: mind_place_integration::ToolName::MemorySearch,
+                &abadika_integration::ToolBatch {
+                    calls: vec![abadika_integration::ToolCall {
+                        name: abadika_integration::ToolName::MemorySearch,
                         arguments: json!({"queries": ["amber eclipse"]}),
                     }],
                 },
@@ -93,6 +93,7 @@ impl Fixture {
         dispatch(
             &self.core(),
             &self.state,
+            mcp::Tier::Local,
             &self.token,
             json!({"jsonrpc":"2.0","id":1,"method":method,"params":params}),
             MODERN,
@@ -120,7 +121,8 @@ fn modern_wire_has_discovery_tools_and_verified_evidence() {
             .as_array()
             .unwrap()
             .len(),
-        3
+        // Amendment A: a local app key also sees the three staging tools.
+        11
     );
     let hit = f.call(
         "tools/call",
@@ -143,6 +145,7 @@ fn legacy_handshake_and_modern_header_guards() {
     let hello = dispatch(
         &f.core(),
         &f.state,
+        mcp::Tier::Local,
         &f.token,
         json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":LEGACY,"capabilities":{},"clientInfo":{"name":"codex","version":"1"}}}),
         LEGACY,
@@ -156,6 +159,7 @@ fn legacy_handshake_and_modern_header_guards() {
     let mismatched = dispatch(
         &f.core(),
         &f.state,
+        mcp::Tier::Local,
         &f.token,
         json!({"jsonrpc":"2.0","id":1,"method":"tools/call",
   "params":{"_meta":meta(),"name":"memory_search","arguments":{"queries":["amber"]}}}),
@@ -167,6 +171,7 @@ fn legacy_handshake_and_modern_header_guards() {
     let forbidden = dispatch(
         &f.core(),
         &f.state,
+        mcp::Tier::Local,
         "no-token",
         json!({"jsonrpc":"2.0","id":1,"method":"server/discover","params":{"_meta":meta()}}),
         MODERN,
@@ -189,6 +194,7 @@ fn claude_handshake_versions_keep_authenticated_read_and_cursor_contract() {
         let hello = dispatch(
             &f.core(),
             &f.state,
+            mcp::Tier::Local,
             &f.token,
             json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{
                 "protocolVersion":version,"capabilities":{},
@@ -203,6 +209,7 @@ fn claude_handshake_versions_keep_authenticated_read_and_cursor_contract() {
         let listed = dispatch(
             &f.core(),
             &f.state,
+            mcp::Tier::Local,
             &f.token,
             json!({"jsonrpc":"2.0","id":2,"method":"tools/list","params":{}}),
             version,
@@ -214,14 +221,20 @@ fn claude_handshake_versions_keep_authenticated_read_and_cursor_contract() {
             .as_array()
             .unwrap()
             .clone();
-        assert_eq!(tools.len(), 3);
-        assert!(tools
-            .iter()
-            .all(|tool| tool["annotations"]["readOnlyHint"] == true));
+        // Eight reads plus the three staging tools a local app key sees.
+        assert_eq!(tools.len(), 11);
+        assert_eq!(
+            tools
+                .iter()
+                .filter(|tool| tool["annotations"]["readOnlyHint"] == true)
+                .count(),
+            8
+        );
 
         let search = dispatch(
             &f.core(),
             &f.state,
+            mcp::Tier::Local,
             &f.token,
             json!({"jsonrpc":"2.0","id":3,"method":"tools/call","params":{
                 "name":"memory_search","arguments":{"queries":["amber eclipse"]}
@@ -244,6 +257,7 @@ fn claude_handshake_versions_keep_authenticated_read_and_cursor_contract() {
             let fetch = dispatch(
                 &f.core(),
                 &f.state,
+                mcp::Tier::Local,
                 &f.token,
                 json!({"jsonrpc":"2.0","id":4,"method":"tools/call","params":{
                     "name":"memory_fetch","arguments":{
@@ -276,6 +290,7 @@ fn claude_handshake_versions_keep_authenticated_read_and_cursor_contract() {
         let context = dispatch(
             &f.core(),
             &f.state,
+            mcp::Tier::Local,
             &f.token,
             json!({"jsonrpc":"2.0","id":5,"method":"tools/call","params":{
                 "name":"context_build","arguments":{"queries":["amber eclipse"]}
@@ -290,6 +305,7 @@ fn claude_handshake_versions_keep_authenticated_read_and_cursor_contract() {
         let initialized = dispatch(
             &f.core(),
             &f.state,
+            mcp::Tier::Local,
             &f.token,
             json!({"jsonrpc":"2.0","method":"notifications/initialized","params":{}}),
             version,
@@ -303,6 +319,7 @@ fn claude_handshake_versions_keep_authenticated_read_and_cursor_contract() {
     let unsupported = dispatch(
         &f.core(),
         &f.state,
+        mcp::Tier::Local,
         &f.token,
         json!({"jsonrpc":"2.0","id":9,"method":"tools/list","params":{}}),
         "2025-01-01",
@@ -315,6 +332,7 @@ fn claude_handshake_versions_keep_authenticated_read_and_cursor_contract() {
     let unauthenticated = dispatch(
         &f.core(),
         &f.state,
+        mcp::Tier::Local,
         "not-a-token",
         json!({"jsonrpc":"2.0","id":10,"method":"initialize",
             "params":{"protocolVersion":mcp::CLAUDE_LEGACY,"capabilities":{}}}),
@@ -448,8 +466,10 @@ async fn real_http_deny_rebinding_origin_and_locked_epoch() {
 
     // 3E: simulate remote tunnel requests at the sole local origin, without
     // pretending that an external OpenAI account/network has been exercised.
+    // The real hosted-tunnel issuance path: the same listener as local apps,
+    // so only its identity keeps it default deny and read-only.
     let hosted = ClientAuthority::new(&f.state, &f.security)
-        .issue("Simulated hosted reader", &[ClientCapability::Read])
+        .issue_ephemeral_hosted_tunnel()
         .unwrap();
     ClientAuthority::new(&f.state, &f.security)
         .grant_read_sources(&hosted.client.id, std::slice::from_ref(&f.source))
@@ -479,7 +499,19 @@ async fn real_http_deny_rebinding_origin_and_locked_epoch() {
         .iter()
         .map(|tool| tool["name"].as_str().unwrap())
         .collect();
-    assert_eq!(names, ["memory_search", "memory_fetch", "context_build"]);
+    assert_eq!(
+        names,
+        [
+            "memory_search",
+            "memory_fetch",
+            "context_build",
+            "curation_plan",
+            "topic_index",
+            "curated_topics",
+            "curated_node",
+            "curated_edges"
+        ]
+    );
     assert!(tools
         .iter()
         .all(|tool| tool["annotations"]["readOnlyHint"] == true));
@@ -702,9 +734,9 @@ async fn real_http_deny_rebinding_origin_and_locked_epoch() {
     let probe2 = f
         .core()
         .execute_batch(
-            &mind_place_integration::ToolBatch {
-                calls: vec![mind_place_integration::ToolCall {
-                    name: mind_place_integration::ToolName::MemorySearch,
+            &abadika_integration::ToolBatch {
+                calls: vec![abadika_integration::ToolCall {
+                    name: abadika_integration::ToolName::MemorySearch,
                     arguments: json!({"queries": ["cobalt horizon"]}),
                 }],
             },
@@ -715,18 +747,23 @@ async fn real_http_deny_rebinding_origin_and_locked_epoch() {
         .as_str()
         .unwrap()
         .to_owned();
-    let client_b = ClientAuthority::new(&f.state, &f.security)
-        .issue("Disjoint client B", &[ClientCapability::Read])
-        .unwrap();
-    ClientAuthority::new(&f.state, &f.security)
-        .grant_read_sources(&client_b.client.id, std::slice::from_ref(&source2))
-        .unwrap();
-    let token_b = client_b.credential().to_string();
+    // Disjoint scopes exist only for grant-scoped principals (a local app key
+    // reads every chat), so both sides here are hosted-tunnel credentials.
+    let scoped = |source: &String| {
+        let owner = ClientAuthority::new(&f.state, &f.security);
+        let issued = owner.issue_ephemeral_hosted_tunnel().unwrap();
+        owner
+            .grant_read_sources(&issued.client.id, std::slice::from_ref(source))
+            .unwrap();
+        issued.credential().to_string()
+    };
+    let token_a = scoped(&f.source);
+    let token_b = scoped(&source2);
     let mut disjoint_tasks = Vec::new();
     for i in 0..8 {
         let (tok, q) = if i % 2 == 0 {
             (
-                f.token.clone(),
+                token_a.clone(),
                 if i % 4 == 0 {
                     "amber eclipse"
                 } else {

@@ -27,11 +27,11 @@ class WorkflowTests(unittest.TestCase):
     def test_preserves_every_native_command_from_previous_ci(self):
         commands = "\n".join(step.get("run", "") for step in self.steps)
         for command in ["npm ci", "cargo fmt --all -- --check", "npm run verify:repo", "npm run typecheck",
-                        "node scripts/verify-settings-render.mjs", "cargo test -p mind-place-state bundled_sqlite_version_is_supported -- --nocapture",
-                        "npm test", "cargo build -p mind-place-capture-host", "node scripts/tunnel-helper.mjs",
+                        "node scripts/verify-settings-render.mjs", "cargo test -p abadika-state bundled_sqlite_version_is_supported -- --nocapture",
+                        "npm test", "cargo build -p abadika-capture-host", "node scripts/tunnel-helper.mjs",
                         "node scripts/generate-notices.mjs", "npm run build:web",
-                        "cargo test -p mind-place-integration --test mcp -- --nocapture",
-                        "cargo test -p mind-place --bin mind-place hosted_tunnel::tests -- --nocapture",
+                        "cargo test -p abadika-integration --test mcp -- --nocapture",
+                        "cargo test -p abadika --bin abadika hosted_tunnel::tests -- --nocapture",
                         "npm run build", "npm run verify:distribution-license"]:
             self.assertIn(command, commands)
 
@@ -108,7 +108,7 @@ class WorkflowTests(unittest.TestCase):
         self.assertNotIn("pull_request", str(policy.get("on", policy.get(True))))
 
     def test_mp10c_requires_exact_native_evidence_and_separated_product_workflow(self):
-        repo = "KaisAbiyyi/mind-place"
+        repo = "abadikaapp/abadika"
         self.assertTrue(native_contract.requires_separated_product(repo, 131))
         self.assertEqual(
             coordinator.required_paths(False, True),
@@ -125,7 +125,7 @@ class WorkflowTests(unittest.TestCase):
         self.assertEqual(self.steps[-1]["name"], "Upload native proof")
 
     def test_mp9b_vault_integration_keeps_encrypted_native_ipc_and_both_sqlcipher_runners(self):
-        repo = "KaisAbiyyi/mind-place"
+        repo = "abadikaapp/abadika"
         self.assertTrue(native_contract.requires_sqlcipher(repo, 132))
         self.assertTrue(native_contract.requires_separated_product(repo, 132))
         self.assertEqual(
@@ -139,7 +139,7 @@ class WorkflowTests(unittest.TestCase):
         ipc_name = "Qualify native capture encrypted IPC and revoked owner epoch"
         ipc = next(step for step in self.steps if step["name"] == ipc_name)
         self.assertIn(
-            "cargo test -p mind-place --bin mind-place native_capture_ipc::qualification -- --nocapture",
+            "cargo test -p abadika --bin abadika native_capture_ipc::qualification -- --nocapture",
             ipc["run"],
         )
 
@@ -184,13 +184,13 @@ class WorkflowTests(unittest.TestCase):
                     # PowerShell functions consume the '--' argument separator;
                     # the real native-command spelling is checked above. This
                     # substitute exercises qualification control flow only.
-                    self.assertEqual(commands[-1], "test -p mind-place --bin mind-place native_capture_ipc::qualification --nocapture")
+                    self.assertEqual(commands[-1], "test -p abadika --bin abadika native_capture_ipc::qualification --nocapture")
 
     def test_import_command_step_cannot_pass_with_zero_missing_or_failing_tests(self):
         # MP-IMPORT-APP-01: the owner import command tests run on Windows, guarded the same way.
         step = next(step for step in self.steps if step["name"] == "Test owner import commands")
-        self.assertIn("cargo test -p mind-place --bin mind-place import_commands::tests -- --list", step["run"])
-        self.assertIn("cargo test -p mind-place --bin mind-place import_commands::tests -- --nocapture", step["run"])
+        self.assertIn("cargo test -p abadika --bin abadika import_commands::tests -- --list", step["run"])
+        self.assertIn("cargo test -p abadika --bin abadika import_commands::tests -- --nocapture", step["run"])
         names = [line.strip().strip(",").strip("'") for line in step["run"].splitlines()
                  if line.strip().startswith("'import_commands::tests::")]
         self.assertGreaterEqual(len(names), 14)
@@ -216,7 +216,7 @@ class WorkflowTests(unittest.TestCase):
                 commands = log.read_text().splitlines()
                 self.assertEqual(len(commands), count)
                 if count == 2:
-                    self.assertEqual(commands[-1], "test -p mind-place --bin mind-place import_commands::tests --nocapture")
+                    self.assertEqual(commands[-1], "test -p abadika --bin abadika import_commands::tests --nocapture")
 
 
 if __name__ == "__main__":

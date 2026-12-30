@@ -41,12 +41,12 @@ development dependencies is deliberate: build/test tooling executes on runners.
 Low/moderate findings still require triage. This is a severity policy, not an
 advisory allowlist, and can be tightened through a reviewed policy change.
 
-The Rust license set is a distribution policy for an MIT application, not a
+The Rust license set is a distribution policy for an AGPL-3.0-or-later application, not a
 relicense grant: MIT, Apache-2.0, BSD-2-Clause, BSD-3-Clause and ISC require
-preserving their respective notices; Unicode-3.0, Zlib, BSL-1.0 and OpenSSL retain
+preserving their respective notices; Unicode-3.0, Zlib and BSL-1.0 retain
 their license-specific notice/attribution requirements; CC0-1.0 permits public
-domain dedication. OpenSSL is included for multi-license cryptographic sources
-such as ring, not as an advisory exemption. Alternative license expressions may
+domain dedication. The old OpenSSL license is not allowed because it conflicts with
+the AGPL; the bundled OpenSSL 3 is Apache-2.0. Alternative license expressions may
 select an allowed branch, but AND expressions must satisfy every required term.
 Copyleft or an unrecognized license is held for explicit review, not silently
 accepted to make CI green. Existing Windows license/notices packaging remains

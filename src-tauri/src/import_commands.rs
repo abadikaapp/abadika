@@ -20,16 +20,16 @@
 use super::{
     begin_unlocked, finish_unlocked, legacy_archive, owner_vault, security_error, AppState,
 };
-use mind_place_archive::historical::{
+use abadika_archive::historical::{
     member_extension_allowed, ImportJobReceipt, ImportMember, ImportPoint, ImportProgress,
     ManifestLimits, MemberKind, SourceImportRequest, SourceManifest,
 };
-use mind_place_archive::{ArchiveError, ArchiveStore};
-use mind_place_index::vault_archive::VaultCaptureStore;
-use mind_place_index::vault_import::{IndexSyncOutcome, VaultImportReceipt, VaultImportRequest};
-use mind_place_index::IndexError;
-use mind_place_security::vault_import_auth::validate_import_source;
-use mind_place_security::{SecurityError, SecurityGate, UnlockLease};
+use abadika_archive::{ArchiveError, ArchiveStore};
+use abadika_index::vault_archive::VaultCaptureStore;
+use abadika_index::vault_import::{IndexSyncOutcome, VaultImportReceipt, VaultImportRequest};
+use abadika_index::IndexError;
+use abadika_security::vault_import_auth::validate_import_source;
+use abadika_security::{SecurityError, SecurityGate, UnlockLease};
 use serde::{Deserialize, Serialize};
 use std::cell::Cell;
 use std::collections::HashSet;
@@ -296,7 +296,7 @@ fn check_path(path: &str) -> Result<PathBuf, String> {
     Ok(path)
 }
 
-fn is_remote_drive(path: &Path) -> bool {
+pub(super) fn is_remote_drive(path: &Path) -> bool {
     #[cfg(windows)]
     {
         use std::os::windows::ffi::OsStrExt;
@@ -432,7 +432,7 @@ fn stop_reason(
     gate: &SecurityGate,
     lease: UnlockLease,
     cancel: &AtomicBool,
-) -> mind_place_archive::Result<()> {
+) -> abadika_archive::Result<()> {
     if gate.validate_lease(lease).is_err() {
         return Err(ArchiveError::Invalid(coded(
             "E_AUTHORIZATION",
@@ -563,7 +563,7 @@ struct CommandProgress<'a> {
 }
 
 impl ImportProgress for CommandProgress<'_> {
-    fn checkpoint(&self, point: ImportPoint) -> mind_place_archive::Result<()> {
+    fn checkpoint(&self, point: ImportPoint) -> abadika_archive::Result<()> {
         let cancellable = matches!(
             point,
             ImportPoint::Staged { .. } | ImportPoint::Verified | ImportPoint::BeforeItem { .. }
@@ -604,7 +604,7 @@ impl ImportProgress for CommandProgress<'_> {
         Ok(())
     }
 
-    fn measuring(&self) -> mind_place_archive::Result<()> {
+    fn measuring(&self) -> abadika_archive::Result<()> {
         stop_reason(self.gate, self.lease, self.cancel)
     }
 
@@ -707,7 +707,7 @@ fn run_import_with_ttl(
 }
 
 fn map_legacy_import_result(
-    result: mind_place_archive::Result<ImportJobReceipt>,
+    result: abadika_archive::Result<ImportJobReceipt>,
     gate: &SecurityGate,
     lease: UnlockLease,
 ) -> Result<ImportJobReceipt, String> {
@@ -727,10 +727,14 @@ fn map_legacy_import_result(
 }
 
 fn map_vault_import_result(
-    result: mind_place_index::Result<VaultImportReceipt>,
+    result: abadika_index::Result<VaultImportReceipt>,
     gate: &SecurityGate,
     lease: UnlockLease,
 ) -> Result<VaultImportReceipt, String> {
+    if matches!(&result, Ok(receipt) if receipt.index_sync == IndexSyncOutcome::Failed) {
+        // The chats are saved, but search may miss them. Settings says so.
+        crate::search_state::SEARCH.record_failure("MP_IMPORT_INDEX_SYNC");
+    }
     result.map_err(|error| match error {
         IndexError::Revoked => {
             if gate.validate_lease(lease).is_ok() {
@@ -780,7 +784,7 @@ fn execute_authorized_target(
     target: &ImportTarget,
     gate: &SecurityGate,
     lease: UnlockLease,
-    capability: &mind_place_security::ImportAuthorizationCapability,
+    capability: &abadika_security::ImportAuthorizationCapability,
     members: &[ImportMember],
     sink: &dyn Fn(ProgressEvent),
     cancel: &AtomicBool,
@@ -824,6 +828,33 @@ pub(crate) fn run_vault_import_with_ttl(
     cancel: &AtomicBool,
     ttl: Duration,
 ) -> Result<VaultImportReceipt, String> {
+    run_vault_import_inner(
+        vault,
+        index_write_gate,
+        gate,
+        lease,
+        credential,
+        request,
+        sink,
+        cancel,
+        ttl,
+        &|_| {},
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+fn run_vault_import_inner(
+    vault: &VaultCaptureStore,
+    index_write_gate: &Mutex<()>,
+    gate: &SecurityGate,
+    lease: UnlockLease,
+    credential: Zeroizing<Vec<u8>>,
+    request: StartRequest<'_>,
+    sink: &dyn Fn(ProgressEvent),
+    cancel: &AtomicBool,
+    ttl: Duration,
+    on_authorized: &dyn Fn(&str),
+) -> Result<VaultImportReceipt, String> {
     check_provider(request.provider)?;
     let path = check_path(request.path)?;
     gate.verify_owner_credential(credential.as_slice())
@@ -852,6 +883,7 @@ pub(crate) fn run_vault_import_with_ttl(
         gate,
         job_id: capability.job_id(),
     };
+    on_authorized(capability.job_id());
     let progress = CommandProgress {
         cancel,
         sink,
@@ -887,6 +919,33 @@ pub(crate) fn run_import_batch_with_ttl(
     sink: &dyn Fn(ProgressEvent),
     cancel: &AtomicBool,
     ttl: Duration,
+) -> Result<Vec<BatchPartResult>, String> {
+    run_import_batch_inner(
+        target,
+        gate,
+        lease,
+        credential,
+        provider,
+        parts,
+        sink,
+        cancel,
+        ttl,
+        &|_| {},
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+fn run_import_batch_inner(
+    target: &ImportTarget,
+    gate: &SecurityGate,
+    lease: UnlockLease,
+    credential: Zeroizing<String>,
+    provider: &str,
+    parts: &[ResolvedBatchPart],
+    sink: &dyn Fn(ProgressEvent),
+    cancel: &AtomicBool,
+    ttl: Duration,
+    on_authorized: &dyn Fn(&[&str]),
 ) -> Result<Vec<BatchPartResult>, String> {
     check_provider(provider)?;
     if parts.is_empty() {
@@ -947,6 +1006,8 @@ pub(crate) fn run_import_batch_with_ttl(
             job_id: cap.job_id(),
         })
         .collect();
+    let job_ids: Vec<&str> = capabilities.iter().map(|cap| cap.job_id()).collect();
+    on_authorized(&job_ids);
 
     let mut results = Vec::with_capacity(prepared.len());
     for (part, cap) in prepared.iter().zip(capabilities.iter()) {
@@ -1093,6 +1154,20 @@ fn claim_dialog_slot(
     }
     *dialog_open = true;
     Ok(DialogSlotGuard {
+        slot: dialog.clone(),
+    })
+}
+
+/// One native dialog at a time across the app (import and Sources pickers share
+/// the slot). Unlike `claim_dialog_slot`, a running import does not block it.
+/// Returns `None` while another dialog is open.
+pub(super) fn claim_native_dialog(dialog: &PickingDialog) -> Option<impl Drop + Send> {
+    let mut dialog_open = dialog.lock().unwrap_or_else(|error| error.into_inner());
+    if *dialog_open {
+        return None;
+    }
+    *dialog_open = true;
+    Some(DialogSlotGuard {
         slot: dialog.clone(),
     })
 }
@@ -2416,9 +2491,94 @@ mod tests {
         drop(op_guard);
     }
 
+    /// MP-R1-WP09 Gate L: the synthetic chats A and B the owner runbook asks the owner to import
+    /// (`test/fixtures/wp09-gate-l/conversations.json`, zipped) are accepted by the real vault
+    /// import, keep every test value verbatim and are searchable without a separate rebuild.
+    #[test]
+    fn wp09_gate_l_synthetic_export_imports_into_the_vault_verbatim_and_searchable() {
+        use abadika_security::vault::CryptoVault;
+
+        let _serial = SELECTION_TESTS.lock().unwrap_or_else(|e| e.into_inner());
+        clear_selections();
+        let fixture: &[u8] = include_bytes!("../../test/fixtures/wp09-gate-l/conversations.json");
+
+        let home = tempfile::tempdir().unwrap();
+        let security = SecurityGate::open(home.path().join("security-v1.json")).unwrap();
+        security.initialize(CRED).unwrap();
+        let lease = security.require_unlocked().unwrap();
+        let (crypto, _recovery, manifest) = CryptoVault::provision(&security, lease).unwrap();
+        let vault_root = home.path().join("encrypted-vault-v1");
+        manifest.persist_new(&vault_root).unwrap();
+        let vault =
+            Arc::new(VaultCaptureStore::open(&vault_root, crypto, &security, lease).unwrap());
+        let write_gate = Arc::new(Mutex::new(()));
+
+        let path = home.path().join("wp09-gate-l.zip");
+        std::fs::write(&path, zip(&[("conversations.json", fixture)])).unwrap();
+        let inspected = inspect_source(
+            &security,
+            lease,
+            &AtomicBool::new(false),
+            "chatgpt",
+            path.to_str().unwrap(),
+        )
+        .unwrap();
+        let receipt = run_vault_import_with_ttl(
+            &vault,
+            &write_gate,
+            &security,
+            lease,
+            Zeroizing::new(CRED.to_vec()),
+            StartRequest {
+                provider: "chatgpt",
+                path: path.to_str().unwrap(),
+                source_token: &inspected.source_token,
+                members: None,
+            },
+            &|_| {},
+            &AtomicBool::new(false),
+            CAPABILITY_TTL,
+        )
+        .unwrap();
+        assert_eq!(receipt.projected, 2);
+        assert_eq!(receipt.index_sync, IndexSyncOutcome::Synced);
+
+        let chats = vault.list("").unwrap();
+        let titles: std::collections::BTreeSet<&str> =
+            chats.iter().map(|c| c.title.as_str()).collect();
+        assert_eq!(
+            titles,
+            std::collections::BTreeSet::from(["WP09 chat A", "WP09 chat B"])
+        );
+        let chat_a = chats.iter().find(|c| c.title == "WP09 chat A").unwrap();
+        let first = vault.read(&chat_a.id, None).unwrap().capture.messages[0]
+            .text
+            .clone();
+        for value in [
+            "jeruk-biru-42",
+            "sk-proj-AbCdEfGhIjKlMnOpQrStUvWxYz0123",
+            "http://192.168.1.20/admin",
+            "\nDB_PASSWORD=sandipalsu9182\n",
+            "http://admin:sandipalsu7711@192.168.1.20/router",
+        ] {
+            assert!(first.contains(value), "chat A lost {value:?}");
+        }
+
+        let index = vault.open_index_store().unwrap();
+        for (query, title) in [
+            ("jeruk-biru-42", "WP09 chat A"),
+            ("apel-merah-77", "WP09 chat B"),
+        ] {
+            // A raw FTS5 lookup: quote the term as a phrase (MCP search does this itself).
+            let hits = index.search(&format!("\"{query}\""), false, 10).unwrap();
+            assert!(!hits.is_empty(), "{query} not found right after import");
+            assert!(hits.iter().all(|h| h.title == title), "{query}");
+        }
+    }
+
     #[test]
     fn vault_routing_and_batch_authorization_preserve_partial_progress_and_report_expiry() {
-        use mind_place_security::vault::{CryptoVault, VaultManifest};
+        use abadika_security::vault::{CryptoVault, VaultManifest};
 
         let _serial = SELECTION_TESTS.lock().unwrap_or_else(|e| e.into_inner());
         clear_selections();
@@ -2606,7 +2766,9 @@ mod tests {
         .unwrap();
         let s0 = grant_selection(&zip_exp_0, lease.epoch()).unwrap();
         let s1 = grant_selection(&zip_exp_1, lease.epoch()).unwrap();
-        let exp_batch = run_import_batch_with_ttl(
+        let exp_job_ids = Mutex::new(Vec::<String>::new());
+        let exp_revoked = AtomicBool::new(false);
+        let exp_batch = run_import_batch_inner(
             &target,
             &security,
             lease,
@@ -2628,14 +2790,23 @@ mod tests {
             ],
             &|event| {
                 if event.phase == "finishing" {
-                    std::thread::sleep(Duration::from_millis(300));
+                    for job_id in exp_job_ids.lock().unwrap_or_else(|e| e.into_inner()).iter() {
+                        security.revoke_import_job(job_id).unwrap();
+                    }
+                    exp_revoked.store(true, Ordering::Release);
                 }
             },
             &AtomicBool::new(false),
-            Duration::from_millis(150),
+            CAPABILITY_TTL,
+            &|job_ids| {
+                *exp_job_ids.lock().unwrap_or_else(|e| e.into_inner()) =
+                    job_ids.iter().map(|id| (*id).to_owned()).collect();
+            },
         )
         .unwrap();
+        assert!(exp_revoked.load(Ordering::Acquire));
         assert_eq!(exp_batch.len(), 2);
+        assert!(exp_batch[0].ok);
         assert!(!exp_batch[1].ok);
         assert!(exp_batch[1].needs_confirmation_again);
         assert!(exp_batch[1]
@@ -2657,7 +2828,9 @@ mod tests {
             mid_zip.to_str().unwrap(),
         )
         .unwrap();
-        let mid_err = run_vault_import_with_ttl(
+        let mid_job_id = Mutex::new(None::<String>);
+        let mid_revoked = AtomicBool::new(false);
+        let mid_err = run_vault_import_inner(
             &vault,
             &write_gate,
             &security,
@@ -2671,13 +2844,24 @@ mod tests {
             },
             &|event| {
                 if event.phase == "publishing" && event.done == 0 {
-                    std::thread::sleep(Duration::from_millis(250));
+                    if let Some(job_id) = mid_job_id
+                        .lock()
+                        .unwrap_or_else(|e| e.into_inner())
+                        .as_deref()
+                    {
+                        security.revoke_import_job(job_id).unwrap();
+                        mid_revoked.store(true, Ordering::Release);
+                    }
                 }
             },
             &AtomicBool::new(false),
-            Duration::from_millis(80),
+            CAPABILITY_TTL,
+            &|job_id| {
+                *mid_job_id.lock().unwrap_or_else(|e| e.into_inner()) = Some(job_id.to_owned());
+            },
         )
         .unwrap_err();
+        assert!(mid_revoked.load(Ordering::Acquire));
         assert!(
             mid_err.starts_with("E_IMPORT_AUTH_EXPIRED"),
             "expected E_IMPORT_AUTH_EXPIRED, got {mid_err}"

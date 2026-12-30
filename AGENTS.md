@@ -30,7 +30,7 @@ Binding direction from the owner:
 
 - **Mind Place is the brain and the data; work runs in agents.** Do not add model execution, model comparison or agent orchestration to the app. Expose data and tools through MCP; ship agent-side skills where needed.
 - **Topic first.** The primary organizing object is the topic; a project is a topic that also carries work state. Scope curation, retrieval, Resume Packs and navigation by topic.
-- **Cloud tier reads the curated layer only**, never raw conversation hits. Tier is decided by transport and credential class, not by product name.
+- **Cloud tier reads curated notes first, and raw chats except the private ones** (MP-ADR-018 Amendments 1 and 2): a web app reads nothing until the owner confirms its sharing step; one private list covers every web app; the cloud tier never writes. Tier is decided by transport and credential class, not by product name.
 - **Curation runs in agent swarms outside the app.** Mind Place shards the work, issues narrow credentials and rejects curated items that cannot cite their evidence.
 - **Provider parity (2026-11-11).** Claude, ChatGPT and Gemini get the same capabilities: all can read and write, through one tool catalog and one conformance suite. Never branch engine behaviour on provider name, and never rely on a vendor client's own confirmation prompt as authorization. Whether a vendor client can actually connect or write is recorded in the Parity Matrix (`docs/MAIN-PLAN.md` §6) as `PASS`, `PROVIDER_BLOCKED`, `DEFERRED` (owner decision) or `NOT_RUN`. ChatGPT and Gemini hosted write are `DEFERRED`: the owner re-evaluates them in December 2026, and no ChatGPT or Gemini credential receives hosted-write grants until then. Local agents of every vendor, including Gemini CLI, write as before.
 - **Strict unlock is the default:** the owner password must cryptographically wrap the vault key.
@@ -86,7 +86,7 @@ Low-level Rust, compact binary derived formats, mmap, zero-copy parsing, SIMD/pa
 - Folder/project association never grants filesystem authority. All filesystem reads go through the approved-root permission boundary.
 - Mind Place starts locked when startup/unlock support exists. MCP, tunnel, folder scanning, archive disclosure, and privileged maintenance must remain unavailable until an authorized unlock epoch exists.
 - Never log, commit, expose in URLs, or pass via command line raw PINs/passwords, tunnel secrets, vault keys, or private corpus contents.
-- Automatic saving is opt-in and may inspect only the loaded ChatGPT DOM. It must never scroll, change scroll offsets, or load older history.
+- Automatic saving is opt-in **per provider** (ChatGPT, Claude, Gemini; each OFF by default, each requesting only its own optional origin; MP-ADR-019) and may inspect only the loaded conversation DOM of that provider. It must never scroll, change scroll offsets, or load older history.
 - Manual history scrolling is allowed only during an explicit Save job. Preserve bounded execution, progress, Stop & save, Cancel, identity/privacy checks, and partial-completeness reporting.
 - Keep extension permissions minimal. Required checks reject unconditional host access and content scripts.
 - Preserve unrelated working-tree changes and local user archives.

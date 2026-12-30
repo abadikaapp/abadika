@@ -188,7 +188,7 @@ impl StateStore {
         let parent = self.path.parent().ok_or(StateError::UnsafePath)?;
         let _privacy = if self.cipher_key.is_some() && parent.join("vault-v1.json").exists() {
             Some(
-                mind_place_security::vault_fence::VaultWriterFence::privacy(parent)
+                abadika_security::vault_fence::VaultWriterFence::privacy(parent)
                     .map_err(|_| StateError::Corrupt)?,
             )
         } else {

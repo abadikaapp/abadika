@@ -20,8 +20,8 @@ const out = path.join(root, 'outputs', 'mp-8l1');
 // MP_SMOKE_OUTPUT keeps archive paths short (capture file names are 64+64 hex characters,
 // so a deep checkout path can exceed MAX_PATH). Receipts still go to outputs/.
 const dataBase = process.env.MP_SMOKE_OUTPUT ? path.resolve(process.env.MP_SMOKE_OUTPUT) : path.join(root, 'outputs');
-const executable = path.join(root, 'release', 'win32-x64', 'mind-place.exe');
-const host = path.join(root, 'release', 'win32-x64', 'mind-place-capture-host.exe');
+const executable = path.join(root, 'release', 'win32-x64', 'abadika.exe');
+const host = path.join(root, 'release', 'win32-x64', 'abadika-capture-host.exe');
 const receiptPath = path.join(out, 'native-webview2-receipt.json');
 const checks = [];
 const pageErrors = [];
@@ -65,7 +65,7 @@ async function connectToNativeWebView(port) {
 function launch(archiveRoot, profile, port) {
   const env = {
     ...process.env,
-    MIND_PLACE_DATA_DIR: archiveRoot,
+    ABADIKA_DATA_DIR: archiveRoot,
     WEBVIEW2_USER_DATA_FOLDER: profile,
     WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-address=127.0.0.1 --remote-debugging-port=${port}`,
   };
@@ -86,7 +86,7 @@ async function closeApp() {
 try {
   assert.equal(process.platform, 'win32', 'This test only qualifies native Windows WebView2');
   fs.mkdirSync(out, { recursive: true });
-  assert.ok(fs.statSync(executable).isFile(), 'Missing packaged Mind Place executable');
+  assert.ok(fs.statSync(executable).isFile(), 'Missing packaged Abadika executable');
   assert.ok(fs.statSync(host).isFile(), 'Missing packaged capture host');
 
   // Existing production fixture saves two synthetic conversations and multiple
@@ -103,7 +103,7 @@ try {
     'Synthetic data root must remain beneath the isolated qualification output root');
   // Security and authoritative/index SQLite state live in the archive's
   // parent directory. Isolate that parent too, to avoid sharing test secrets
-  // across smoke runs or with any existing Mind Place process.
+  // across smoke runs or with any existing Abadika process.
   const testParent = fs.mkdtempSync(path.join(dataBase, 'l1-'));
   const archive = path.join(testParent, 'archive-v1');
   fs.renameSync(fixtureArchive, archive);
@@ -115,7 +115,7 @@ try {
   await connectToNativeWebView(basePort);
   const firstPaintMs = Math.round(performance.now() - start);
   const heading = await page.locator('#security-title').innerText();
-  assert.equal(heading, 'Protect Mind Place', 'Isolated test archive must be unconfigured');
+  assert.equal(heading, 'Protect Abadika', 'Isolated test archive must be unconfigured');
   record('packaged-native-startup', 'PASS', `Native WebView2 reached first-run gate in ${firstPaintMs} ms (instrumented); PID ${pid}`);
   record('locked-private-data', 'PASS', 'Navigation and archive content unavailable before first-run authorization');
   assert.equal(await page.locator('#knowledge-os-nav').count(), 0);
@@ -260,7 +260,7 @@ try {
   await connectToNativeWebView(basePort + 1);
   const restartMs = Math.round(performance.now() - secondStart);
   await run('locked-on-restart', async () => {
-    assert.equal(await page.locator('#security-title').innerText(), 'Unlock Mind Place');
+    assert.equal(await page.locator('#security-title').innerText(), 'Unlock Abadika');
     assert.equal(await page.locator('#knowledge-os-nav').count(), 0);
     return `Restarted locked in ${restartMs} ms (instrumented)`;
   });

@@ -4,14 +4,14 @@
 //! including attachments; encrypted readback must succeed before publication.
 use crate::vault_archive::VaultCaptureStore;
 use crate::vault_legacy_objects::{RawLegacyFile, RawLegacyInventory, RAW_MAP_ID};
-use mind_place_archive::{validate_capture, Capture, MAX_CAPTURE_BYTES};
-use mind_place_security::{
+use abadika_archive::{validate_capture, Capture, MAX_CAPTURE_BYTES};
+use abadika_security::{
     vault::{ContentKind, CryptoVault, RecoverySecret, VaultManifest},
     vault_migration::{ExplicitMigrationConsent, LegacyMigrationPreflight, MigrationCheckpoint},
     vault_storage::ImmutableVaultStorage,
     Result as SecResult, SecurityError, SecurityGate, UnlockLease,
 };
-use mind_place_state::{CipherKey, APPLICATION_ID, SCHEMA_VERSION};
+use abadika_state::{CipherKey, APPLICATION_ID, SCHEMA_VERSION};
 use rusqlite::{Connection, OpenFlags};
 use sha2::{Digest, Sha256};
 use std::{
@@ -149,11 +149,11 @@ impl LegacyEncryptedConversion<'_> {
         safe_regular(&path)?;
         let wal = stage.join(format!("{db_name}-wal"));
         if fs::symlink_metadata(&wal).is_ok() {
-            mind_place_security::vault_migration::validate_empty_sqlite_wal_sidecar(&wal)?;
+            abadika_security::vault_migration::validate_empty_sqlite_wal_sidecar(&wal)?;
         }
         let shm = stage.join(format!("{db_name}-shm"));
         if fs::symlink_metadata(&shm).is_ok() {
-            mind_place_security::vault_migration::validate_empty_sqlite_shm_sidecar(&shm)?;
+            abadika_security::vault_migration::validate_empty_sqlite_shm_sidecar(&shm)?;
         }
         let db = sql(Connection::open_with_flags(
             &path,
@@ -190,7 +190,7 @@ impl LegacyEncryptedConversion<'_> {
 
     fn quiesce_state_for_publication(&self, stage: &Path) -> SecResult<()> {
         self.gate.validate_lease(self.lease)?;
-        let fences = mind_place_security::vault_fence::acquire_existing_vault_fences(stage)?;
+        let fences = abadika_security::vault_fence::acquire_existing_vault_fences(stage)?;
         let archive_db = stage.join("archive-index.sqlite3");
         let quiesce_result = (|| -> SecResult<()> {
             self.quiesce_one_sqlite(stage, "state.sqlite3", b"state/sqlcipher/v1")?;
@@ -911,7 +911,7 @@ fn archive_current_snapshots(root: &Path) -> SecResult<Vec<(String, String)>> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use mind_place_state::StateStore;
+    use abadika_state::StateStore;
 
     #[test]
     fn rejects_changed_state_value_with_same_row_count() {

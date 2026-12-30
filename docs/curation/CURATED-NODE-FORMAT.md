@@ -49,7 +49,7 @@ Markdown stays available as a generated, read-only export of the accepted node s
 ## 4. How a run is carried
 
 Workers submit records with the local MCP tool `curation_submit(run_id, shard_id, records[])`
-(batches of up to 200 records). Mind Place appends them to that shard's op log inside its own
+(batches of up to 200 records). Abadika appends them to that shard's op log inside its own
 state; a worker can only write to the shard the plan assigned to it, so two workers never write
 the same stream. The orchestrator submits its reconcile records to the reserved shard
 `reconcile` and closes the run with `curation_submit(..., final=true)`.
@@ -74,7 +74,7 @@ Every line is one JSON object, at most 8 KiB, UTF-8, no comments.
 | Field | Rule |
 | --- | --- |
 | `op` | `upsert`, `patch`, `link`, `unlink`, `supersede`, `retire` |
-| `key` | `<topic>/<kind>/<slug>`; slug is lowercase ASCII `[a-z0-9-]{1,64}`. Deterministic from the title so two workers converge. Mind Place maps it to an internal node id. |
+| `key` | `<topic>/<kind>/<slug>`; slug is lowercase ASCII `[a-z0-9-]{1,64}`. Deterministic from the title so two workers converge. Abadika maps it to an internal node id. |
 | `kind` | `topic`, `entity`, `concept`, `decision`, `fact`, `question`, `task`, `event`, `artifact` (closed set) |
 | `title` | ≤ 120 chars |
 | `summary` | ≤ 400 chars in `brief`/`detailed`; `body` (≤ 4 KiB) only in `detailed` |
@@ -96,7 +96,7 @@ newer node carries B, and A stays visible as superseded.
 
 ## 6. Run flow
 
-1. **Plan (read-only MCP).** The orchestrator calls `curation_plan(topic, profile)`. Mind Place
+1. **Plan (read-only MCP).** The orchestrator calls `curation_plan(topic, profile)`. Abadika
    answers with a `run_id`, a deterministic shard list (source windows that match the topic, each
    bounded in size) and a compact **topic index** of existing nodes (`key`, `kind`, `title`,
    `rev`, `aliases`). Workers use the index to patch existing nodes instead of duplicating them.
@@ -104,7 +104,7 @@ newer node carries B, and A stays visible as superseded.
    `context_build`), and submits records for its own shard with `curation_submit`.
 3. **Reconcile (optional).** The orchestrator merges near-duplicates and adds cross-shard edges in
    the `reconcile` shard, then closes the run.
-4. **Ingest (Mind Place, deterministic).** Schema check → evidence gate (span exists, hash
+4. **Ingest (Abadika, deterministic).** Schema check → evidence gate (span exists, hash
    matches, verbatim quote in `exact`) → key resolution and alias merge → revision check
    (`base_rev` behind the current revision turns the patch into a pending conflict) → staged
    generation.
@@ -113,16 +113,16 @@ newer node carries B, and A stays visible as superseded.
 
 Release 2 accepts the same payload from the hosted Claude and Gemini apps over the remote gateway
 (`curate_topic`, `curate_active_chat`), so a chat can curate one topic or the active conversation.
-For the active chat, Mind Place first stores the excerpt the client sent as a new raw capture
+For the active chat, Abadika first stores the excerpt the client sent as a new raw capture
 revision, and the records must cite that revision. The ingest gate is shared.
 
 Release 1 also lets the hosted apps **read** the accepted curated layer (topics, nodes, edges,
-evidence excerpts) over the remote gateway. Raw archive search stays local-tier only.
+evidence excerpts) over the remote gateway. Only `Active` nodes and links between them are read remotely. Hosted apps may also search and read raw chats, except the ones the owner keeps private (MP-ADR-018 Amendment 1, layer 3, and Amendment 2); bulk packing and curation plans stay local-tier only.
 
 ## 7. Updating one node
 
 `patch` carries only changed fields plus `base_rev`. Example: the owner opens a node in the
-Constellation, chooses "refresh", and Mind Place issues a one-shard plan scoped to that node's
+Constellation, chooses "refresh", and Abadika issues a one-shard plan scoped to that node's
 evidence plus newer archive hits. A worker emits a `patch`, or a `supersede` when the decision
 changed. Old revisions remain readable for audit.
 
@@ -140,3 +140,9 @@ changed. Old revisions remain readable for audit.
 - A worker cannot cite a source the plan did not hand out, so a poisoned record cannot pull in
   unrelated private material.
 - Accepted nodes are `asserted_by=model` with the run id, model id and generation recorded.
+- Notes and links that rest on a forgotten chat are absent from every answer to a submission, as they
+  are from reads. A new item that overlaps with one is accepted like any other and left out when the
+  owner publishes, also when the chat was forgotten after the draft was staged. The stored record does
+  not change, operations that depend on the left-out one go with it, and the rest is published. The
+  review shows the owner a count and a general reason, without a title or key. The submitting app is
+  not told: that the item never appears is the only signal left, as when the owner discards a draft.

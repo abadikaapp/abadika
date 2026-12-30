@@ -1,8 +1,8 @@
 {
-  "name": "mind-place",
+  "name": "abadika",
   "private": true,
-  "license": "MIT",
-  "version": "0.2.5",
+  "license": "AGPL-3.0-or-later",
+  "version": "1.0.0",
   "type": "module",
   "scripts": {
     "dev": "node scripts/tauri.mjs dev",
@@ -14,7 +14,7 @@
     "verify:distribution-license": "node scripts/verify-release-license.mjs",
     "sanitize:import": "node scripts/import-sanitizer/cli.mjs",
     "test:web": "node --import tsx --test --test-concurrency=1 test/*.test.mjs test/*.test.ts",
-    "test:rust": "cargo test -p mind-place-archive -p mind-place-capture-host -p mind-place-security -p mind-place-state -p mind-place-index -p mind-place-integration -p mind-place-documents",
+    "test:rust": "cargo test -p abadika-archive -p abadika-capture-host -p abadika-security -p abadika-state -p abadika-index -p abadika-integration -p abadika-documents",
     "test": "npm run verify:repo && npm run test:web && npm run test:rust",
     "dist": "node scripts/tauri.mjs build",
     "dist:win": "node scripts/tauri.mjs build --bundles nsis",
@@ -24,16 +24,16 @@
   "dependencies": {
     "@tauri-apps/api": "^2.10.1",
     "dompurify": "^3.3.0",
-    "katex": "^0.16.25",
+    "katex": "^0.19.1",
     "marked": "^17.0.1"
   },
   "devDependencies": {
     "@playwright/test": "^1.64.1",
     "@tauri-apps/cli": "^2.10.1",
-    "@types/jsdom": "^27.0.0",
+    "@types/jsdom": "^28.0.3",
     "@types/katex": "^0.16.7",
     "@types/node": "^24.10.0",
-    "jsdom": "^27.2.0",
+    "jsdom": "^31.0.1",
     "tsx": "^4.20.6",
     "typescript": "^5.9.3",
     "vite": "^7.2.0"

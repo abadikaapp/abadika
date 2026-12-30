@@ -24,7 +24,7 @@ ROOT = Path(__file__).resolve().parents[2]
 
 
 class API:
-    repo = "KaisAbiyyi/mind-place"
+    repo = "abadikaapp/abadika"
 
     def __init__(self):
         self.data = {}

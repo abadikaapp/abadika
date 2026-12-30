@@ -7,9 +7,10 @@
 //! handle-relative NTFS open and enter 4D's immutable versioned object store.
 //! Real NTFS watcher-loss/race qualification is intentionally a 4L1 gate.
 use crate::{
-    DocumentMetadata, DocumentObjectStore, Result, StateError, StateStore, VirtualDocumentPath,
+    document_write_scope::DocumentWriteScope, DocumentMetadata, DocumentObjectStore,
+    DocumentStepTimings, Result, StateError, StateStore, StepClock, VirtualDocumentPath,
 };
-use mind_place_security::{vault::CryptoVault, SecurityGate, UnlockLease};
+use abadika_security::{vault::CryptoVault, SecurityGate, UnlockLease};
 use serde::Serialize;
 use std::sync::Arc;
 use std::{
@@ -118,6 +119,7 @@ pub struct DocumentScanner {
     policy: ScanPolicy,
     known: BTreeMap<String, BTreeSet<String>>,
     dirty: BTreeSet<String>,
+    timings: DocumentStepTimings,
 }
 
 impl DocumentScanner {
@@ -130,6 +132,7 @@ impl DocumentScanner {
             policy,
             known: BTreeMap::new(),
             dirty: BTreeSet::new(),
+            timings: DocumentStepTimings::default(),
         })
     }
 
@@ -149,6 +152,7 @@ impl DocumentScanner {
             policy,
             known: BTreeMap::new(),
             dirty: BTreeSet::new(),
+            timings: DocumentStepTimings::default(),
         })
     }
 
@@ -160,6 +164,10 @@ impl DocumentScanner {
             .ok_or(StateError::DocumentDenied)?;
         self.dirty.insert(root_id.to_owned());
         Ok(())
+    }
+    /// Step times of the last complete rescan; zero after a failed one.
+    pub fn last_timings(&self) -> DocumentStepTimings {
+        self.timings
     }
     pub fn needs_rescan(&self, root_id: &str) -> bool {
         self.dirty.contains(root_id) || !self.known.contains_key(root_id)
@@ -212,6 +220,7 @@ impl DocumentScanner {
         mut unlock_guard: impl FnMut() -> Result<()>,
     ) -> Result<ScanReport> {
         self.dirty.insert(root_id.to_owned());
+        self.timings = DocumentStepTimings::default();
         unlock_guard()?;
         let root = self
             .state
@@ -253,8 +262,16 @@ impl DocumentScanner {
         };
         let mut next = BTreeSet::new();
         let mut total_bytes = 0u64;
+        // One read-only authority connection for this rescan only. Each check
+        // is still a fresh autocommit statement; see `DocumentReadScope`.
+        let scope = self.state.document_read_scope()?;
+        // One write connection and one check per storage folder for this rescan
+        // only. Each file still has its own transaction; see `DocumentWriteScope`.
+        let mut writer = DocumentWriteScope::new();
         for segments in discovered {
+            let mut clock = StepClock::start();
             unlock_guard()?;
+            clock.lap(&mut writer.timings.permission_checks_ns);
             let path = VirtualDocumentPath::from_segments(root_id, &segments)?;
             let uri = path.to_uri();
             let mut file = match crate::ntfs::open_document(root_path, expected, &segments) {
@@ -287,7 +304,7 @@ impl DocumentScanner {
                     .unwrap_or(0),
                 changed_ns: 0, // NTFS change-time requires separate native qualification.
             };
-            let source = self.state.clone();
+            let scope = &scope;
             let root_id = root_id.to_owned();
             let probe = file.try_clone()?;
             let original_modified = attributes.modified().ok();
@@ -295,7 +312,7 @@ impl DocumentScanner {
             let original_size = metadata.byte_length;
             let mut check = || {
                 unlock_guard()?;
-                source
+                scope
                     .authorized_binding(&root_id)
                     .map_err(|_| StateError::DocumentDenied)?;
                 if crate::ntfs::root_identity(root_path)? != expected {
@@ -310,9 +327,15 @@ impl DocumentScanner {
                 }
                 Ok(())
             };
-            let receipt = self
-                .objects
-                .preserve(&uri, &metadata, &mut file, &mut check)?;
+            clock.lap(&mut writer.timings.open_source_ns);
+            let receipt = self.objects.preserve_in(
+                &mut writer,
+                Some(scope),
+                &uri,
+                &metadata,
+                &mut file,
+                &mut check,
+            )?;
             if receipt.new_version {
                 report.new_versions += 1;
             } else {
@@ -322,7 +345,7 @@ impl DocumentScanner {
         }
         unlock_guard()?;
         if crate::ntfs::root_identity(root_path)? != expected
-            || self.state.authorized_binding(root_id).ok() != Some(expected)
+            || scope.authorized_binding(root_id).ok() != Some(expected)
         {
             self.known.remove(root_id);
             return Err(StateError::DocumentDenied);
@@ -333,6 +356,7 @@ impl DocumentScanner {
             .map(|old| old.difference(&next).count())
             .unwrap_or(0);
         report.complete = true;
+        self.timings = writer.timings;
         self.known.insert(root_id.to_owned(), next);
         self.dirty.remove(root_id);
         Ok(report)

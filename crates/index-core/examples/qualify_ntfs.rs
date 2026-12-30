@@ -2,8 +2,8 @@
 //! Invoke through scripts/qualify-ntfs.ps1, not as a substitute for MP-4L2/4U.
 #[cfg(windows)]
 mod native {
-    use mind_place_index::{documents::DocumentIndex, IndexError};
-    use mind_place_state::{
+    use abadika_index::{documents::DocumentIndex, IndexError};
+    use abadika_state::{
         DocumentScanner, ScanPolicy, StateError, StateStore, VirtualDocumentPath, WatchEvent,
     };
     use rusqlite::Connection;
@@ -191,7 +191,7 @@ mod native {
         let f = Fixture::new();
         fs::write(f.root.join("before.md"), "originalcanary").unwrap();
         f.refresh();
-        let objects = mind_place_state::DocumentObjectStore::open(f.state.clone()).unwrap();
+        let objects = abadika_state::DocumentObjectStore::open(f.state.clone()).unwrap();
         let old_uri = f.uri(&["before.md"]);
         let old = objects
             .current_version(&old_uri, || Ok(()))

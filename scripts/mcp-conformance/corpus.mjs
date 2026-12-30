@@ -65,7 +65,7 @@ export function hostRoundtrip(host, archiveRoot, request) {
   prefix.writeUInt32LE(body.length);
   const result = spawnSync(host, [ORIGIN], {
     input: Buffer.concat([prefix, body]),
-    env: { ...process.env, MIND_PLACE_DATA_DIR: archiveRoot },
+    env: { ...process.env, ABADIKA_DATA_DIR: archiveRoot },
     windowsHide: true,
     timeout: 60000,
     maxBuffer: 16 * 1024 * 1024,

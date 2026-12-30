@@ -1,16 +1,13 @@
 //! Rebuildable, non-authoritative archive search projection.
 //! Every durable source ID is registered in state.sqlite3, never assigned by this DB.
-use mind_place_archive::{
-    ArchiveStore, Capture, Conversation, ConversationSummary, SnapshotSummary,
-};
-use mind_place_security::vault_fence::VaultWriterFence;
-use mind_place_state::{CipherKey, SourceDescriptor, SourceKey, StateStore};
-use rusqlite::{
-    params, Connection, OpenFlags, OptionalExtension, Transaction, TransactionBehavior,
-};
+use abadika_archive::{ArchiveStore, Capture, Conversation, ConversationSummary, SnapshotSummary};
+use abadika_security::vault_fence::VaultWriterFence;
+use abadika_state::{CipherKey, SourceDescriptor, SourceKey, StateStore};
+use rusqlite::{params, Connection, OpenFlags, Transaction, TransactionBehavior};
 use serde::Serialize;
 use sha2::{Digest, Sha256};
 use std::{
+    collections::{BTreeMap, BTreeSet},
     fs,
     ops::{Deref, DerefMut},
     path::{Path, PathBuf},
@@ -40,11 +37,11 @@ pub(crate) fn namespace_for_provider(provider: &str) -> Option<&'static str> {
 /// match saved chats to a client's read grants; it is never shown to people.
 pub fn conversation_source_id(provider: &str, conversation_id: &str) -> Option<String> {
     let namespace = namespace_for_provider(provider)?;
-    mind_place_state::canonical_source_id(&mind_place_state::SourceDescriptor {
+    abadika_state::canonical_source_id(&abadika_state::SourceDescriptor {
         provider,
         source_namespace: namespace,
         source_kind: "conversation",
-        key: mind_place_state::SourceKey::External(conversation_id),
+        key: abadika_state::SourceKey::External(conversation_id),
     })
     .ok()
 }
@@ -77,12 +74,15 @@ mod vault_legacy_objects;
 pub mod vault_online_backup;
 #[cfg(feature = "sqlcipher-preview")]
 pub mod vault_owner_migration;
+#[cfg(feature = "sqlcipher-preview")]
+pub mod vault_state_migration;
 pub use context::{
     ContextBudget, ContextExcerpt, ContextGroup, ContextPack, ContextPreset, ContextRequest,
 };
 pub mod retrieval;
 pub use fetch::{
     FetchBudget, FetchCursor, FetchGranularity, FetchRequest, FetchResponse, FetchSegment,
+    VerifiedIndexedCapture,
 };
 pub use graph::{
     GraphEdge, GraphEvidence, GraphKind, GraphNode, GraphNodeRef, GraphOrigin, GraphProjection,
@@ -111,14 +111,14 @@ pub enum IndexError {
     #[error("index I/O: {0}")]
     Io(#[from] std::io::Error),
     #[error("index SQLite: {0}")]
-    Sql(#[from] rusqlite::Error),
+    Sql(#[source] rusqlite::Error),
     #[error("archive: {0}")]
-    Archive(#[from] mind_place_archive::ArchiveError),
+    Archive(#[from] abadika_archive::ArchiveError),
     #[error("authority: {0}")]
-    State(#[from] mind_place_state::StateError),
+    State(#[from] abadika_state::StateError),
     #[error("unsafe index path")]
     UnsafePath,
-    #[error("not a Mind Place derived index")]
+    #[error("not an Abadika derived index")]
     ForeignDatabase,
     #[error("unknown or damaged derived index; remove the disposable file to rebuild")]
     InvalidIndex,
@@ -132,13 +132,20 @@ pub enum IndexError {
     StaleGeneration,
 }
 
+impl From<rusqlite::Error> for IndexError {
+    fn from(error: rusqlite::Error) -> Self {
+        abadika_state::report_damage(&error);
+        Self::Sql(error)
+    }
+}
+
 impl IndexError {
     pub fn code(&self) -> &'static str {
         match self {
             Self::Io(_) => "MP_INDEX_IO",
             Self::Sql(_) => "MP_INDEX_SQL",
             Self::Archive(_) => "MP_INDEX_ARCHIVE",
-            Self::State(mind_place_state::StateError::MigrationRequired { .. }) => {
+            Self::State(abadika_state::StateError::MigrationRequired { .. }) => {
                 "MP_STATE_MIGRATION_REQUIRED"
             }
             Self::State(_) => "MP_INDEX_AUTHORITY",
@@ -160,11 +167,56 @@ pub(crate) trait CaptureArchiveReader {
     fn list_captures(&self) -> Result<Vec<ConversationSummary>>;
     fn read_capture(&self, id: &str, revision: Option<&str>) -> Result<Conversation>;
     fn capture_snapshots(&self, id: &str) -> Result<Vec<SnapshotSummary>>;
+    /// Every visible chat (or only `only`) with its stored copies and the one
+    /// that is shown. The vault answers from its catalog without decrypting.
+    fn inventory(&self, only: Option<&str>) -> Result<Vec<ArchiveInventory>> {
+        let mut out = Vec::new();
+        for summary in self.list_captures()? {
+            if only.is_some_and(|id| id != summary.id) {
+                continue;
+            }
+            let current = self.read_capture(&summary.id, None)?.snapshot_id;
+            let snapshots = self
+                .capture_snapshots(&summary.id)?
+                .into_iter()
+                .map(|snapshot| snapshot.snapshot_id)
+                .collect();
+            out.push(ArchiveInventory {
+                archive_id: summary.id,
+                provider: summary.provider,
+                conversation_id: summary.conversation_id,
+                current,
+                snapshots,
+            });
+        }
+        Ok(out)
+    }
     /// MP-9C: the source authority that index-derived disclosure (context,
     /// inspection) must consult before using a possibly stale FTS hit. The
     /// legacy plaintext reader has none here; the desktop and MCP boundaries
     /// refuse legacy archive access while plaintext state holds a tombstone.
     fn source_authority(&self) -> Result<Option<StateStore>>;
+}
+
+/// What the archive holds for one chat: identities only, no content.
+#[derive(Clone, Debug)]
+pub(crate) struct ArchiveInventory {
+    pub archive_id: String,
+    pub provider: String,
+    pub conversation_id: String,
+    /// The copy that is shown.
+    pub current: String,
+    pub snapshots: BTreeSet<String>,
+}
+
+#[derive(Clone, Copy)]
+enum IndexPass<'a> {
+    /// Compare every chat; read only the copies the index does not have.
+    Changed,
+    /// The same for one chat that was just saved.
+    One(&'a str),
+    /// Start again from the archive.
+    Rebuild,
 }
 
 /// MP-9C: current source authority for index-derived disclosure. The derived
@@ -271,6 +323,9 @@ impl CaptureArchiveReader for vault_archive::VaultCaptureStore {
     fn capture_snapshots(&self, id: &str) -> Result<Vec<SnapshotSummary>> {
         vault_archive::VaultCaptureStore::snapshots(self, id)
     }
+    fn inventory(&self, only: Option<&str>) -> Result<Vec<ArchiveInventory>> {
+        vault_archive::VaultCaptureStore::inventory_for_index(self, only)
+    }
     fn source_authority(&self) -> Result<Option<StateStore>> {
         Ok(Some(self.open_state_store()?))
     }
@@ -321,6 +376,18 @@ pub struct SearchHit {
     pub title: String,
     pub snippet: String,
     pub score: f64,
+}
+
+#[derive(Clone, Debug, Serialize, PartialEq, Eq)]
+pub struct CurrentRevisionRef {
+    pub source_id: String,
+    pub archive_id: String,
+    pub snapshot_id: String,
+    pub provider: String,
+    pub conversation_id: String,
+    pub title: String,
+    pub captured_at: String,
+    pub completeness: String,
 }
 
 fn safe_path(path: &Path) -> Result<()> {
@@ -406,8 +473,8 @@ impl IndexStore {
     pub fn open_encrypted(
         path: impl AsRef<Path>,
         raw_key: [u8; 32],
-        gate: &mind_place_security::SecurityGate,
-        lease: mind_place_security::UnlockLease,
+        gate: &abadika_security::SecurityGate,
+        lease: abadika_security::UnlockLease,
     ) -> Result<Self> {
         Self::open_internal(path, Some(CipherKey::new(raw_key, gate, lease)))
     }
@@ -415,6 +482,20 @@ impl IndexStore {
         path: impl AsRef<Path>,
         cipher_key: Option<std::sync::Arc<CipherKey>>,
     ) -> Result<Self> {
+        let opened = Self::open_checked(path, cipher_key);
+        if matches!(
+            opened,
+            Err(IndexError::InvalidIndex | IndexError::ForeignDatabase)
+        ) {
+            abadika_security::report_database_damage();
+        }
+        opened
+    }
+    fn open_checked(
+        path: impl AsRef<Path>,
+        cipher_key: Option<std::sync::Arc<CipherKey>>,
+    ) -> Result<Self> {
+        let reports = abadika_security::database_damage_reports();
         let path = path.as_ref().to_owned();
         let parent = path.parent().ok_or(IndexError::UnsafePath)?;
         safe_path(parent)?;
@@ -437,6 +518,18 @@ impl IndexStore {
             )?;
             if let Some(key) = cipher_key.as_ref() {
                 key.unlock(&ro)?;
+            }
+            // Scanned in full earlier in this unlock: the key, application ID,
+            // version and schema hash are still checked on every open.
+            if cipher_key
+                .as_ref()
+                .is_some_and(|key| key.scan_passed(&path))
+            {
+                let version: i64 = ro.query_row("PRAGMA user_version", [], |r| r.get(0))?;
+                verify(&ro, false)?;
+                if version == SCHEMA_VERSION {
+                    return Ok(Self { path, cipher_key });
+                }
             }
             verify(&ro, true)?;
         }
@@ -485,6 +578,9 @@ impl IndexStore {
             }
         }
         verify(&db, false)?;
+        if let Some(key) = cipher_key.as_ref() {
+            key.record_scan(&path, reports);
+        }
         Ok(Self { path, cipher_key })
     }
 
@@ -623,7 +719,7 @@ impl IndexStore {
         authority: &StateStore,
         mut check: impl FnMut() -> Result<()>,
     ) -> Result<IndexStats> {
-        self.index(archive, authority, false, &mut check)
+        self.index(archive, authority, IndexPass::Changed, &mut check)
     }
 
     #[cfg(feature = "sqlcipher-preview")]
@@ -633,7 +729,20 @@ impl IndexStore {
         authority: &StateStore,
         mut check: impl FnMut() -> Result<()>,
     ) -> Result<IndexStats> {
-        self.index(archive, authority, false, &mut check)
+        self.index(archive, authority, IndexPass::Changed, &mut check)
+    }
+
+    /// Bring the index up to date for one chat that was just saved. Other chats
+    /// are left as they are, except that forgotten ones are always removed.
+    #[cfg(feature = "sqlcipher-preview")]
+    pub fn sync_vault_chat_with_check(
+        &self,
+        archive: &vault_archive::VaultCaptureStore,
+        authority: &StateStore,
+        archive_id: &str,
+        mut check: impl FnMut() -> Result<()>,
+    ) -> Result<IndexStats> {
+        self.index(archive, authority, IndexPass::One(archive_id), &mut check)
     }
 
     #[cfg(feature = "sqlcipher-preview")]
@@ -643,7 +752,7 @@ impl IndexStore {
         authority: &StateStore,
         mut check: impl FnMut() -> Result<()>,
     ) -> Result<IndexStats> {
-        self.index(archive, authority, true, &mut check)
+        self.index(archive, authority, IndexPass::Rebuild, &mut check)
     }
 
     pub fn rebuild(&self, archive: &ArchiveStore, authority: &StateStore) -> Result<IndexStats> {
@@ -656,22 +765,27 @@ impl IndexStore {
         authority: &StateStore,
         mut check: impl FnMut() -> Result<()>,
     ) -> Result<IndexStats> {
-        self.index(archive, authority, true, &mut check)
+        self.index(archive, authority, IndexPass::Rebuild, &mut check)
     }
 
     fn index(
         &self,
         archive: &impl CaptureArchiveReader,
         authority: &StateStore,
-        rebuild: bool,
+        pass: IndexPass<'_>,
         check: &mut impl FnMut() -> Result<()>,
     ) -> Result<IndexStats> {
         check()?;
+        let only = match pass {
+            IndexPass::One(archive_id) => Some(archive_id),
+            IndexPass::Changed | IndexPass::Rebuild => None,
+        };
         // Acquire/validate the full conversation list before starting a mutation.
-        let conversations = archive.list_captures()?;
+        let inventory = archive.inventory(only)?;
+        let registered = authority.registered_source_ids()?;
         let mut db = self.connection()?;
         let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
-        if rebuild {
+        if matches!(pass, IndexPass::Rebuild) {
             tx.execute("DELETE FROM revisions", [])?;
         }
         let generation: i64 = tx.query_row(
@@ -680,86 +794,120 @@ impl IndexStore {
             |r| r.get(0),
         )?;
         let generation = generation.checked_add(1).ok_or(IndexError::InvalidIndex)?;
+        // What is indexed now: (chat, copy) -> shown. Compared with the archive
+        // BEFORE anything is decrypted, so an unchanged chat costs no read.
+        let mut indexed = BTreeMap::<String, BTreeMap<String, bool>>::new();
+        {
+            let mut statement = tx.prepare(
+                "SELECT source_id,snapshot_id,is_current FROM revisions
+                 WHERE ?1 IS NULL OR archive_id=?1",
+            )?;
+            let mut rows = statement.query([only])?;
+            while let Some(row) = rows.next()? {
+                indexed
+                    .entry(row.get(0)?)
+                    .or_default()
+                    .insert(row.get(1)?, row.get(2)?);
+            }
+        }
         let mut inserted = 0;
-        for summary in conversations {
+        let mut changed = BTreeSet::<String>::new();
+        for chat in inventory {
             check()?;
-            let selected = archive.read_capture(&summary.id, None)?;
             let namespace =
-                namespace_for_provider(&summary.provider).ok_or(IndexError::InvalidEvidence)?;
-            if selected.capture.provider != summary.provider
-                || selected.capture.conversation_id != summary.conversation_id
-                || mind_place_archive::archive_id(&summary.provider, &summary.conversation_id)
-                    != summary.id
+                namespace_for_provider(&chat.provider).ok_or(IndexError::InvalidEvidence)?;
+            if abadika_archive::archive_id(&chat.provider, &chat.conversation_id) != chat.archive_id
+                || !chat.snapshots.contains(&chat.current)
             {
                 return Err(IndexError::InvalidEvidence);
             }
             // An explicit provider-local namespace avoids cross-provider identity
             // collisions without pretending an unobserved account ID exists.
-            let source_id = authority.register_source(&SourceDescriptor {
-                provider: &summary.provider,
+            let source = SourceDescriptor {
+                provider: &chat.provider,
                 source_namespace: namespace,
                 source_kind: "conversation",
-                key: SourceKey::External(&summary.conversation_id),
-            })?;
-            let snapshots = archive.capture_snapshots(&summary.id)?;
-            if !snapshots
-                .iter()
-                .any(|r| r.snapshot_id == selected.snapshot_id)
-            {
-                return Err(IndexError::InvalidEvidence);
+                key: SourceKey::External(&chat.conversation_id),
+            };
+            let source_id = abadika_state::canonical_source_id(&source)?;
+            if !registered.contains(&source_id) {
+                authority.register_source(&source)?;
             }
-            for revision in snapshots {
-                check()?;
-                let current = i64::from(revision.snapshot_id == selected.snapshot_id);
-                let known: bool = tx
-                    .query_row(
-                        "SELECT 1 FROM revisions WHERE source_id=?1 AND snapshot_id=?2",
-                        params![source_id, revision.snapshot_id],
-                        |_| Ok(()),
-                    )
-                    .optional()?
-                    .is_some();
-                if known {
-                    tx.execute(
-                        "UPDATE revisions SET seen_generation=?3,is_current=?4
-                         WHERE source_id=?1 AND snapshot_id=?2",
-                        params![source_id, revision.snapshot_id, generation, current],
-                    )?;
-                    continue;
+            let mut known = indexed.remove(&source_id).unwrap_or_default();
+            for snapshot_id in &chat.snapshots {
+                let current = *snapshot_id == chat.current;
+                match known.remove(snapshot_id) {
+                    Some(shown) if shown == current => continue,
+                    Some(_) => {
+                        tx.execute(
+                            "UPDATE revisions SET is_current=?3
+                             WHERE source_id=?1 AND snapshot_id=?2",
+                            params![source_id, snapshot_id, i64::from(current)],
+                        )?;
+                    }
+                    None => {
+                        check()?;
+                        let stored = archive.read_capture(&chat.archive_id, Some(snapshot_id))?;
+                        let capture = &stored.capture;
+                        verify_snapshot(capture, snapshot_id)?;
+                        if capture.conversation_id != chat.conversation_id
+                            || capture.provider != chat.provider
+                        {
+                            return Err(IndexError::InvalidEvidence);
+                        }
+                        tx.execute(
+                            "INSERT INTO revisions(source_id,archive_id,snapshot_id,provider,
+                             conversation_id,title,source_url,captured_at,completeness,
+                             is_current,seen_generation)
+                             VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11)",
+                            params![
+                                source_id,
+                                chat.archive_id,
+                                snapshot_id,
+                                capture.provider,
+                                capture.conversation_id,
+                                capture.title,
+                                capture.source_url,
+                                capture.captured_at,
+                                capture.completeness,
+                                i64::from(current),
+                                generation
+                            ],
+                        )?;
+                        insert_capture(&tx, &source_id, snapshot_id, capture)?;
+                        inserted += 1;
+                    }
                 }
-                let snapshot = if current == 1 {
-                    selected.clone()
-                } else {
-                    archive.read_capture(&summary.id, Some(&revision.snapshot_id))?
-                };
-                verify_snapshot(&snapshot.capture, &revision.snapshot_id)?;
-                if snapshot.capture.conversation_id != summary.conversation_id
-                    || snapshot.capture.provider != summary.provider
-                {
-                    return Err(IndexError::InvalidEvidence);
-                }
-                tx.execute(
-                    "INSERT INTO revisions(source_id,archive_id,snapshot_id,provider,
-                     conversation_id,title,source_url,captured_at,completeness,is_current,seen_generation)
-                     VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11)",
-                    params![
-                        source_id, summary.id, revision.snapshot_id,
-                        snapshot.capture.provider, snapshot.capture.conversation_id,
-                        snapshot.capture.title, snapshot.capture.source_url,
-                        snapshot.capture.captured_at, snapshot.capture.completeness,
-                        current, generation
-                    ],
-                )?;
-                insert_capture(&tx, &source_id, &revision.snapshot_id, &snapshot.capture)?;
-                inserted += 1;
+                changed.insert(source_id.clone());
+            }
+            if !known.is_empty() {
+                indexed.insert(source_id, known);
             }
         }
-        // Prune only derived rows. The archive and authoritative identities remain intact.
-        tx.execute(
-            "DELETE FROM revisions WHERE seen_generation != ?1",
-            [generation],
-        )?;
-        graph::refresh_archive_graph(&tx)?;
+        // Prune only derived rows. The archive and authoritative identities
+        // remain intact. What is left in `indexed` is no longer in the archive
+        // (or no longer visible).
+        for (source_id, snapshots) in &indexed {
+            for snapshot_id in snapshots.keys() {
+                tx.execute(
+                    "DELETE FROM revisions WHERE source_id=?1 AND snapshot_id=?2",
+                    params![source_id, snapshot_id],
+                )?;
+            }
+            changed.insert(source_id.clone());
+        }
+        // Ask the authority again, last: a chat forgotten while this ran, or one
+        // this pass did not look at, leaves in this same transaction.
+        for source_id in authority.redacted_source_ids()? {
+            if tx.execute("DELETE FROM revisions WHERE source_id=?1", [&source_id])? > 0 {
+                changed.insert(source_id);
+            }
+        }
+        if matches!(pass, IndexPass::Rebuild) {
+            graph::refresh_archive_graph(&tx)?;
+        } else {
+            graph::update_archive_graph(&tx, &changed)?;
+        }
         tx.execute(
             "UPDATE index_meta SET value=?1 WHERE key='generation'",
             [generation.to_string()],
@@ -831,6 +979,53 @@ impl IndexStore {
             }
         }
         Ok(hits)
+    }
+
+    /// Resolves current indexed revision metadata for the specified visible
+    /// sources, failing closed if any hidden source remains in the index.
+    pub fn current_revisions_for_sources(
+        &self,
+        source_ids: &[String],
+        visible: &mut (impl SourceVisibility + ?Sized),
+    ) -> Result<Vec<CurrentRevisionRef>> {
+        let db = self.connection()?;
+        assert_projection_current(&db, visible)?;
+        if source_ids.is_empty() {
+            return Ok(Vec::new());
+        }
+        let json = serde_json::to_string(source_ids).map_err(|_| IndexError::InvalidQuery)?;
+        let mut statement = db.prepare(
+            "SELECT source_id, archive_id, snapshot_id, provider, conversation_id,
+                    title, captured_at, completeness
+             FROM revisions
+             WHERE is_current = 1
+               AND source_id IN (SELECT value FROM json_each(?1))
+             ORDER BY source_id, snapshot_id",
+        )?;
+        let rows = statement.query_map([&json], |row| {
+            Ok(CurrentRevisionRef {
+                source_id: row.get(0)?,
+                archive_id: row.get(1)?,
+                snapshot_id: row.get(2)?,
+                provider: row.get(3)?,
+                conversation_id: row.get(4)?,
+                title: row.get(5)?,
+                captured_at: row.get(6)?,
+                completeness: row.get(7)?,
+            })
+        })?;
+        let mut out = Vec::new();
+        let mut seen = std::collections::HashSet::new();
+        for item in rows {
+            let item = item?;
+            if !visible.is_visible(&item.source_id)? {
+                return Err(IndexError::StaleGeneration);
+            }
+            if seen.insert(item.source_id.clone()) {
+                out.push(item);
+            }
+        }
+        Ok(out)
     }
 }
 

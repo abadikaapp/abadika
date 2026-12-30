@@ -1,43 +1,52 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod app_log;
+mod auto_lock;
+mod autostart;
 #[cfg(windows)]
 mod browser_registration;
+mod cloud_gateway;
+mod constellation_commands;
+mod document_picker;
 mod document_refresh;
 mod forget_commands;
 mod hosted_tunnel;
 mod import_commands;
 mod mcp_commands;
 mod native_capture_ipc;
+mod search_state;
+mod sign_in_notice;
+mod startup;
+mod state_migration_commands;
+mod storage_use;
+mod tray;
 mod vault_commands;
 
 use document_refresh::DocumentRefreshRegistry;
 
-use mind_place_archive::{
+use abadika_archive::{
     ArchiveStore, AssetResult, Conversation, ConversationSummary, ExportResult,
     GenericImportReceipt, ImportReceipt, SnapshotSummary, NATIVE_HOST_NAME,
 };
-use mind_place_index::documents::{
-    DocumentHit, DocumentIndex, DocumentIndexReport, DocumentPreview,
+use abadika_index::documents::{DocumentHit, DocumentIndex, DocumentIndexReport, DocumentPreview};
+use abadika_index::{
+    vault_archive::{MemoryEvidenceChat, VaultCaptureStore},
+    ContextInspection, ContextPack, ContextRequest, FetchInspection, FetchRequest, FetchResponse,
+    GraphDirection, GraphKind, GraphNeighborhoodRequest, GraphNodeRef, IndexError, IndexStats,
+    IndexStore, RetrievalRequest, RetrievalResponse, SearchHit, SearchInspection,
 };
-use mind_place_index::{
-    vault_archive::VaultCaptureStore, ContextInspection, ContextPack, ContextRequest,
-    FetchInspection, FetchRequest, FetchResponse, GraphDirection, GraphKind,
-    GraphNeighborhoodRequest, GraphNodeRef, IndexError, IndexStats, IndexStore, RetrievalRequest,
-    RetrievalResponse, SearchHit, SearchInspection,
-};
-use mind_place_integration::transport::LocalMcpServer;
-use mind_place_security::{SecurityError, SecurityGate, SecurityStatus, UnlockLease};
-use mind_place_state::{DocumentRoot, MemoryInspectionDetail, RankedClaim, StateStore};
+use abadika_integration::transport::LocalMcpServer;
+use abadika_security::{SecurityError, SecurityGate, SecurityStatus, UnlockLease};
+use abadika_state::{DocumentRoot, MemoryInspectionDetail, RankedClaim, StateStore};
 use serde::Serialize;
 use std::{
-    io::Write,
     path::{Path, PathBuf},
     sync::{
         atomic::{AtomicBool, Ordering},
         Arc, Mutex,
     },
 };
-use tauri::{Manager, State};
+use tauri::{Emitter, Manager, State};
 use zeroize::Zeroizing;
 
 #[derive(Clone)]
@@ -64,6 +73,11 @@ struct AppState {
     document_refresh: Arc<DocumentRefreshRegistry>,
     mcp: Arc<Mutex<Option<LocalMcpServer>>>,
     hosted: Arc<Mutex<Option<hosted_tunnel::HostedTunnel>>>,
+    // MP-R1-WP08 cloud-tier gateway session (listener + contained Funnel).
+    gateway: Arc<Mutex<Option<cloud_gateway::GatewaySession>>>,
+    // One authorization core per public name; keeps owner-only breakers.
+    gateway_oauth: Arc<Mutex<Option<Arc<abadika_integration::oauth::OAuthCore>>>>,
+    gateway_sessions: Arc<std::sync::atomic::AtomicU64>,
     // Cancel flag of the owner import running in this process (MP-IMPORT-APP-01).
     running_import: import_commands::RunningImport,
     // One-dialog-at-a-time gate for native import picker G6.
@@ -76,6 +90,13 @@ struct AppState {
 }
 
 #[derive(Serialize)]
+struct OtherInstallInfo {
+    browser: String,
+    /// Opaque: names the exact state a confirmation applies to.
+    token: String,
+}
+
+#[derive(Serialize)]
 struct SetupInfo {
     archive_path: String,
     extension_path: String,
@@ -83,6 +104,8 @@ struct SetupInfo {
     extension_id: String,
     native_host_name: String,
     registered_browsers: Vec<String>,
+    /// Browsers connected to another Abadika that the owner may replace.
+    other_installs: Vec<OtherInstallInfo>,
     platform: String,
     legacy_available: bool,
 }
@@ -130,7 +153,7 @@ fn owner_vault(state: &AppState) -> Option<Arc<VaultCaptureStore>> {
 fn open_owner_state(
     vault: &Option<Arc<VaultCaptureStore>>,
     path: &Path,
-) -> mind_place_index::Result<StateStore> {
+) -> abadika_index::Result<StateStore> {
     match vault {
         Some(vault) => vault.open_state_store(),
         None => Ok(StateStore::open(path)?),
@@ -140,7 +163,7 @@ fn open_owner_state(
 fn open_owner_index(
     vault: &Option<Arc<VaultCaptureStore>>,
     path: &Path,
-) -> mind_place_index::Result<IndexStore> {
+) -> abadika_index::Result<IndexStore> {
     match vault {
         Some(vault) => vault.open_index_store(),
         None => IndexStore::open(path),
@@ -150,7 +173,7 @@ fn open_owner_index(
 fn open_owner_document_index(
     vault: &Option<Arc<VaultCaptureStore>>,
     path: &Path,
-) -> mind_place_index::Result<DocumentIndex> {
+) -> abadika_index::Result<DocumentIndex> {
     match vault {
         Some(vault) => vault.open_document_index(),
         None => DocumentIndex::open(path),
@@ -163,7 +186,7 @@ fn open_owner_document_index(
 /// archive's own read fence; a source redaction cannot commit meanwhile.
 fn disclosure_fence(
     vault: &Option<Arc<VaultCaptureStore>>,
-) -> mind_place_index::Result<Option<mind_place_security::vault_fence::PrivacyReadGuard>> {
+) -> abadika_index::Result<Option<abadika_security::vault_fence::PrivacyReadGuard>> {
     vault
         .as_ref()
         .map(|vault| vault.disclosure_fence())
@@ -223,7 +246,7 @@ fn finish_unlocked(state: &AppState, lease: UnlockLease) -> Result<(), String> {
 }
 
 async fn blocking<T: Send + 'static>(
-    operation: impl FnOnce() -> mind_place_archive::Result<T> + Send + 'static,
+    operation: impl FnOnce() -> abadika_archive::Result<T> + Send + 'static,
 ) -> Result<T, String> {
     tauri::async_runtime::spawn_blocking(operation)
         .await
@@ -233,7 +256,7 @@ async fn blocking<T: Send + 'static>(
 
 async fn vaulted_blocking<T: Send + 'static>(
     state: &AppState,
-    operation: impl FnOnce(Arc<VaultCaptureStore>) -> mind_place_index::Result<T> + Send + 'static,
+    operation: impl FnOnce(Arc<VaultCaptureStore>) -> abadika_index::Result<T> + Send + 'static,
 ) -> Result<Option<T>, String> {
     let adapter = state
         .vault
@@ -258,7 +281,7 @@ async fn vaulted_blocking<T: Send + 'static>(
 
 async fn gated_blocking<T: Send + 'static>(
     state: &AppState,
-    operation: impl FnOnce() -> mind_place_archive::Result<T> + Send + 'static,
+    operation: impl FnOnce() -> abadika_archive::Result<T> + Send + 'static,
 ) -> Result<T, String> {
     let lease = begin_unlocked(state)?;
     let result = blocking(operation).await?;
@@ -268,7 +291,7 @@ async fn gated_blocking<T: Send + 'static>(
 
 async fn index_task<T: Send + 'static>(
     state: &AppState,
-    operation: impl FnOnce(UnlockLease, SecurityGate) -> mind_place_index::Result<T> + Send + 'static,
+    operation: impl FnOnce(UnlockLease, SecurityGate) -> abadika_index::Result<T> + Send + 'static,
 ) -> Result<T, String> {
     let lease = begin_unlocked(state)?;
     let security = state.security.clone();
@@ -280,12 +303,14 @@ async fn index_task<T: Send + 'static>(
     Ok(result)
 }
 
+use search_state::SEARCH;
+
 fn serialized_archive_index_writer<T>(
     gate: &Mutex<()>,
     security: &SecurityGate,
     lease: UnlockLease,
-    operation: impl FnOnce() -> mind_place_index::Result<T>,
-) -> mind_place_index::Result<T> {
+    operation: impl FnOnce() -> abadika_index::Result<T>,
+) -> abadika_index::Result<T> {
     let _guard = gate.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
     security
         .validate_lease(lease)
@@ -304,18 +329,20 @@ fn read_pruning_stale_projection<T>(
     write_gate: &Mutex<()>,
     security: &SecurityGate,
     lease: UnlockLease,
-    read: impl Fn() -> mind_place_index::Result<T>,
-) -> mind_place_index::Result<T> {
+    read: impl Fn() -> abadika_index::Result<T>,
+) -> abadika_index::Result<T> {
     match read() {
         Err(IndexError::StaleGeneration) if vault.is_some() => {
             serialized_archive_index_writer(write_gate, security, lease, || {
                 let archive = vault.as_ref().ok_or(IndexError::Revoked)?;
                 let authority = open_owner_state(vault, state_path)?;
                 let index = open_owner_index(vault, index_path)?;
-                index.sync_vault_with_check(archive, &authority, || {
-                    security
-                        .validate_lease(lease)
-                        .map_err(|_| IndexError::Revoked)
+                SEARCH.update(true, || {
+                    index.sync_vault_with_check(archive, &authority, || {
+                        security
+                            .validate_lease(lease)
+                            .map_err(|_| IndexError::Revoked)
+                    })
                 })?;
                 Ok(())
             })?;
@@ -328,7 +355,7 @@ fn read_pruning_stale_projection<T>(
 #[cfg(test)]
 mod legacy_redaction_gate_tests {
     use super::*;
-    use mind_place_state::{ClientCapability, SourceDescriptor, SourceKey};
+    use abadika_state::{ClientCapability, SourceDescriptor, SourceKey};
 
     #[test]
     fn legacy_archive_surfaces_are_refused_once_plaintext_state_has_a_tombstone() {
@@ -427,7 +454,7 @@ mod archive_index_writer_regression_tests {
 
 async fn read_memory_authority<T: Send + 'static>(
     state: &AppState,
-    operation: impl FnOnce(StateStore) -> mind_place_state::Result<T> + Send + 'static,
+    operation: impl FnOnce(StateStore) -> abadika_state::Result<T> + Send + 'static,
 ) -> Result<T, String> {
     let lease = begin_unlocked(state)?;
     let state_path = state.state_path.clone();
@@ -466,6 +493,41 @@ async fn get_memory_inspection(
     .await
 }
 
+/// MP-UI2-BG-02: the archive chats behind a memory the owner can already see.
+/// Desktop owner command, never an MCP tool. Takes a claim, not a source ID, so
+/// it cannot be used to probe sources: redacted, forgotten and unknown all
+/// answer with an empty list. Bounded; catalogue metadata only, no message text.
+/// The legacy plaintext archive has no per-source visibility gate, so it refuses.
+#[tauri::command]
+async fn resolve_memory_evidence_chats(
+    state: State<'_, AppState>,
+    claim_id: String,
+) -> Result<Vec<MemoryEvidenceChat>, String> {
+    if claim_id.len() > 256 {
+        return Ok(Vec::new());
+    }
+    match vaulted_blocking(&state, move |vault| vault.memory_evidence_chats(&claim_id)).await? {
+        Some(chats) => Ok(chats),
+        None => Err("MP_PRIVACY_REQUIRES_VAULT:This needs the encrypted vault".into()),
+    }
+}
+
+/// MP-UI2-05: the archive chats behind one Constellation node (same rules as
+/// `resolve_memory_evidence_chats`). Desktop owner command, not in MCP.
+#[tauri::command]
+async fn resolve_curated_node_chats(
+    state: State<'_, AppState>,
+    node_key: String,
+) -> Result<Vec<MemoryEvidenceChat>, String> {
+    if node_key.len() > 256 {
+        return Ok(Vec::new());
+    }
+    match vaulted_blocking(&state, move |vault| vault.curated_node_chats(&node_key)).await? {
+        Some(chats) => Ok(chats),
+        None => Err("MP_PRIVACY_REQUIRES_VAULT:This needs the encrypted vault".into()),
+    }
+}
+
 #[tauri::command]
 async fn refresh_archive_index(state: State<'_, AppState>) -> Result<IndexStats, String> {
     let vault = owner_vault(&state);
@@ -478,20 +540,22 @@ async fn refresh_archive_index(state: State<'_, AppState>) -> Result<IndexStats,
     let index_path = state.index_path.clone();
     let write_gate = state.archive_index_write_gate.clone();
     index_task(&state, move |lease, security| {
-        let _privacy = disclosure_fence(&vault)?;
-        serialized_archive_index_writer(&write_gate, &security, lease, || {
-            let authority = open_owner_state(&vault, &state_path)?;
-            let index = open_owner_index(&vault, &index_path)?;
-            let check = || {
-                security
-                    .validate_lease(lease)
-                    .map_err(|_| IndexError::Revoked)
-            };
-            match (vault.as_ref(), archive.as_ref()) {
-                (Some(vault), _) => index.sync_vault_with_check(vault, &authority, check),
-                (None, Some(archive)) => index.sync_with_check(archive, &authority, check),
-                _ => Err(IndexError::Revoked),
-            }
+        SEARCH.update(true, || {
+            let _privacy = disclosure_fence(&vault)?;
+            serialized_archive_index_writer(&write_gate, &security, lease, || {
+                let authority = open_owner_state(&vault, &state_path)?;
+                let index = open_owner_index(&vault, &index_path)?;
+                let check = || {
+                    security
+                        .validate_lease(lease)
+                        .map_err(|_| IndexError::Revoked)
+                };
+                match (vault.as_ref(), archive.as_ref()) {
+                    (Some(vault), _) => index.sync_vault_with_check(vault, &authority, check),
+                    (None, Some(archive)) => index.sync_with_check(archive, &authority, check),
+                    _ => Err(IndexError::Revoked),
+                }
+            })
         })
     })
     .await
@@ -509,20 +573,22 @@ async fn rebuild_archive_index(state: State<'_, AppState>) -> Result<IndexStats,
     let index_path = state.index_path.clone();
     let write_gate = state.archive_index_write_gate.clone();
     index_task(&state, move |lease, security| {
-        let _privacy = disclosure_fence(&vault)?;
-        serialized_archive_index_writer(&write_gate, &security, lease, || {
-            let authority = open_owner_state(&vault, &state_path)?;
-            let index = open_owner_index(&vault, &index_path)?;
-            let check = || {
-                security
-                    .validate_lease(lease)
-                    .map_err(|_| IndexError::Revoked)
-            };
-            match (vault.as_ref(), archive.as_ref()) {
-                (Some(vault), _) => index.rebuild_vault_with_check(vault, &authority, check),
-                (None, Some(archive)) => index.rebuild_with_check(archive, &authority, check),
-                _ => Err(IndexError::Revoked),
-            }
+        SEARCH.update(true, || {
+            let _privacy = disclosure_fence(&vault)?;
+            serialized_archive_index_writer(&write_gate, &security, lease, || {
+                let authority = open_owner_state(&vault, &state_path)?;
+                let index = open_owner_index(&vault, &index_path)?;
+                let check = || {
+                    security
+                        .validate_lease(lease)
+                        .map_err(|_| IndexError::Revoked)
+                };
+                match (vault.as_ref(), archive.as_ref()) {
+                    (Some(vault), _) => index.rebuild_vault_with_check(vault, &authority, check),
+                    (None, Some(archive)) => index.rebuild_with_check(archive, &authority, check),
+                    _ => Err(IndexError::Revoked),
+                }
+            })
         })
     })
     .await
@@ -566,7 +632,7 @@ async fn read_archive_hive(
         // so visibility is enforced during seed resolution and traversal.
         let graph = open_owner_index(&vault, &index_path)?.graph_neighbors_visible_with_check(
             &query,
-            &mut mind_place_index::AuthorityVisibility(&authority),
+            &mut abadika_index::AuthorityVisibility(&authority),
             || {
                 security
                     .validate_lease(lease)
@@ -616,8 +682,17 @@ async fn read_archive_hive(
     .await
 }
 
+/// Counts plus what is happening to search now: `ready`, `updating` or
+/// `attention` (the last update failed and nothing complete ran since).
+#[derive(Serialize)]
+struct ArchiveIndexStatus {
+    #[serde(flatten)]
+    stats: IndexStats,
+    update: &'static str,
+}
+
 #[tauri::command]
-async fn get_archive_index_stats(state: State<'_, AppState>) -> Result<IndexStats, String> {
+async fn get_archive_index_stats(state: State<'_, AppState>) -> Result<ArchiveIndexStatus, String> {
     let index_path = state.index_path.clone();
     let state_path = state.state_path.clone();
     let vault = owner_vault(&state);
@@ -625,8 +700,12 @@ async fn get_archive_index_stats(state: State<'_, AppState>) -> Result<IndexStat
         let _privacy = disclosure_fence(&vault)?;
         // MP-9C: aggregates count visible sources only.
         let authority = open_owner_state(&vault, &state_path)?;
-        open_owner_index(&vault, &index_path)?
-            .stats_visible(&mut mind_place_index::AuthorityVisibility(&authority))
+        let stats = open_owner_index(&vault, &index_path)?
+            .stats_visible(&mut abadika_index::AuthorityVisibility(&authority))?;
+        Ok(ArchiveIndexStatus {
+            stats,
+            update: SEARCH.label(),
+        })
     })
     .await
 }
@@ -659,7 +738,7 @@ async fn search_archive_index(
                     &query,
                     include_history.unwrap_or(false),
                     limit.unwrap_or(20),
-                    &mut mind_place_index::AuthorityVisibility(&authority),
+                    &mut abadika_index::AuthorityVisibility(&authority),
                 )
             },
         )
@@ -690,7 +769,7 @@ async fn search_retrieval(
                 // Hidden rows never shape shortlist, ranking, scores or counts.
                 open_owner_index(&vault, &index_path)?.retrieve_filtered(
                     &request,
-                    &mut mind_place_index::AuthorityVisibility(&authority),
+                    &mut abadika_index::AuthorityVisibility(&authority),
                 )
             },
         )
@@ -800,7 +879,7 @@ async fn inspect_retrieval(
                             .validate_lease(lease)
                             .map_err(|_| IndexError::Revoked)
                     },
-                    &mut mind_place_index::AuthorityVisibility(&authority),
+                    &mut abadika_index::AuthorityVisibility(&authority),
                 )
             },
         )
@@ -953,12 +1032,53 @@ fn owner_session_present(
             .is_some()
 }
 
+/// MP-R1-WP09.5 Part E: a browser capture that committed a new revision is
+/// made searchable at once by an incremental encrypted index sync, serialized
+/// with every other archive-index writer. The lease is rechecked before every
+/// source, so Lock cancels it; a failure leaves the committed raw capture
+/// untouched (Rebuild search can always derive the index again) and is never
+/// reported with content, keys or paths.
+fn post_capture_index_sync(
+    writer: Arc<VaultCaptureStore>,
+    index_write_gate: Arc<Mutex<()>>,
+    security: SecurityGate,
+    lease: UnlockLease,
+) -> native_capture_ipc::AfterNewRevision {
+    Arc::new(move |archive_id| {
+        // Only the saved chat, unless an earlier update is still missing.
+        let complete = SEARCH.needs_complete_pass();
+        let check = || {
+            security
+                .validate_lease(lease)
+                .map_err(|_| IndexError::Revoked)
+        };
+        // Lock order matches refresh/rebuild_archive_index and
+        // sync_index_after_import: disclosure (privacy reader) fence FIRST,
+        // archive index write gate SECOND. The reverse order can deadlock
+        // (AB-BA) against a queued redaction/forget.
+        // A failure is kept in `SEARCH` and in the local log: Settings shows it.
+        let _ = SEARCH.update(complete, || {
+            let _privacy = writer.disclosure_fence()?;
+            serialized_archive_index_writer(&index_write_gate, &security, lease, || {
+                let authority = writer.open_state_store()?;
+                let index = writer.open_index_store()?;
+                if complete {
+                    index.sync_vault_with_check(&writer, &authority, check)
+                } else {
+                    index.sync_vault_chat_with_check(&writer, &authority, archive_id, check)
+                }
+            })
+        });
+    })
+}
+
 fn publish_owner_capture_with_hook(
     archive_root: PathBuf,
     writer: Arc<VaultCaptureStore>,
     security: &SecurityGate,
     lease: UnlockLease,
     commit_gate: &Arc<Mutex<()>>,
+    index_write_gate: &Arc<Mutex<()>>,
     shutdown_requested: &AtomicBool,
     native_capture: &Arc<Mutex<Option<native_capture_ipc::NativeCaptureIpc>>>,
     vault: &Arc<Mutex<Option<Arc<VaultCaptureStore>>>>,
@@ -981,12 +1101,18 @@ fn publish_owner_capture_with_hook(
     // This callback is a no-op in production; tests use it to force a
     // deterministic overlap while the real publication gate is held.
     before_start();
-    let receiver = native_capture_ipc::NativeCaptureIpc::start(
+    let receiver = native_capture_ipc::NativeCaptureIpc::start_with_index_sync(
         archive_root,
         writer.clone(),
         security.clone(),
         lease,
         commit_gate.clone(),
+        post_capture_index_sync(
+            writer.clone(),
+            index_write_gate.clone(),
+            security.clone(),
+            lease,
+        ),
     )?;
     if let Err(error) = security.validate_lease(lease) {
         // A live receiver's Drop joins a worker which may need commit_gate.
@@ -1009,6 +1135,7 @@ fn publish_owner_capture(
     security: &SecurityGate,
     lease: UnlockLease,
     commit_gate: &Arc<Mutex<()>>,
+    index_write_gate: &Arc<Mutex<()>>,
     shutdown_requested: &AtomicBool,
     native_capture: &Arc<Mutex<Option<native_capture_ipc::NativeCaptureIpc>>>,
     vault: &Arc<Mutex<Option<Arc<VaultCaptureStore>>>>,
@@ -1020,6 +1147,7 @@ fn publish_owner_capture(
         security,
         lease,
         commit_gate,
+        index_write_gate,
         shutdown_requested,
         native_capture,
         vault,
@@ -1044,6 +1172,7 @@ async fn unlock_security(
         let archive_root = state.archive_root.clone();
         let active_hosted_id = hosted_tunnel::active_client_id(&state);
         let commit_gate = state.document_authority_gate.clone();
+        let index_write_gate = state.archive_index_write_gate.clone();
         let shutdown_requested = state.shutdown_requested.clone();
         return tauri::async_runtime::spawn_blocking(move || {
             let _attempt = owner_unlock_gate
@@ -1054,6 +1183,11 @@ async fn unlock_security(
                 return Err("MP_APP_SHUTTING_DOWN".to_owned());
             }
             let secret = Zeroizing::new(secret);
+            // MP-SEC-13: a password change cut short by a crash is finished
+            // before any password is checked.
+            security
+                .finish_password_change(&vault_root)
+                .map_err(security_error)?;
             let status = security.unlock(secret.as_bytes()).map_err(security_error)?;
             let lease = security.require_unlocked().map_err(security_error)?;
             if shutdown_requested.load(Ordering::Acquire) {
@@ -1065,7 +1199,7 @@ async fn unlock_security(
             }
             if !vault_root.exists()
                 && matches!(
-                    mind_place_security::vault_first_run::FirstRunJournal::can_resume(
+                    abadika_security::vault_first_run::FirstRunJournal::can_resume(
                         &vault_root,
                         secret.as_bytes(),
                     ),
@@ -1078,12 +1212,11 @@ async fn unlock_security(
                 return Err("MP_VAULT_INCOMPLETE_FIRST_RUN".to_owned());
             }
             let opened = (|| -> Result<Arc<VaultCaptureStore>, String> {
-                let manifest = mind_place_security::vault::VaultManifest::read(&vault_root)
+                // Needs the password and this Windows account; an older vault
+                // is re-wrapped here.
+                let crypto = security
+                    .open_vault(lease, secret.as_bytes(), &vault_root)
                     .map_err(security_error)?;
-                let crypto = mind_place_security::vault::CryptoVault::restore_with_dpapi(
-                    &security, lease, &manifest,
-                )
-                .map_err(security_error)?;
                 let adapter = VaultCaptureStore::open(&vault_root, crypto, &security, lease)
                     .map_err(|error| format!("{}:{}", error.code(), error))?;
                 Ok(Arc::new(adapter))
@@ -1113,6 +1246,7 @@ async fn unlock_security(
                 &security,
                 lease,
                 &commit_gate,
+                &index_write_gate,
                 &shutdown_requested,
                 &native_capture,
                 &vault,
@@ -1187,6 +1321,12 @@ fn retire_owner_handles(state: &AppState) {
     // every further publication (E_AUTHORIZATION).
     import_commands::retire(&state.running_import);
     forget_commands::clear_intents(&state.forget_intents);
+    // A first-run setup holds the new vault key in memory.
+    state
+        .pending_vault
+        .lock()
+        .unwrap_or_else(|error| error.into_inner())
+        .take();
     state.document_refresh.deactivate_all();
     state
         .vault
@@ -1198,12 +1338,15 @@ fn retire_owner_handles(state: &AppState) {
         .lock()
         .unwrap_or_else(|error| error.into_inner())
         .take();
-    let _ = hosted_tunnel::stop_and_revoke(state);
-    state
+    // Listener first, then the gateway (same order as local MCP stop, T11).
+    let local = state
         .mcp
         .lock()
         .unwrap_or_else(|error| error.into_inner())
         .take();
+    cloud_gateway::stop(state);
+    let _ = hosted_tunnel::stop_and_revoke(state);
+    drop(local);
 }
 
 fn teardown_owner_session(state: &AppState) -> SecurityStatus {
@@ -1553,18 +1696,29 @@ fn native_manifest_path(state: &AppState, browser: &str) -> PathBuf {
 }
 
 fn setup_info(state: &AppState) -> SetupInfo {
-    let registered_browsers = ["chrome", "edge", "brave"]
-        .into_iter()
-        .filter(|browser| is_registered(state, browser))
-        .map(str::to_owned)
-        .collect();
+    let mut registered_browsers = Vec::new();
+    let mut other_installs = Vec::new();
+    #[cfg(windows)]
+    for browser in ["chrome", "edge", "brave"] {
+        use browser_registration::Registration;
+        let target = native_manifest_path(state, browser);
+        match browser_registration::registration(&target, &state.host_path, browser) {
+            Registration::Ours => registered_browsers.push(browser.to_owned()),
+            Registration::OtherInstall(token) => other_installs.push(OtherInstallInfo {
+                browser: browser.to_owned(),
+                token,
+            }),
+            Registration::None => {}
+        }
+    }
     SetupInfo {
         archive_path: state.archive_root.display().to_string(),
         extension_path: state.extension_path.display().to_string(),
         host_path: state.host_path.display().to_string(),
-        extension_id: mind_place_archive::extension_id(),
+        extension_id: abadika_archive::extension_id(),
         native_host_name: NATIVE_HOST_NAME.into(),
         registered_browsers,
+        other_installs,
         platform: std::env::consts::OS.into(),
         legacy_available: state.legacy_path.is_dir(),
     }
@@ -1578,29 +1732,29 @@ fn get_setup(state: State<'_, AppState>) -> Result<SetupInfo, String> {
     Ok(info)
 }
 
-#[cfg(windows)]
-fn registry_path(browser: &str) -> Option<String> {
-    browser_registration::registry_path(browser)
-}
-
-#[cfg(windows)]
-fn is_registered(state: &AppState, browser: &str) -> bool {
-    browser_registration::is_registered(
-        &native_manifest_path(state, browser),
-        &state.host_path,
-        browser,
-    )
-}
-
-#[cfg(not(windows))]
-fn is_registered(_state: &AppState, _browser: &str) -> bool {
-    false
-}
-
 #[tauri::command]
 fn register_extension(state: State<'_, AppState>, browser: String) -> Result<SetupInfo, String> {
-    if !matches!(browser.as_str(), "chrome" | "edge" | "brave") {
-        return Err("Choose Chrome, Edge or Brave".into());
+    change_registration(&state, &browser, None)
+}
+
+/// The owner confirmed that this browser should leave the other Abadika it is
+/// connected to. `token` comes from `other_installs`; a different state is refused.
+#[tauri::command]
+fn replace_extension_registration(
+    state: State<'_, AppState>,
+    browser: String,
+    token: String,
+) -> Result<SetupInfo, String> {
+    change_registration(&state, &browser, Some(&token))
+}
+
+fn change_registration(
+    state: &AppState,
+    browser: &str,
+    replace: Option<&str>,
+) -> Result<SetupInfo, String> {
+    if !matches!(browser, "chrome" | "edge" | "brave") {
+        return Err("MP_BROWSER_UNSUPPORTED:Choose Chrome, Edge or Brave".into());
     }
     #[cfg(windows)]
     {
@@ -1611,43 +1765,46 @@ fn register_extension(state: State<'_, AppState>, browser: String) -> Result<Set
             .owner_unlock_gate
             .lock()
             .unwrap_or_else(|error| error.into_inner());
-        let lease = begin_unlocked(&state)?;
+        let lease = begin_unlocked(state)?;
         if state.shutdown_requested.load(Ordering::Acquire) {
             return Err("MP_SHUTDOWN:registration unavailable during shutdown".into());
         }
-        browser_registration::register(
-            &native_manifest_path(&state, &browser),
-            &state.host_path,
-            &browser,
-        )?;
-        let info = setup_info(&state);
-        finish_unlocked(&state, lease)?;
+        let target = native_manifest_path(state, browser);
+        match replace {
+            Some(token) => {
+                browser_registration::replace(&target, &state.host_path, browser, token)?
+            }
+            None => browser_registration::register(&target, &state.host_path, browser)?,
+        }
+        let info = setup_info(state);
+        finish_unlocked(state, lease)?;
         Ok(info)
     }
     #[cfg(not(windows))]
     {
-        let _lease = begin_unlocked(&state)?;
+        let _ = replace;
+        let _lease = begin_unlocked(state)?;
         Err("Browser native-host registration is currently implemented for Windows Chrome, Edge and Brave".into())
     }
 }
 
 #[cfg(all(test, windows))]
 mod browser_registration_tests {
-    use super::registry_path;
+    use super::browser_registration::registry_path;
 
     #[test]
     fn native_host_registry_paths_are_browser_specific_and_unknown_browsers_rejected() {
         assert_eq!(
             registry_path("brave").as_deref(),
-            Some("Software\\Google\\Chrome\\NativeMessagingHosts\\com.mindplace.capture")
+            Some("Software\\Google\\Chrome\\NativeMessagingHosts\\com.abadika.capture")
         );
         assert_eq!(
             registry_path("chrome").as_deref(),
-            Some("Software\\Google\\Chrome\\NativeMessagingHosts\\com.mindplace.capture")
+            Some("Software\\Google\\Chrome\\NativeMessagingHosts\\com.abadika.capture")
         );
         assert_eq!(
             registry_path("edge").as_deref(),
-            Some("Software\\Microsoft\\Edge\\NativeMessagingHosts\\com.mindplace.capture")
+            Some("Software\\Microsoft\\Edge\\NativeMessagingHosts\\com.abadika.capture")
         );
         assert_eq!(registry_path("opera"), None);
         assert_eq!(registry_path("brave\\NativeMessagingHosts"), None);
@@ -1660,97 +1817,211 @@ fn configure_plugins<R: tauri::Runtime>(builder: tauri::Builder<R>) -> tauri::Bu
     builder.plugin(tauri_plugin_dialog::init())
 }
 
+/// The vault is the data directory's sibling, and its lock files live one level
+/// above that. A data directory directly under a drive root would let the vault be
+/// created and then fail every later read and write.
+fn require_nested_data_dir(root: &std::path::Path) -> Result<(), String> {
+    let vault_root = root.parent().unwrap_or(root).join("encrypted-vault-v1");
+    if vault_root
+        .parent()
+        .and_then(std::path::Path::parent)
+        .is_none()
+    {
+        return Err("ABADIKA_DATA_DIR must be at least two directories deep, for example D:\\mp-test\\profile\\archive-v1".into());
+    }
+    Ok(())
+}
+
+/// Everything the app needs from the data folder before it opens a window.
+struct Profile {
+    root: PathBuf,
+    vault_root: PathBuf,
+    legacy_path: PathBuf,
+    state_path: PathBuf,
+    index_path: PathBuf,
+    store: Option<ArchiveStore>,
+    security: SecurityGate,
+}
+
+fn open_profile(root: PathBuf) -> Result<Profile, startup::StartFailure> {
+    let data_dir = root.parent().unwrap_or(&root).to_owned();
+    let fail = |code| startup::StartFailure::new(code, Some(&data_dir));
+    let mut state_path = data_dir.join("state.sqlite3");
+    let mut index_path = data_dir.join("index.sqlite3");
+    let security =
+        SecurityGate::open(data_dir.join("security-v1.json")).map_err(|e| fail(e.code()))?;
+    let vault_root = data_dir.join("encrypted-vault-v1");
+    // New installations must not create legacy plaintext archive
+    // directories before an independently verified encrypted vault is
+    // provisioned. Existing users remain in their legacy profile
+    // pending an explicitly consented migration.
+    let legacy_exists = root.exists() || state_path.exists() || index_path.exists();
+    let vault_exists = data_dir.join("vault-v1.json").exists()
+        || abadika_security::vault_first_run::FirstRunJournal::has_vault_evidence(&vault_root)
+            .map_err(|e| fail(e.code()))?;
+    let store = if legacy_exists && !vault_exists {
+        Some(ArchiveStore::open(&root).map_err(|_| fail("MP_START_ARCHIVE"))?)
+    } else {
+        None
+    };
+    if store.is_none() {
+        state_path = vault_root.join("state.sqlite3");
+        index_path = vault_root.join("index.sqlite3");
+    }
+    Ok(Profile {
+        legacy_path: data_dir.join("sessions"),
+        root,
+        vault_root,
+        state_path,
+        index_path,
+        store,
+        security,
+    })
+}
+
+/// Unminimize, show and focus the one window there is.
+fn bring_to_front(app: &tauri::AppHandle) {
+    if let Some(window) = app.get_webview_window("main") {
+        let _ = window.unminimize();
+        let _ = window.show();
+        let _ = window.set_focus();
+    }
+}
+
+fn open_window(app: &mut tauri::App, profile: Profile) -> Result<(), Box<dyn std::error::Error>> {
+    let Profile {
+        root,
+        vault_root,
+        legacy_path,
+        state_path,
+        index_path,
+        store,
+        security,
+    } = profile;
+    let host_path = std::env::current_exe()?
+        .parent()
+        .unwrap()
+        .join(if cfg!(windows) {
+            "abadika-capture-host.exe"
+        } else {
+            "abadika-capture-host"
+        });
+    let extension_path = if cfg!(debug_assertions) {
+        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../extension")
+    } else {
+        app.path().resource_dir()?.join("extension")
+    };
+    let window_events = app.handle().clone();
+    native_capture_ipc::on_archive_updated(move |notice| {
+        // A missed event only means the list is reloaded by hand.
+        let _ = window_events.emit(native_capture_ipc::ARCHIVE_UPDATED_EVENT, notice);
+    });
+    app.manage(AppState {
+        store,
+        archive_root: root,
+        vault_root,
+        pending_vault: Arc::new(Mutex::new(None)),
+        vault: Arc::new(Mutex::new(None)),
+        native_capture: Arc::new(Mutex::new(None)),
+        security,
+        owner_unlock_gate: Arc::new(Mutex::new(())),
+        shutdown_requested: Arc::new(AtomicBool::new(false)),
+        state_path,
+        index_path,
+        archive_index_write_gate: Arc::new(Mutex::new(())),
+        authority_ready: Arc::new(AtomicBool::new(false)),
+        document_authority_gate: Arc::new(Mutex::new(())),
+        document_refresh: Arc::new(DocumentRefreshRegistry::default()),
+        mcp: Arc::new(Mutex::new(None)),
+        hosted: Arc::new(Mutex::new(None)),
+        gateway: Arc::new(Mutex::new(None)),
+        gateway_oauth: Arc::new(Mutex::new(None)),
+        gateway_sessions: Arc::new(std::sync::atomic::AtomicU64::new(0)),
+        running_import: Arc::new(Mutex::new(None)),
+        picking_dialog: import_commands::PickingDialog::default(),
+        forget_intents: forget_commands::ForgetIntents::default(),
+        extension_path,
+        host_path,
+        legacy_path,
+    });
+    tauri::WebviewWindowBuilder::from_config(app, &app.config().app.windows[0])?
+        // Abadika has no form that a browser should remember.
+        .general_autofill_enabled(false)
+        // A saved chat may hold any link. No window opens inside the app.
+        .on_new_window(|url, _features| {
+            startup::open_outside(&url);
+            tauri::webview::NewWindowResponse::Deny
+        })
+        .on_navigation(|url| {
+            (url.scheme() == "tauri" && url.host_str() == Some("localhost"))
+                || matches!(
+                    url.origin().ascii_serialization().as_str(),
+                    "http://tauri.localhost" | "https://tauri.localhost"
+                )
+                || (cfg!(debug_assertions)
+                    && url.origin().ascii_serialization() == "http://127.0.0.1:1420")
+        })
+        .build()?;
+    auto_lock::start(app.handle());
+    tray::start(app.handle());
+    // Also after a start at sign-in: the person types the password right away.
+    bring_to_front(app.handle());
+    Ok(())
+}
+
 fn main() {
     if let Some(code) = hosted_tunnel::maybe_run_supervisor_from_args() {
         std::process::exit(code);
     }
-    configure_plugins(tauri::Builder::default())
-        .setup(|app| {
-            let root = mind_place_archive::data_root()?;
-            let data_dir = root.parent().unwrap_or(&root);
-            hosted_tunnel::sweep_orphaned_helpers_at_startup(data_dir);
-            let security_path = data_dir.join("security-v1.json");
-            let mut state_path = root.parent().unwrap_or(&root).join("state.sqlite3");
-            let mut index_path = root.parent().unwrap_or(&root).join("index.sqlite3");
-            let security = SecurityGate::open(security_path)?;
-            let vault_root = root.parent().unwrap_or(&root).join("encrypted-vault-v1");
-            let legacy_path = root.parent().unwrap_or(&root).join("sessions");
-            // New installations must not create legacy plaintext archive
-            // directories before an independently verified encrypted vault is
-            // provisioned. Existing users remain in their legacy profile
-            // pending an explicitly consented migration.
-            let parent = root.parent().unwrap_or(&root);
-            let legacy_exists = root.exists() || state_path.exists() || index_path.exists();
-            let vault_exists = parent.join("vault-v1.json").exists()
-                || mind_place_security::vault_first_run::FirstRunJournal::has_vault_evidence(
-                    &vault_root,
-                )?;
-            let store = if legacy_exists && !vault_exists {
-                Some(ArchiveStore::open(&root)?)
-            } else {
-                None
-            };
-            if store.is_none() {
-                state_path = vault_root.join("state.sqlite3");
-                index_path = vault_root.join("index.sqlite3");
+    let root = abadika_archive::data_root()
+        .unwrap_or_else(|_| startup::StartFailure::new("MP_START_DATA_FOLDER", None).exit());
+    if require_nested_data_dir(&root).is_err() {
+        startup::StartFailure::new("MP_START_DATA_FOLDER", Some(&root)).exit();
+    }
+    let data_dir = root.parent().unwrap_or(&root).to_owned();
+    app_log::set_folder(&data_dir);
+    // Before anything else touches the data folder: a second start must not
+    // sweep the helpers of the app that is already open.
+    let mut instance = match startup::claim(&data_dir, 10_000) {
+        Some(startup::Claim::AlreadyOpen) => return,
+        Some(startup::Claim::First(instance)) => Some(instance),
+        None => None,
+    };
+    hosted_tunnel::sweep_orphaned_helpers_at_startup(&data_dir);
+    let profile = open_profile(root).unwrap_or_else(|failure| failure.exit());
+    let window_failure =
+        move || -> ! { startup::StartFailure::new("MP_START_WINDOW", Some(&data_dir)).exit() };
+    let setup_failure = window_failure.clone();
+    let built = configure_plugins(tauri::Builder::default())
+        .setup(move |app| {
+            if open_window(app, profile).is_err() {
+                setup_failure();
             }
-            let host_path = std::env::current_exe()?
-                .parent()
-                .unwrap()
-                .join(if cfg!(windows) {
-                    "mind-place-capture-host.exe"
-                } else {
-                    "mind-place-capture-host"
-                });
-            let extension_path = if cfg!(debug_assertions) {
-                PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../extension")
-            } else {
-                app.path().resource_dir()?.join("extension")
-            };
-            app.manage(AppState {
-                store,
-                archive_root: root,
-                vault_root,
-                pending_vault: Arc::new(Mutex::new(None)),
-                vault: Arc::new(Mutex::new(None)),
-                native_capture: Arc::new(Mutex::new(None)),
-                security,
-                owner_unlock_gate: Arc::new(Mutex::new(())),
-                shutdown_requested: Arc::new(AtomicBool::new(false)),
-                state_path,
-                index_path,
-                archive_index_write_gate: Arc::new(Mutex::new(())),
-                authority_ready: Arc::new(AtomicBool::new(false)),
-                document_authority_gate: Arc::new(Mutex::new(())),
-                document_refresh: Arc::new(DocumentRefreshRegistry::default()),
-                mcp: Arc::new(Mutex::new(None)),
-                hosted: Arc::new(Mutex::new(None)),
-                running_import: Arc::new(Mutex::new(None)),
-                picking_dialog: import_commands::PickingDialog::default(),
-                forget_intents: forget_commands::ForgetIntents::default(),
-                extension_path,
-                host_path,
-                legacy_path,
-            });
-            tauri::WebviewWindowBuilder::from_config(app, &app.config().app.windows[0])?
-                .on_navigation(|url| {
-                    (url.scheme() == "tauri" && url.host_str() == Some("localhost"))
-                        || matches!(
-                            url.origin().ascii_serialization().as_str(),
-                            "http://tauri.localhost" | "https://tauri.localhost"
-                        )
-                        || (cfg!(debug_assertions)
-                            && url.origin().ascii_serialization() == "http://127.0.0.1:1420")
-                })
-                .build()?;
+            if let Some(instance) = instance.as_mut() {
+                let handle = app.handle().clone();
+                instance.on_started_again(move || bring_to_front(&handle));
+            }
+            // Its lock must outlive the window, so it stays until the process ends.
+            std::mem::forget(instance);
             Ok(())
         })
-        // CloseRequested is handled while AppState and its native receiver are
-        // still alive. A plain window close must revoke the unlock epoch and
-        // retire the exact owned capture descriptor just like explicit Lock.
+        // Closing the window only hides it: the app stays in the tray, unlocked
+        // if it was, until Quit or an automatic lock. Without a tray (or while
+        // quitting) the close revokes the unlock epoch and retires the owned
+        // capture descriptor while AppState and the receiver are still alive.
         .on_window_event(|window, event| {
-            if matches!(event, tauri::WindowEvent::CloseRequested { .. }) {
-                shutdown_owner_session(&window.state::<AppState>());
+            if let tauri::WindowEvent::CloseRequested { api, .. } = event {
+                let app = window.app_handle();
+                let state = window.state::<AppState>();
+                let quitting = state.shutdown_requested.load(Ordering::Acquire);
+                match tray::close_action(tray::available(app), quitting) {
+                    tray::CloseAction::Hide => {
+                        api.prevent_close();
+                        let _ = window.hide();
+                        tray::notify_hidden_once(app);
+                    }
+                    tray::CloseAction::Shutdown => shutdown_owner_session(&state),
+                }
             }
         })
         .invoke_handler(tauri::generate_handler![
@@ -1765,21 +2036,50 @@ fn main() {
             mcp_commands::revoke_all_local_mcp_client_sources,
             mcp_commands::list_local_mcp_client_sources,
             mcp_commands::list_local_mcp_grantable_chats,
+            mcp_commands::get_web_sharing,
+            mcp_commands::list_web_sharing_chats,
+            mcp_commands::confirm_web_sharing,
+            mcp_commands::set_private_chats,
+            mcp_commands::get_chat_private,
+            mcp_commands::set_chat_private,
             mcp_commands::list_local_mcp_clients,
             hosted_tunnel::get_hosted_tunnel_status,
             hosted_tunnel::start_hosted_tunnel,
             hosted_tunnel::stop_hosted_tunnel,
+            cloud_gateway::get_cloud_gateway_status,
+            sign_in_notice::set_sign_in_notice_text,
+            cloud_gateway::check_cloud_gateway_setup,
+            cloud_gateway::start_cloud_gateway,
+            cloud_gateway::stop_cloud_gateway,
+            cloud_gateway::register_cloud_client,
+            cloud_gateway::list_cloud_clients,
+            cloud_gateway::revoke_cloud_client,
+            cloud_gateway::reset_cloud_client_pause,
+            cloud_gateway::list_cloud_sign_ins,
+            cloud_gateway::approve_cloud_sign_in,
+            cloud_gateway::deny_cloud_sign_in,
             initialize_security,
             vault_commands::begin_vault_setup,
             vault_commands::resume_vault_setup,
-            vault_commands::unlock_vault_with_recovery,
+            vault_commands::reset_password_with_recovery,
+            vault_commands::change_password,
+            auto_lock::note_user_activity,
+            auto_lock::get_auto_lock_settings,
+            auto_lock::set_lock_with_windows,
+            autostart::get_autostart,
+            autostart::set_autostart,
+            tray::set_tray_text,
             vault_commands::create_vault_online_backup,
+            state_migration_commands::get_vault_state_migration_status,
+            state_migration_commands::migrate_vault_state_with_backup,
             vault_commands::confirm_vault_setup,
             vault_commands::cancel_vault_setup,
             unlock_security,
             lock_security,
             list_document_roots,
             stage_document_root,
+            document_picker::pick_document_source,
+            document_picker::pick_backup_folder,
             approve_document_root,
             revoke_document_root,
             refresh_document_root_index,
@@ -1790,16 +2090,28 @@ fn main() {
             read_conversation,
             list_memory_inspection,
             get_memory_inspection,
+            resolve_memory_evidence_chats,
+            resolve_curated_node_chats,
             list_snapshots,
             export_markdown,
             get_asset,
             get_setup,
             register_extension,
+            replace_extension_registration,
             import_legacy,
             import_generic_text,
             forget_commands::preview_source_forget,
             forget_commands::confirm_source_forget,
             forget_commands::get_source_forget_progress,
+            constellation_commands::read_constellation,
+            constellation_commands::read_constellation_node,
+            constellation_commands::list_curated_memories,
+            constellation_commands::list_staged_generations,
+            constellation_commands::review_staged_generation,
+            constellation_commands::resolve_staged_package_chats,
+            constellation_commands::publish_staged_generation,
+            constellation_commands::reject_staged_generation,
+            constellation_commands::remove_package_member,
             import_commands::pick_import_source,
             import_commands::inspect_import_source,
             import_commands::start_import,
@@ -1808,6 +2120,8 @@ fn main() {
             refresh_archive_index,
             rebuild_archive_index,
             get_archive_index_stats,
+            storage_use::get_storage_use,
+            storage_use::clear_app_cache,
             read_archive_hive,
             search_archive_index,
             search_retrieval,
@@ -1817,11 +2131,12 @@ fn main() {
             inspect_retrieval_context,
             inspect_retrieval_fetch
         ])
-        .build(tauri::generate_context!())
-        .expect("Mind Place failed to build")
+        .build(tauri::generate_context!());
+    built
+        .unwrap_or_else(|_| window_failure())
         .run(|app, event| {
             // Also cover application-level exits that do not originate from a
-            // webview window close. This is idempotent after CloseRequested.
+            // webview window close (Quit, Windows sign-out). Idempotent.
             if matches!(event, tauri::RunEvent::Exit) {
                 shutdown_owner_session(&app.state::<AppState>());
             }
@@ -1940,16 +2255,16 @@ mod document_authority_regression_tests {
 }
 
 #[cfg(test)]
-mod shutdown_race_regression_tests {
+pub(crate) mod shutdown_race_regression_tests {
     use super::*;
-    use mind_place_capture_host::ipc::SessionDescriptor;
-    use mind_place_security::vault::{CryptoVault, RecoverySecret, VaultManifest};
+    use abadika_capture_host::ipc::SessionDescriptor;
+    use abadika_security::vault::{CryptoVault, RecoverySecret, VaultManifest};
     use std::{sync::mpsc, thread, time::Duration};
 
     const PASSWORD: &[u8] = b"synthetic-shutdown-concurrent-unlock";
 
-    struct Fixture {
-        state: AppState,
+    pub(crate) struct Fixture {
+        pub(crate) state: AppState,
         writer: Arc<VaultCaptureStore>,
         lease: UnlockLease,
         manifest: VaultManifest,
@@ -1958,7 +2273,7 @@ mod shutdown_race_regression_tests {
     }
 
     impl Fixture {
-        fn new() -> Self {
+        pub(crate) fn new() -> Self {
             let home = tempfile::tempdir().unwrap();
             let archive_root = home.path().join("archive-v1");
             let vault_root = home.path().join("encrypted-vault-v1");
@@ -1987,6 +2302,9 @@ mod shutdown_race_regression_tests {
                 document_refresh: Arc::new(DocumentRefreshRegistry::default()),
                 mcp: Arc::new(Mutex::new(None)),
                 hosted: Arc::new(Mutex::new(None)),
+                gateway: Arc::new(Mutex::new(None)),
+                gateway_oauth: Arc::new(Mutex::new(None)),
+                gateway_sessions: Arc::new(std::sync::atomic::AtomicU64::new(0)),
                 running_import: Arc::new(Mutex::new(None)),
                 picking_dialog: import_commands::PickingDialog::default(),
                 forget_intents: forget_commands::ForgetIntents::default(),
@@ -2004,13 +2322,14 @@ mod shutdown_race_regression_tests {
             }
         }
 
-        fn publish(&self) -> Result<(), String> {
+        pub(crate) fn publish(&self) -> Result<(), String> {
             publish_owner_capture(
                 self.state.archive_root.clone(),
                 self.writer.clone(),
                 &self.state.security,
                 self.lease,
                 &self.state.document_authority_gate,
+                &self.state.archive_index_write_gate,
                 &self.state.shutdown_requested,
                 &self.state.native_capture,
                 &self.state.vault,
@@ -2018,7 +2337,7 @@ mod shutdown_race_regression_tests {
             )
         }
 
-        fn descriptor_path(&self) -> PathBuf {
+        pub(crate) fn descriptor_path(&self) -> PathBuf {
             self._home.path().join("capture-ipc-v1.json")
         }
 
@@ -2089,6 +2408,7 @@ mod shutdown_race_regression_tests {
                 &publisher_state.security,
                 lease,
                 &publisher_state.document_authority_gate,
+                &publisher_state.archive_index_write_gate,
                 &publisher_state.shutdown_requested,
                 &publisher_state.native_capture,
                 &publisher_state.vault,
@@ -2151,6 +2471,7 @@ mod shutdown_race_regression_tests {
                 &state.security,
                 lease,
                 &state.document_authority_gate,
+                &state.archive_index_write_gate,
                 &state.shutdown_requested,
                 &state.native_capture,
                 &state.vault,
@@ -2275,6 +2596,7 @@ mod shutdown_race_regression_tests {
             &fixture.state.security,
             current,
             &fixture.state.document_authority_gate,
+            &fixture.state.archive_index_write_gate,
             &fixture.state.shutdown_requested,
             &fixture.state.native_capture,
             &fixture.state.vault,
@@ -2345,6 +2667,25 @@ mod shutdown_race_regression_tests {
     }
 
     #[test]
+    fn lock_from_the_tray_retires_the_session_then_tells_the_page() {
+        let fixture = Fixture::new();
+        fixture.publish().unwrap();
+        let mut told = false;
+        tray::lock_and_tell(&fixture.state, || {
+            assert!(fixture.state.security.status().locked);
+            assert!(fixture.state.vault.lock().unwrap().is_none());
+            told = true;
+        });
+        assert!(told);
+        assert!(fixture.state.native_capture.lock().unwrap().is_none());
+        assert!(!fixture.descriptor_path().exists());
+        // A lock, not an exit: the same process can be unlocked again.
+        assert!(!fixture.state.shutdown_requested.load(Ordering::Acquire));
+        shutdown_owner_session(&fixture.state);
+        fixture.assert_closed();
+    }
+
+    #[test]
     fn explicit_lock_supersedes_queued_password_or_recovery_request() {
         let fixture = Fixture::new();
         fixture.publish().unwrap();
@@ -2372,7 +2713,10 @@ mod shutdown_race_regression_tests {
     fn replaced_descriptor_remains_untouched_on_shutdown() {
         let fixture = Fixture::new();
         fixture.publish().unwrap();
-        let foreign = SessionDescriptor::new(65534, &[0x7d; 32]);
+        // A foreign owner that is still alive: its loopback listener answers.
+        let foreign_owner = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap();
+        let foreign =
+            SessionDescriptor::new(foreign_owner.local_addr().unwrap().port(), &[0x7d; 32]);
         std::fs::write(
             fixture.descriptor_path(),
             serde_json::to_vec(&foreign).unwrap(),
@@ -2389,6 +2733,7 @@ mod shutdown_race_regression_tests {
             SessionDescriptor::read(&fixture.state.archive_root).unwrap(),
             foreign,
         );
+        drop(foreign_owner);
     }
 
     #[test]
@@ -2434,5 +2779,21 @@ mod shutdown_race_regression_tests {
                 "expected ACL denial for {cmd}, got: {rendered}"
             );
         }
+    }
+}
+
+#[cfg(test)]
+mod data_dir_guardrail_tests {
+    use super::require_nested_data_dir;
+    use std::path::Path;
+
+    #[test]
+    fn a_data_directory_directly_under_a_drive_root_is_refused() {
+        let root = if cfg!(windows) { "D:\\" } else { "/" };
+        let shallow = Path::new(root).join("foo");
+        let nested = Path::new(root).join("mp-test").join("archive-v1");
+        let message = require_nested_data_dir(&shallow).unwrap_err();
+        assert!(message.contains("at least two directories deep"));
+        assert!(require_nested_data_dir(&nested).is_ok());
     }
 }

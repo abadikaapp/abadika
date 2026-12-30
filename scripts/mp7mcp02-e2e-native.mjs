@@ -11,7 +11,7 @@
  * scanned before the run ends. The one-time key page is deliberately NOT captured.
  *
  * Run after `npm run dist:win`:  node scripts/mp7mcp02-e2e-native.mjs
- * Needs the MCP port (43731) free, so close any running Mind Place first.
+ * Needs the MCP port (43731) free, so close any running Abadika first.
  */
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
@@ -25,8 +25,8 @@ import { findSecretsOnDisk, guardedScreenshot, purgeUnsafeEvidence, scrubText } 
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const out = path.join(root, 'outputs', 'mp7mcp02-e2e');
-const executable = path.join(root, 'release', 'win32-x64', 'mind-place.exe');
-const host = path.join(root, 'release', 'win32-x64', 'mind-place-capture-host.exe');
+const executable = path.join(root, 'release', 'win32-x64', 'abadika.exe');
+const host = path.join(root, 'release', 'win32-x64', 'abadika-capture-host.exe');
 const checks = [];
 /** Live secrets of this run (unlock secret, access key). Scrubbed from every output. */
 const secrets = [];
@@ -106,7 +106,7 @@ try {
     probe.on('error', () => resolve(false));
     probe.end();
   });
-  assert.equal(busy, false, 'MCP port 43731 is in use: close any running Mind Place first');
+  assert.equal(busy, false, 'MCP port 43731 is in use: close any running Abadika first');
 
   // Short data root: capture paths are very long and must stay under MAX_PATH.
   const shortBase = process.env.MP_E2E_DIR ?? 'D:/mp-e2e';
@@ -125,7 +125,7 @@ try {
     cwd: path.dirname(executable), windowsHide: false, stdio: 'ignore',
     env: {
       ...process.env,
-      MIND_PLACE_DATA_DIR: path.join(runtime, 'archive-v1'),
+      ABADIKA_DATA_DIR: path.join(runtime, 'archive-v1'),
       WEBVIEW2_USER_DATA_FOLDER: path.join(runtime, 'webview'),
       WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-address=127.0.0.1 --remote-debugging-port=${cdpPort}`,
     },
@@ -144,7 +144,7 @@ try {
 
   // UI2 is an opt-in preview. Enable it for this disposable profile and reload;
   // the native process stays unlocked, so the UI2 shell mounts directly.
-  await page.evaluate(() => localStorage.setItem('mind_place.ui2.shell.preview', 'enabled'));
+  await page.evaluate(() => localStorage.setItem('abadika.ui2.shell.preview', 'enabled'));
   await page.reload();
   await page.getByRole('button', { name: 'Connections' }).first().waitFor({ timeout: 40000 });
   await page.getByRole('button', { name: 'Connections' }).first().click();
@@ -221,11 +221,11 @@ try {
       const version = spawnSync(claude, ['--version'], { encoding: 'utf8' }).stdout.trim();
       const config = path.join(runtime, 'claude-mcp.json');
       fs.writeFileSync(config, JSON.stringify({
-        mcpServers: { mindplace: { type: 'http', url: 'http://127.0.0.1:43731/mcp', headers: { Authorization: 'Bearer ${MP_E2E_TOKEN}' } } },
+        mcpServers: { abadika: { type: 'http', url: 'http://127.0.0.1:43731/mcp', headers: { Authorization: 'Bearer ${MP_E2E_TOKEN}' } } },
       }));
-      const prompt = 'Call the mindplace memory_search tool twice, once with queries ["Rust"] and once with queries ["reading"]. Reply with one short line per call: the query and the number of hits. Do not call any other tool.';
+      const prompt = 'Call the abadika memory_search tool twice, once with queries ["Rust"] and once with queries ["reading"]. Reply with one short line per call: the query and the number of hits. Do not call any other tool.';
       const run = spawnSync(claude, ['-p', '--mcp-config', config, '--strict-mcp-config',
-        '--allowedTools', 'mcp__mindplace__memory_search', '--model', 'haiku', '--max-turns', '5',
+        '--allowedTools', 'mcp__abadika__memory_search', '--model', 'haiku', '--max-turns', '5',
         '--output-format', 'stream-json', '--verbose'], {
         input: prompt, encoding: 'utf8', timeout: 180000, maxBuffer: 8 * 1024 * 1024,
         env: { ...process.env, MP_E2E_TOKEN: token },
@@ -233,10 +233,10 @@ try {
       const events = String(run.stdout).split('\n').filter(Boolean).map((line) => { try { return JSON.parse(line); } catch { return null; } }).filter(Boolean);
       const init = events.find((e) => e.type === 'system' && e.subtype === 'init');
       assert.ok(init, 'Claude Code did not start: ' + String(run.stderr).slice(0, 200));
-      const server = (init.mcp_servers ?? []).find((m) => m.name === 'mindplace');
+      const server = (init.mcp_servers ?? []).find((m) => m.name === 'abadika');
       assert.equal(server?.status, 'connected', 'MCP server status: ' + server?.status);
-      const toolNames = (init.tools ?? []).filter((t) => String(t).startsWith('mcp__mindplace__'));
-      assert.ok(toolNames.includes('mcp__mindplace__memory_search'), 'tools discovered: ' + toolNames.join(','));
+      const toolNames = (init.tools ?? []).filter((t) => String(t).startsWith('mcp__abadika__'));
+      assert.ok(toolNames.includes('mcp__abadika__memory_search'), 'tools discovered: ' + toolNames.join(','));
       const uses = [];
       const results = [];
       for (const event of events) {
@@ -245,7 +245,7 @@ try {
           if (block.type === 'tool_result') results.push(block);
         }
       }
-      const searches = uses.filter((u) => u.name === 'mcp__mindplace__memory_search');
+      const searches = uses.filter((u) => u.name === 'mcp__abadika__memory_search');
       const finalResult = events.find((e) => e.type === 'result');
       assert.ok(searches.length >= 2, 'Claude issued ' + searches.length + ' search calls; tool uses: ' + uses.map((u) => u.name).join(',') + '; denials: ' + JSON.stringify(finalResult?.permission_denials ?? []).slice(0, 200) + '; reply: ' + String(finalResult?.result).slice(0, 200));
       const summary = [];
@@ -257,7 +257,7 @@ try {
         assert.ok(hits.every((h) => h.title === 'Rust archive decision'), 'Claude received a hit from an ungranted chat');
       }
       assert.ok(summary.some((n) => n > 0), 'Claude received no hit for the granted chat');
-      return `Claude Code ${version} (model alias haiku) connected over Streamable HTTP, discovered ${toolNames.length} mindplace tools, made ${searches.length} search calls; hit counts per result ${JSON.stringify(summary)}; every hit belonged to the granted chat`;
+      return `Claude Code ${version} (model alias haiku) connected over Streamable HTTP, discovered ${toolNames.length} abadika tools, made ${searches.length} search calls; hit counts per result ${JSON.stringify(summary)}; every hit belonged to the granted chat`;
     });
   }
 

@@ -3,9 +3,11 @@ import test from "node:test";
 import { JSDOM } from "jsdom";
 import type { Invoke } from "../src/reader.js";
 import { createConnectionsPage } from "../src/ui2/connections/page.js";
+import { createCurationSection } from "../src/ui2/connections/curation.js";
 import { createI18nController } from "../src/ui2/i18n/index.js";
 import { mountUi2Shell } from "../src/ui2/shell/shell.js";
 import { createUi2Pages } from "../src/ui2/shell/pages.js";
+import type { Ui2PageMap } from "../src/ui2/shell/page.js";
 
 const sid = (n: number) => `src:v1:${n.toString(16).padStart(64, "0")}`;
 const KEY = `mpc_v1_${"a".repeat(64)}`;
@@ -17,18 +19,28 @@ interface Client {
   policy_revision: number;
 }
 
-function rig(options: { running?: boolean; failShare?: boolean; failIssue?: boolean; failRegister?: boolean; registered?: string[]; tunnelError?: string; clipboard?: "ok" | "missing" | "reject"; clientReload?: Promise<void>; grantCount?: Promise<void> } = {}) {
+const HOSTED_TUNNEL_NAME = "Abadika hosted tunnel (ephemeral read-only)";
+
+function rig(options: { running?: boolean; failShare?: boolean; failIssue?: boolean; failRegister?: boolean | string; otherInstalls?: Array<{ browser: string; token: string }>; failReplace?: string; registered?: string[]; tunnelError?: string; packaged?: boolean; clipboard?: "ok" | "missing" | "reject"; clientReload?: Promise<void>; grantCount?: Promise<void>; includeTunnelClient?: boolean; tunnelSources?: string[] } = {}) {
   const dom = new JSDOM('<!doctype html><body><div id="root"></div></body>', { pretendToBeVisual: true });
   const doc = dom.window.document;
   Object.assign(globalThis, { document: doc, window: dom.window });
   const clients: Client[] = [
     { id: "client:v1:one", display_name: "Claude Code", state: "enabled", policy_revision: 2 },
     { id: "client:v1:two", display_name: "Empty app", state: "enabled", policy_revision: 1 },
+    ...(options.includeTunnelClient
+      ? [{ id: "client:v1:tunnel", display_name: HOSTED_TUNNEL_NAME, state: "enabled", policy_revision: 1 }]
+      : []),
     { id: "client:v1:old", display_name: "Old app", state: "revoked", policy_revision: 3 },
   ];
-  const sources: Record<string, string[]> = { "client:v1:one": [sid(1), sid(2)], "client:v1:two": [] };
+  const sources: Record<string, string[]> = {
+    "client:v1:one": [sid(1), sid(2)],
+    "client:v1:two": [],
+    "client:v1:tunnel": options.tunnelSources ?? [],
+  };
   let running = options.running ?? false;
   let registered = options.registered ?? ["chrome"];
+  let others = options.otherInstalls ?? [];
   let tunnelRunning = false;
   const calls: Array<{ command: string; args: Record<string, unknown> }> = [];
   const invoke: Invoke = async <T>(command: string, args: Record<string, unknown> = {}) => {
@@ -60,13 +72,18 @@ function rig(options: { running?: boolean; failShare?: boolean; failIssue?: bool
         return undefined as T;
       }
       case "get_setup":
-        return { registered_browsers: registered } as T;
+        return { registered_browsers: registered, other_installs: others } as T;
       case "register_extension":
-        if (options.failRegister) throw new Error("MP_X");
+        if (options.failRegister) throw new Error(options.failRegister === true ? "MP_X" : options.failRegister);
         registered = [...registered, String(args.browser)];
-        return { registered_browsers: registered } as T;
+        return { registered_browsers: registered, other_installs: others } as T;
+      case "replace_extension_registration":
+        if (options.failReplace) throw new Error(options.failReplace);
+        registered = [...registered, ...others.map((item) => item.browser)];
+        others = [];
+        return { registered_browsers: registered, other_installs: others } as T;
       case "get_hosted_tunnel_status":
-        return { running: tunnelRunning, tunnel_id: tunnelRunning ? "tunnel_secret_id" : null, connection_verified: false } as T;
+        return { running: tunnelRunning, tunnel_id: tunnelRunning ? "tunnel_secret_id" : null, connection_verified: false, packaged: options.packaged ?? true } as T;
       case "start_hosted_tunnel":
         if (options.tunnelError) throw new Error(options.tunnelError);
         tunnelRunning = true;
@@ -106,7 +123,7 @@ function rig(options: { running?: boolean; failShare?: boolean; failIssue?: bool
   return { dom, doc, page, calls, i18n, settle, button, written, clients };
 }
 
-test("renders capture and AI access sections with honest status and no identifiers", async () => {
+test("renders capture and AI access sections with local read-all copy and no identifiers", async () => {
   const r = rig();
   await r.settle();
   const text = r.page.element.textContent ?? "";
@@ -114,12 +131,21 @@ test("renders capture and AI access sections with honest status and no identifie
   assert.match(text, /Saving options/);
   assert.match(text, /Set in the browser extension/);
   assert.match(text, /Let an AI app read your memory/);
+  assert.match(text, /Local apps you add can read all saved chats/);
   assert.match(text, /Sharing is off/);
   assert.doesNotMatch(text, /Connected/, "nothing claims a verified connection");
   assert.doesNotMatch(r.doc.body.innerHTML, /client:v1:|src:v1:|mpc_v1_/);
-  assert.match(text, /Can read 2 chats/);
-  assert.match(text, /Cannot read any chats yet/);
+  assert.match(text, /All saved chats/);
+  assert.match(text, /Can read all saved chats · Revoke access to stop it/);
+  assert.doesNotMatch(text, /Can read 2 chats|Cannot read any chats yet|Choose chats/);
+  assert.equal(r.calls.some((c) => c.command === "list_local_mcp_client_sources"), false, "local apps do not query per-chat grants");
   assert.match(text, /Revoked apps \(1\)/);
+
+  r.i18n.setLocale("id");
+  const idText = r.page.element.textContent ?? "";
+  assert.match(idText, /Semua obrolan tersimpan/);
+  assert.match(idText, /Bisa membaca semua obrolan tersimpan · Cabut akses untuk menghentikan/);
+  assert.doesNotMatch(idText, /Belum bisa membaca obrolan apa pun|Pilih obrolan/);
 });
 
 test("sharing switch starts and stops the listener, and a failure leaves it unchanged with an error", async () => {
@@ -276,9 +302,9 @@ test("revoke is an inline two-step; revoking moves the app to the revoked list",
 test("revoke describes the question on focused Cancel and Escape restores the same trigger", async () => {
   let refreshCounts!: () => void;
   const grantCount = new Promise<void>((resolve) => { refreshCounts = resolve; });
-  const r = rig({ grantCount });
+  const r = rig({ includeTunnelClient: true, grantCount });
   await r.settle();
-  const row = r.page.element.querySelectorAll(".ui2-conn-app")[1]!;
+  const row = r.page.element.querySelectorAll(".ui2-conn-app")[2]!;
   const trigger = row.querySelector<HTMLButtonElement>(".ui2-inline-confirm > button")!;
   trigger.focus();
   trigger.click();
@@ -286,7 +312,7 @@ test("revoke describes the question on focused Cancel and Escape restores the sa
   const cancel = group.querySelector("button")!;
   const question = group.getAttribute("aria-labelledby")!;
   assert.equal(group.hidden, false);
-  assert.match(r.doc.getElementById(question)?.textContent ?? "", /Turn off Empty app's access\?/);
+  assert.match(r.doc.getElementById(question)?.textContent ?? "", /Turn off Abadika hosted tunnel/);
   assert.equal(r.doc.activeElement, cancel);
   assert.equal(cancel.getAttribute("aria-describedby"), question);
   refreshCounts();
@@ -301,13 +327,24 @@ test("revoke describes the question on focused Cancel and Escape restores the sa
   assert.equal(r.calls.some((call) => call.command === "revoke_local_mcp_client"), false);
 });
 
-test("Choose chats opens the approved dialog for that app", async () => {
-  const r = rig();
-  await r.settle();
-  r.button("Choose chats")!.click();
-  await r.settle();
-  assert.match(r.doc.body.textContent ?? "", /Choose chats for Claude Code/);
-  assert.ok(r.calls.some((c) => c.command === "list_local_mcp_grantable_chats" && c.args.clientId === "client:v1:one"));
+test("hosted tunnel stays default deny per chat and keeps Choose chats while local apps do not", async () => {
+  const denied = rig({ includeTunnelClient: true, tunnelSources: [] });
+  await denied.settle();
+  const rows = [...denied.page.element.querySelectorAll(".ui2-conn-app")];
+  assert.equal(rows.length, 3);
+  assert.doesNotMatch(rows[0]!.textContent ?? "", /Choose chats|Cannot read any chats yet/);
+  assert.match(rows[0]!.textContent ?? "", /All saved chats/);
+  assert.match(rows[2]!.textContent ?? "", /Cannot read any chats yet/);
+  assert.match(rows[2]!.textContent ?? "", /Choose chats/);
+  denied.button("Choose chats")!.click();
+  await denied.settle();
+  assert.match(denied.doc.body.textContent ?? "", /Choose chats for Abadika hosted tunnel/);
+  assert.match(denied.doc.body.textContent ?? "", /sent to .*AI provider/, "hosted tunnel warns that allowed chats leave this computer");
+  assert.ok(denied.calls.some((c) => c.command === "list_local_mcp_grantable_chats" && c.args.clientId === "client:v1:tunnel"));
+
+  const granted = rig({ includeTunnelClient: true, tunnelSources: [sid(1), sid(2)] });
+  await granted.settle();
+  assert.match(granted.page.element.textContent ?? "", /Can read 2 chats/);
 });
 
 test("browser registration shows registered browsers and registers the others", async () => {
@@ -324,6 +361,66 @@ test("browser registration shows registered browsers and registers the others", 
   [...failing.page.element.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent === "Register")!.click();
   await failing.settle();
   assert.match(failing.page.element.textContent ?? "", /Could not register this browser\. Nothing was changed\. Try again\./);
+  assert.doesNotMatch(failing.page.element.textContent ?? "", /Unlock or try again/, "unlocking has nothing to do with it");
+});
+
+const TOKEN = "c".repeat(64);
+const SHARED_KEY = [{ browser: "chrome", token: TOKEN }, { browser: "brave", token: TOKEN }];
+const otherRow = (r: ReturnType<typeof rig>, id: string) => r.page.element.querySelector<HTMLElement>(`[data-ui2-other-install="${id}"]`);
+const press = (scope: ParentNode, label: string, last = false) => {
+  const found = [...scope.querySelectorAll<HTMLButtonElement>("button")].filter((b) => b.textContent === label);
+  (last ? found.at(-1) : found[0])!.click();
+};
+
+test("a browser connected to another Abadika says so and is switched only after a confirmation", async () => {
+  const r = rig({ registered: [], otherInstalls: SHARED_KEY });
+  await r.settle();
+  const sent = () => r.calls.filter((c) => /^(register|replace)_/.test(c.command));
+  assert.match(otherRow(r, "chrome")!.textContent ?? "", /Connected to a different copy of Abadika, which may be old or already removed\./);
+  assert.deepEqual([...r.page.element.querySelectorAll("button")].filter((b) => b.textContent === "Register").map((b) => b.getAttribute("aria-label")), ["Register Edge"]);
+  assert.ok(!r.page.element.innerHTML.includes(TOKEN), "the token is never in the page");
+
+  press(otherRow(r, "chrome")!, "Use this copy");
+  assert.match(otherRow(r, "chrome")!.textContent ?? "", /Connect Chrome and Brave to this copy.*both stop using the other copy\. The other copy is not deleted\./);
+  press(otherRow(r, "chrome")!, "Cancel");
+  await r.settle();
+  assert.equal(sent().length, 0, "declining sends nothing");
+
+  press(otherRow(r, "chrome")!, "Use this copy");
+  press(otherRow(r, "chrome")!, "Use this copy", true);
+  await r.settle();
+  assert.deepEqual(sent(), [{ command: "replace_extension_registration", args: { browser: "chrome", token: TOKEN } }]);
+  assert.equal(otherRow(r, "chrome"), null);
+  assert.equal(otherRow(r, "brave"), null, "Brave shares the connection");
+  assert.equal(r.doc.activeElement?.getAttribute("data-ui2-control"), "browsers", "focus stays in the section");
+});
+
+test("registration errors are one fixed sentence each, without paths or codes", async () => {
+  for (const [reason, sentence, rechecks] of [
+    ["MP_BROWSER_OTHER_INSTALL:C:\\x", /connected to a different copy of Abadika\. Nothing was changed\./, true],
+    ["MP_BROWSER_CHANGED:x", /changed in the meantime/, true],
+    ["MP_BROWSER_MACHINE_CONFLICT:x", /set for everyone on this computer/, false],
+    ["MP_BROWSER_UNKNOWN_ENTRY:x", /does not recognise.*Trying again will not help/, false],
+    ["MP_BROWSER_UNEXPECTED_FILE:x", /does not recognise/, false],
+    ["MP_BROWSER_HOST_MISSING:x", /Install Abadika again/, false],
+    ["MP_BROWSER_WRITE_FAILED:x", /Could not register this browser/, false],
+  ] as const) {
+    const r = rig({ registered: [], failRegister: reason });
+    await r.settle();
+    press(r.page.element, "Register");
+    await r.settle();
+    const alert = r.page.element.querySelector(".ui2-banner-danger")!;
+    assert.match(alert.textContent ?? "", sentence);
+    assert.equal(alert.querySelectorAll("p").length, 1);
+    assert.doesNotMatch(r.page.element.textContent ?? "", /MP_|C:\\|Unlock or try again/);
+    assert.equal(r.calls.filter((c) => c.command === "get_setup").length, rechecks ? 2 : 1, reason);
+  }
+  const late = rig({ registered: [], otherInstalls: SHARED_KEY, failReplace: "MP_BROWSER_CHANGED:x" });
+  await late.settle();
+  press(otherRow(late, "brave")!, "Use this copy", true);
+  await late.settle();
+  assert.match(late.page.element.textContent ?? "", /did not switch it/);
+  assert.ok(otherRow(late, "brave"), "the current state is read again");
 });
 
 test("Register keeps its visible label and names each browser in both locales", async () => {
@@ -349,7 +446,11 @@ test("the shell mounts the page on Connections only, and destroys it on leaving,
     return undefined as T;
   };
   const i18n = createI18nController({ initialLocale: "en", storage: { getItem: () => null, setItem: () => {} } });
-  const shell = mountUi2Shell(doc.getElementById("root")!, { onLock: () => {}, i18n, pages: createUi2Pages({ invoke }) });
+  // Every destination has a live page in createUi2Pages, so mount a partial map
+  // (Connections only) to keep exercising the "not ready" placeholder fallback.
+  const pages: Ui2PageMap = { connections: createUi2Pages({ invoke }).connections! };
+  const shell = mountUi2Shell(doc.getElementById("root")!, { onLock: () => {}, i18n, pages });
+  shell.navigate("/memory");
   assert.match(doc.body.textContent ?? "", /This section is not ready/, "other destinations keep the placeholder");
   shell.navigate("/connections");
   await new Promise((resolve) => setTimeout(resolve, 0));
@@ -407,6 +508,20 @@ test("hosted connection is collapsed, needs explicit consent, clears the key whe
   assert.match(r.page.element.textContent ?? "", /The hosted connection is off\./);
 });
 
+test("the hosted card is absent when this build has no helper", async () => {
+  const without = rig({ packaged: false });
+  await without.settle();
+  const title = without.i18n.t("conn.advH");
+  assert.equal(without.page.element.textContent?.includes(title), false);
+  without.i18n.setLocale("id");
+  assert.equal(without.page.element.textContent?.includes(without.i18n.t("conn.advH")), false);
+  without.page.destroy();
+  const withHelper = rig();
+  await withHelper.settle();
+  assert.equal(withHelper.page.element.textContent?.includes(title), true);
+  withHelper.page.destroy();
+});
+
 test("hosted start errors are plain, and a damaged helper gets repair guidance; destroy drops secrets", async () => {
   const bad = rig({ tunnelError: "MP_TUNNEL_INTEGRITY:damaged" });
   await bad.settle();
@@ -433,4 +548,28 @@ test("hosted start errors are plain, and a damaged helper gets repair guidance; 
   assert.match(generic.page.element.textContent ?? "", /Could not start\. Check the tunnel ID and key, then try again\./);
   generic.page.destroy();
   assert.equal(generic.page.element.childElementCount, 0);
+});
+
+test("the curation skill is copied per app, uses MCP tools only, and names where to save it", async () => {
+  const dom = new JSDOM('<!doctype html><body></body>', { pretendToBeVisual: true });
+  Object.assign(globalThis, { document: dom.window.document, window: dom.window });
+  const written: string[] = [];
+  const i18n = createI18nController({ initialLocale: "en", storage: { getItem: () => null, setItem: () => {} } });
+  const section = createCurationSection({
+    doc: dom.window.document, i18n, clipboard: { writeText: async (value: string) => { written.push(value); } },
+  });
+  dom.window.document.body.append(section.element);
+  const text = section.element.textContent ?? "";
+  assert.match(text, /~\/\.claude\/skills\/abadika-curate\/SKILL\.md/);
+  assert.match(text, /~\/\.agents\/skills\/abadika-curate\/SKILL\.md/);
+  section.element.querySelector<HTMLButtonElement>('[data-ui2-skill="antigravity"]')!.click();
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  assert.equal(written.length, 1);
+  assert.match(written[0]!, /curation_submit/);
+  assert.doesNotMatch(written[0]!, /curation-kit/);
+  assert.equal(section.element.querySelector('[data-ui2-skill="antigravity"]')?.textContent, "Copied");
+  i18n.setLocale("id");
+  section.rebuild();
+  assert.match(section.element.textContent ?? "", /Salin skill/);
+  section.destroy();
 });

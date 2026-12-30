@@ -1,12 +1,12 @@
 [package]
-name = "mind-place-capture-host"
+name = "abadika-capture-host"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 
 [dependencies]
-mind-place-archive = { path = "../archive-core" }
+abadika-archive = { path = "../archive-core" }
 serde.workspace = true
 serde_json.workspace = true
 base64.workspace = true

@@ -47,51 +47,51 @@ $steps = @(
     @{ Id='A3'; Name='Repository contract'; Run={ Run-Native npm.cmd @('run','verify:repo') } },
     @{ Id='A4'; Name='Typecheck'; Run={ Run-Native npm.cmd @('run','typecheck') } },
     @{ Id='A5'; Name='Settings visual scroll and footer'; Run={ Run-Native node @('scripts/verify-settings-render.mjs') } },
-    @{ Id='A6'; Name='Bundled SQLite runtime'; Run={ Run-Native cargo @('test','--locked','-p','mind-place-state','bundled_sqlite_version_is_supported','--','--nocapture') } },
+    @{ Id='A6'; Name='Bundled SQLite runtime'; Run={ Run-Native cargo @('test','--locked','-p','abadika-state','bundled_sqlite_version_is_supported','--','--nocapture') } },
     @{ Id='A7'; Name='Full npm baseline'; Run={ Run-Native npm.cmd @('test') } },
     @{ Id='A8'; Name='Native sidecar, helper, notices and web staging'; Run={
-        Run-Native cargo @('build','--locked','-p','mind-place-capture-host')
+        Run-Native cargo @('build','--locked','-p','abadika-capture-host')
         New-Item -ItemType Directory -Force src-tauri/binaries | Out-Null
-        Copy-Item -LiteralPath (Join-Path $env:CARGO_TARGET_DIR 'debug/mind-place-capture-host.exe') -Destination src-tauri/binaries/mind-place-capture-host-x86_64-pc-windows-msvc.exe
+        Copy-Item -LiteralPath (Join-Path $env:CARGO_TARGET_DIR 'debug/abadika-capture-host.exe') -Destination src-tauri/binaries/abadika-capture-host-x86_64-pc-windows-msvc.exe
         Run-Native node @('scripts/tunnel-helper.mjs')
         Run-Native node @('scripts/generate-notices.mjs')
         Run-Native npm.cmd @('run','build:web')
     } },
-    @{ Id='A9'; Name='Phase 3E MCP'; Run={ Run-Native cargo @('test','--locked','-p','mind-place-integration','--test','mcp','--','--nocapture') } },
-    @{ Id='A10'; Name='Hosted tunnel desktop boundaries'; Run={ Run-Native cargo @('test','--locked','-p','mind-place','--bin','mind-place','hosted_tunnel::tests','--','--nocapture') } },
+    @{ Id='A9'; Name='Phase 3E MCP'; Run={ Run-Native cargo @('test','--locked','-p','abadika-integration','--test','mcp','--','--nocapture') } },
+    @{ Id='A10'; Name='Hosted tunnel desktop boundaries'; Run={ Run-Native cargo @('test','--locked','-p','abadika','--bin','abadika','hosted_tunnel::tests','--','--nocapture') } },
     @{ Id='A11'; Name='Owner import commands'; Run={
-        $testArgs = @('test','--locked','-p','mind-place','--bin','mind-place','import_commands::tests')
+        $testArgs = @('test','--locked','-p','abadika','--bin','abadika','import_commands::tests')
         Require-Tests $testArgs 'import_commands::tests::' 14
         Run-Native cargo ($testArgs + @('--','--nocapture'))
     } },
     @{ Id='A12'; Name='Native capture IPC'; Run={
-        $testArgs = @('test','--locked','-p','mind-place','--bin','mind-place','native_capture_ipc::qualification')
+        $testArgs = @('test','--locked','-p','abadika','--bin','abadika','native_capture_ipc::qualification')
         Require-Tests $testArgs 'native_capture_ipc::qualification::' 2
         Run-Native cargo ($testArgs + @('--','--nocapture'))
     } },
     @{ Id='A13'; Name='Desktop application build'; Run={ Run-Native npm.cmd @('run','build') } },
     @{ Id='A14'; Name='Distribution license'; Run={ Run-Native npm.cmd @('run','verify:distribution-license') } },
-    @{ Id='B1'; Name='Full encrypted state/index, including offline owner migration'; Run={ Run-Native cargo @('test','--locked','-p','mind-place-state','-p','mind-place-index','--features','sqlcipher-preview','--','--nocapture') } },
-    @{ Id='B2'; Name='Keyed MCP vault'; Run={ Run-Native cargo @('test','--locked','-p','mind-place-integration','--features','vault-mcp','--test','mcp_vault','--','--nocapture') } },
-    @{ Id='B3'; Name='Complete security suite'; Run={ Run-Native cargo @('test','--locked','-p','mind-place-security','--','--nocapture') } },
-    @{ Id='B4'; Name='Capture and coherent backup'; Run={ Run-Native cargo @('test','--locked','-p','mind-place-index','--features','sqlcipher-preview','--test','vault_capture_encrypted','--test','vault_online_backup','--test','vault_backup_consistency','--test','sqlcipher_index_backup','--','--nocapture') } },
+    @{ Id='B1'; Name='Full encrypted state/index, including offline owner migration'; Run={ Run-Native cargo @('test','--locked','-p','abadika-state','-p','abadika-index','--features','sqlcipher-preview','--','--nocapture') } },
+    @{ Id='B2'; Name='Keyed MCP vault'; Run={ Run-Native cargo @('test','--locked','-p','abadika-integration','--features','vault-mcp','--test','mcp_vault','--','--nocapture') } },
+    @{ Id='B3'; Name='Complete security suite'; Run={ Run-Native cargo @('test','--locked','-p','abadika-security','--','--nocapture') } },
+    @{ Id='B4'; Name='Capture and coherent backup'; Run={ Run-Native cargo @('test','--locked','-p','abadika-index','--features','sqlcipher-preview','--test','vault_capture_encrypted','--test','vault_online_backup','--test','vault_backup_consistency','--test','sqlcipher_index_backup','--','--nocapture') } },
     @{ Id='B5'; Name='First-run and bootstrap'; Run={
-        Run-Native cargo @('test','--locked','-p','mind-place-security','vault_first_run','--','--nocapture')
-        Run-Native cargo @('test','--locked','-p','mind-place-state','--features','sqlcipher-preview','vault_bootstrap','--','--nocapture')
+        Run-Native cargo @('test','--locked','-p','abadika-security','vault_first_run','--','--nocapture')
+        Run-Native cargo @('test','--locked','-p','abadika-state','--features','sqlcipher-preview','vault_bootstrap','--','--nocapture')
     } },
-    @{ Id='B6'; Name='Encrypted migration restart'; Run={ Run-Native cargo @('test','--locked','-p','mind-place-index','--features','sqlcipher-preview','--test','vault_migration_restart','--','--nocapture') } },
-    @{ Id='B7'; Name='Native shutdown and unlock'; Run={ Run-Native cargo @('test','--locked','-p','mind-place','--bin','mind-place','shutdown_race_regression_tests','--','--nocapture') } },
-    @{ Id='C1'; Name='Privacy fences'; Run={ Run-Native cargo @('test','--locked','-p','mind-place-security','--lib','vault_fence','--','--nocapture') } },
-    @{ Id='C2'; Name='Full state-core including plaintext refusal'; Run={ Run-Native cargo @('test','--locked','-p','mind-place-state','--','--nocapture') } },
-    @{ Id='C3'; Name='Encrypted redaction, forget and identity'; Run={ Run-Native cargo @('test','--locked','-p','mind-place-state','--features','sqlcipher-preview','--test','source_redaction','--test','source_forget','--test','identity','--','--nocapture') } },
-    @{ Id='C4'; Name='Vault privacy races'; Run={ Run-Native cargo @('test','--locked','-p','mind-place-index','--features','sqlcipher-preview','--lib','privacy_capture_race_tests','--','--nocapture') } },
-    @{ Id='C5'; Name='MCP clients'; Run={ Run-Native cargo @('test','--locked','-p','mind-place-integration','--test','clients','--','--nocapture') } },
+    @{ Id='B6'; Name='Encrypted migration restart'; Run={ Run-Native cargo @('test','--locked','-p','abadika-index','--features','sqlcipher-preview','--test','vault_migration_restart','--','--nocapture') } },
+    @{ Id='B7'; Name='Native shutdown and unlock'; Run={ Run-Native cargo @('test','--locked','-p','abadika','--bin','abadika','shutdown_race_regression_tests','--','--nocapture') } },
+    @{ Id='C1'; Name='Privacy fences'; Run={ Run-Native cargo @('test','--locked','-p','abadika-security','--lib','vault_fence','--','--nocapture') } },
+    @{ Id='C2'; Name='Full state-core including plaintext refusal'; Run={ Run-Native cargo @('test','--locked','-p','abadika-state','--','--nocapture') } },
+    @{ Id='C3'; Name='Encrypted redaction, forget and identity'; Run={ Run-Native cargo @('test','--locked','-p','abadika-state','--features','sqlcipher-preview','--test','source_redaction','--test','source_forget','--test','identity','--','--nocapture') } },
+    @{ Id='C4'; Name='Vault privacy races'; Run={ Run-Native cargo @('test','--locked','-p','abadika-index','--features','sqlcipher-preview','--lib','privacy_capture_race_tests','--','--nocapture') } },
+    @{ Id='C5'; Name='MCP clients'; Run={ Run-Native cargo @('test','--locked','-p','abadika-integration','--test','clients','--','--nocapture') } },
     @{ Id='C6'; Name='Native owner forget commands'; Run={
-        $testArgs = @('test','--locked','-p','mind-place','--bin','mind-place','forget_commands::tests')
+        $testArgs = @('test','--locked','-p','abadika','--bin','abadika','forget_commands::tests')
         Require-Tests $testArgs 'forget_commands::tests::' 6
         Run-Native cargo ($testArgs + @('--','--nocapture'))
     } },
-    @{ Id='C7'; Name='Complete desktop binary'; Run={ Run-Native cargo @('test','--locked','-p','mind-place','--bin','mind-place','--','--nocapture') } }
+    @{ Id='C7'; Name='Complete desktop binary'; Run={ Run-Native cargo @('test','--locked','-p','abadika','--bin','abadika','--','--nocapture') } }
 )
 if ($steps.Count -ne 28) { throw 'Qualification inventory must contain all 28 groups' }
 $results = @()

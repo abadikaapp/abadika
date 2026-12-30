@@ -1,8 +1,8 @@
-use mind_place_archive::{ArchiveStore, Capture, Message};
-use mind_place_index::{
+use abadika_archive::{ArchiveStore, Capture, Message};
+use abadika_index::{
     FetchBudget, FetchCursor, FetchGranularity, FetchRequest, IndexError, IndexStore,
 };
-use mind_place_state::StateStore;
+use abadika_state::StateStore;
 use std::fs;
 
 const SOURCE: &str = "11111111-2222-4333-8444-555555555555";
@@ -75,7 +75,7 @@ impl Rig {
             ..Default::default()
         }
     }
-    fn fetch(&self, request: &FetchRequest) -> mind_place_index::FetchResponse {
+    fn fetch(&self, request: &FetchRequest) -> abadika_index::FetchResponse {
         self.index.fetch(&self.archive, request).unwrap()
     }
 }
@@ -111,6 +111,14 @@ fn message_window_and_revision_use_exact_immutable_provenance() {
     );
     assert_eq!(window.selected_start, 0);
     assert_eq!(window.selected_end_exclusive, 3);
+
+    // A title-only search hit carries "@title": it opens at the first message.
+    let title = rig.fetch(&FetchRequest {
+        message_id: Some("@title".into()),
+        ..base.clone()
+    });
+    assert_eq!(title.segments.len(), 1);
+    assert_eq!(title.segments[0].text, "Before");
 
     let revision = rig.fetch(&FetchRequest {
         granularity: FetchGranularity::Revision,

@@ -118,12 +118,25 @@ class ToolIntegrityTests(unittest.TestCase):
         self.assertEqual(policy["advisories"]["yanked"], "deny")
         expected_allow = {
             "MIT", "Apache-2.0", "BSD-2-Clause", "BSD-3-Clause", "ISC",
-            "Unicode-3.0", "Zlib", "CC0-1.0", "BSL-1.0", "OpenSSL",
+            "Unicode-3.0", "Zlib", "CC0-1.0", "BSL-1.0",
             "MPL-2.0", "Apache-2.0 WITH LLVM-exception", "blessing",
         }
         self.assertEqual(set(policy["licenses"]["allow"]), expected_allow)
         self.assertEqual(len(policy["licenses"]["allow"]), len(expected_allow))
-        self.assertEqual(policy["licenses"]["exceptions"], [{"allow": ["WTFPL"], "name": "sqlcipher-src"}])
+        first_party = [
+            "abadika",
+            "abadika-archive",
+            "abadika-capture-host",
+            "abadika-documents",
+            "abadika-index",
+            "abadika-integration",
+            "abadika-security",
+            "abadika-state",
+        ]
+        self.assertEqual(policy["licenses"]["exceptions"], [
+            {"allow": ["WTFPL"], "name": "sqlcipher-src"},
+            *({"allow": ["AGPL-3.0-or-later"], "name": name} for name in first_party),
+        ])
         self.assertFalse(policy["licenses"]["private"]["ignore"])
         self.assertTrue(policy["graph"]["all-features"])
         self.assertNotIn("exclude", policy["graph"])

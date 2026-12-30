@@ -8,24 +8,24 @@
 //! See `docs/qualification/MP-R1-WP01-import-trio-local-runbook.md`.
 //!
 //! ```text
-//! cargo run --release -p mind-place-index --features sqlcipher-preview --example import_trio_local_vault -- \
+//! cargo run --release -p abadika-index --features sqlcipher-preview --example import_trio_local_vault -- \
 //!     --vault <chatgpt|gemini|claude> <export folder or .zip> <new empty disposable directory>
 //! ```
 //!
-//! The example name differs from the plaintext harness in `mind-place-archive`
+//! The example name differs from the plaintext harness in `abadika-archive`
 //! (`import_trio_local`): examples of different workspace crates share
 //! `target/<profile>/examples/`, so equal names overwrite each other.
 
-use mind_place_archive::historical::{
+use abadika_archive::historical::{
     ImportJobLimits, ImportMember, ManifestLimits, MemberKind, NoProgress, SourceImportRequest,
     SourceManifest,
 };
-use mind_place_archive::importers::gemini_takeout::GeminiTakeoutParser;
-use mind_place_archive::ArchiveStore;
-use mind_place_index::vault_archive::VaultCaptureStore;
-use mind_place_index::vault_import::{content_free_category, VaultImportRequest};
-use mind_place_security::vault::CryptoVault;
-use mind_place_security::SecurityGate;
+use abadika_archive::importers::gemini_takeout::GeminiTakeoutParser;
+use abadika_archive::ArchiveStore;
+use abadika_index::vault_archive::VaultCaptureStore;
+use abadika_index::vault_import::{content_free_category, VaultImportRequest};
+use abadika_security::vault::CryptoVault;
+use abadika_security::SecurityGate;
 use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -105,7 +105,7 @@ fn main() -> Result<(), BoxError> {
         // run directory by design (outside the profile). This vault is
         // disposable: remove them when idle and empty, so deleting the run
         // directory leaves nothing behind.
-        match mind_place_security::vault_fence::remove_idle_disposable_vault_locks(
+        match abadika_security::vault_fence::remove_idle_disposable_vault_locks(
             &scratch.join("encrypted-vault-v1"),
         ) {
             Ok(removed) => println!("lock_sentinels_removed={removed}"),
@@ -122,7 +122,7 @@ fn main() -> Result<(), BoxError> {
 #[allow(clippy::too_many_arguments)]
 fn run_vault_qualification(
     gate: &SecurityGate,
-    lease: mind_place_security::UnlockLease,
+    lease: abadika_security::UnlockLease,
     secret: &[u8],
     provider: &str,
     source: &Path,
@@ -249,7 +249,7 @@ fn run_vault_qualification(
 #[allow(clippy::too_many_arguments)]
 fn run_legacy_qualification(
     gate: &SecurityGate,
-    lease: mind_place_security::UnlockLease,
+    lease: abadika_security::UnlockLease,
     secret: &[u8],
     provider: &str,
     source: &Path,
@@ -376,10 +376,10 @@ fn refuse_unless_disposable(scratch: &Path, source: &Path) -> Result<(), BoxErro
     if parent.starts_with(source) {
         return Err("the disposable directory must not be inside the export".into());
     }
-    if let Ok(real) = mind_place_archive::data_root() {
+    if let Ok(real) = abadika_archive::data_root() {
         if let Some(app) = real.parent().and_then(|p| std::fs::canonicalize(p).ok()) {
             if parent.starts_with(&app) {
-                return Err("refusing to write inside the real Mind Place data directory".into());
+                return Err("refusing to write inside the real Abadika data directory".into());
             }
         }
     }

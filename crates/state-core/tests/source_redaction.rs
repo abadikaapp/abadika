@@ -2,8 +2,8 @@
 //! MP-9C: source redaction/forget is refused on plaintext state, so these
 //! regressions run against SQLCipher-encrypted vault state (synthetic keys).
 mod encrypted {
-    use mind_place_security::{SecurityGate, UnlockLease};
-    use mind_place_state::StateStore;
+    use abadika_security::{SecurityGate, UnlockLease};
+    use abadika_state::StateStore;
     use std::{
         collections::HashMap,
         path::{Path, PathBuf},
@@ -50,7 +50,7 @@ mod encrypted {
 }
 use encrypted::open_state;
 
-use mind_place_state::{
+use abadika_state::{
     ClaimEvidence, ClientCapability as Cap, MemoryClaim, MemoryWrite, RankingMode, RankingPolicy,
     SourceDescriptor, SourceKey, StateError, StateStore,
 };
@@ -249,7 +249,7 @@ fn redacted_relation_source_does_not_break_global_inspection_or_leak_hidden_neig
     db.add_claim_relation(
         "claim:public",
         "claim:secret",
-        mind_place_state::RelationKind::Supports,
+        abadika_state::RelationKind::Supports,
         &public,
         "Public link to secret claim",
     )
@@ -257,7 +257,7 @@ fn redacted_relation_source_does_not_break_global_inspection_or_leak_hidden_neig
     db.add_claim_relation(
         "claim:secret",
         "claim:third",
-        mind_place_state::RelationKind::Contradicts,
+        abadika_state::RelationKind::Contradicts,
         &extra_secret,
         "Secret link",
     )
@@ -299,4 +299,48 @@ fn redacted_relation_source_does_not_break_global_inspection_or_leak_hidden_neig
         .memory_inspection_detail("claim:third")
         .unwrap()
         .is_none());
+}
+
+#[test]
+fn ui2_bg02_redacted_chat_is_indistinguishable_from_an_unknown_one() {
+    let temp = tempfile::tempdir().unwrap();
+    let db = open_state(temp.path().join("state.sqlite3"));
+    let owner = "a".repeat(64);
+    db.issue_client("client:v1:owner", "Owner", &owner, &[Cap::Admin])
+        .unwrap();
+    let hidden = source(&db, "bg02-hidden-conversation");
+    let kept = source(&db, "bg02-kept-conversation");
+    db.create_evidenced_claim(
+        &claim("claim:bg02", "Synthetic fact from two chats"),
+        &[
+            ClaimEvidence {
+                source_ref: hidden.clone(),
+                evidence_kind: "support".into(),
+            },
+            ClaimEvidence {
+                source_ref: kept.clone(),
+                evidence_kind: "support".into(),
+            },
+        ],
+    )
+    .unwrap();
+    assert_eq!(
+        db.memory_evidence_conversations("claim:bg02")
+            .unwrap()
+            .len(),
+        2
+    );
+    db.redact_source(&owner, &hidden, "Owner redaction")
+        .unwrap();
+    let after = db.memory_evidence_conversations("claim:bg02").unwrap();
+    assert!(after
+        .iter()
+        .all(|c| c.conversation_id != "bg02-hidden-conversation"));
+    // Whether the claim stays visible or not, the redacted chat never appears,
+    // and an unknown claim answers the same way an all-redacted one would.
+    assert!(after.len() <= 1);
+    assert!(db
+        .memory_evidence_conversations("claim:bg02-unknown")
+        .unwrap()
+        .is_empty());
 }

@@ -41,7 +41,7 @@ test('ChatGPT adapter serializes without module closures and preserves the pre-r
     const automatic = dom.window.eval(`(${adapter.capture.toString()})({automatic:true,loadHistory:false})`);
     assert.equal(captureMatchesIdentity(adapter, identity, automatic.capture, true), true);
     assert.equal(captureMatchesIdentity(adapter, identity, automatic.capture, false), false);
-    assert.equal(dom.window.__mindPlaceManualScroll, undefined);
+    assert.equal(dom.window.__abadikaManualScroll, undefined);
   } finally { dom.window.close(); }
 });
 

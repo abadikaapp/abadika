@@ -1,5 +1,5 @@
 //! SQLCipher key material; fail closed when the binary lacks a codec.
-use mind_place_security::{SecurityGate, UnlockLease};
+use abadika_security::{SecurityGate, UnlockLease};
 use rusqlite::{Connection, OptionalExtension};
 use std::{fmt, sync::Arc};
 use zeroize::{Zeroize, Zeroizing};
@@ -13,6 +13,19 @@ impl CipherKey {
     /// Bind owner confirmations to the exact unlocked runtime epoch.
     pub(crate) fn lease_epoch(&self) -> u64 {
         self.lease.epoch()
+    }
+    /// Same live unlock-epoch check `unlock` performs on every fresh open.
+    /// A reused connection must call this before each statement.
+    pub(crate) fn validate_lease(&self) -> bool {
+        self.gate.validate_lease(self.lease).is_ok()
+    }
+    /// The full scan of this database already passed under this unlock.
+    pub fn scan_passed(&self, path: &std::path::Path) -> bool {
+        self.gate.database_scan_passed(self.lease, path)
+    }
+    pub fn record_scan(&self, path: &std::path::Path, reports_before: u64) {
+        self.gate
+            .record_database_scan(self.lease, path, reports_before);
     }
     pub fn new(raw: [u8; 32], gate: &SecurityGate, lease: UnlockLease) -> Arc<Self> {
         Arc::new(Self {

@@ -1,4 +1,4 @@
-use mind_place_state::{StateStore, APPLICATION_ID, SCHEMA_VERSION};
+use abadika_state::{StateStore, APPLICATION_ID, SCHEMA_VERSION};
 use rusqlite::Connection;
 use sha2::{Digest, Sha256};
 use std::fs;
@@ -33,7 +33,7 @@ fn schema_v5_upgrade_backs_up_authority_and_never_promotes_roots() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("state.sqlite3");
     v5(&path);
-    assert_eq!(SCHEMA_VERSION, 10);
+    assert_eq!(SCHEMA_VERSION, 11);
     let state = StateStore::open(&path).unwrap();
     assert_eq!(
         state.get_project("project:existing").unwrap().unwrap().name,

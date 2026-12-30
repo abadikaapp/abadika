@@ -21,8 +21,8 @@ use crate::store::{
     no_link, persist_retry, retry_transient, sweep_conversation_temp_files, sweep_temp_files,
 };
 use crate::{ArchiveError, ArchiveStore, Capture, Result, MAX_CAPTURE_BYTES};
+use abadika_security::{ImportAuthorizationCapability, SecurityGate, UnlockLease};
 use fs2::FileExt;
-use mind_place_security::{ImportAuthorizationCapability, SecurityGate, UnlockLease};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::fs::{self, File, OpenOptions};
@@ -2212,6 +2212,9 @@ mod tests {
             data_url: data_url.map(Into::into),
             asset_path: asset_path.map(Into::into),
             unavailable_reason: None,
+            alt: None,
+            caption: None,
+            source_domain: None,
         }
     }
 

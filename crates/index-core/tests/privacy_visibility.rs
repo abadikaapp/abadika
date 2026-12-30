@@ -1,21 +1,21 @@
 //! MP-9C Slice 1 review P1 regressions: hidden (redacted) sources must never
 //! shape graph seeds/traversal, search shortlists, ranking, scores, counts or
 //! aggregates through a projection that predates the redaction.
-use mind_place_archive::{ArchiveStore, Capture, Message};
-use mind_place_index::{
+use abadika_archive::{ArchiveStore, Capture, Message};
+use abadika_index::{
     GraphDirection, GraphEdge, GraphEvidence, GraphKind, GraphNeighborhood,
     GraphNeighborhoodRequest, GraphNode, GraphNodeRef, GraphOrigin, GraphProjection, GraphRelation,
     IndexError, IndexStore, QueryTerm, RetrievalRequest, SourceVisibility,
 };
-use mind_place_state::StateStore;
+use abadika_state::StateStore;
 
 /// Enumerable tombstone set (the authority-backed shape).
 struct Listed(Vec<String>);
 impl SourceVisibility for Listed {
-    fn is_visible(&mut self, id: &str) -> mind_place_index::Result<bool> {
+    fn is_visible(&mut self, id: &str) -> abadika_index::Result<bool> {
         Ok(!self.0.iter().any(|hidden| hidden == id))
     }
-    fn hidden_sources(&mut self) -> mind_place_index::Result<Option<Vec<String>>> {
+    fn hidden_sources(&mut self) -> abadika_index::Result<Option<Vec<String>>> {
         Ok(Some(self.0.clone()))
     }
 }

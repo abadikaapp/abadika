@@ -7,7 +7,7 @@ const ALLOWED_FONT_WEIGHTS = new Set(["400", "500", "600"]);
 const ALLOWED_SPACING_PX = new Set([0, 1, 2, 4, 8, 12, 16, 24, 32, 48]);
 
 const PROTECTED_PRODUCT_NAMES = [
-  "Mind Place",
+  "Abadika",
   "ChatGPT",
   "Claude Desktop",
   "Claude",

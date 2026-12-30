@@ -2,28 +2,43 @@
 //! This adapter is independent from production routing until authenticated
 //! native-host IPC and derived search indexing are fully ported and qualified.
 use crate::{documents::DocumentIndex, IndexError, IndexStore, Result};
-use mind_place_archive::{
-    archive_id, markdown, snapshot_identity, validate_live_capture, validate_stored_capture,
-    AssetResult, Capture, Conversation, ConversationSummary, ExportResult, SaveReceipt,
-    SnapshotSummary, MAX_CAPTURE_BYTES,
+use abadika_archive::{
+    archive_id, markdown, original_conversation_date, snapshot_identity, validate_live_capture,
+    validate_stored_capture, AssetResult, Capture, Conversation, ConversationSummary, ExportResult,
+    SaveReceipt, SnapshotSummary, MAX_CAPTURE_BYTES,
 };
-use mind_place_security::{
+use abadika_security::{
     vault::{ContentKind, CryptoVault},
     vault_fence::VaultWriterFence,
     vault_storage::{ImmutableVaultStorage, IMPORT_EVIDENCE_DIR, IMPORT_RAW_DIR},
     SecurityError, SecurityGate, UnlockLease,
 };
-use mind_place_state::{canonical_source_id, CipherKey, SourceDescriptor, SourceKey, StateStore};
+use abadika_state::{canonical_source_id, CipherKey, SourceDescriptor, SourceKey, StateStore};
 use rusqlite::{params, Connection, OpenFlags, OptionalExtension, TransactionBehavior};
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
 use std::{
+    collections::{HashMap, HashSet},
     fs,
     ops::{Deref, DerefMut},
     path::{Path, PathBuf},
     sync::Arc,
 };
 use zeroize::Zeroize;
+
+/// A chat's own date and its source, as shown in the library list.
+type ChatDate = (Option<String>, Option<String>);
+
+/// How many of a chat's newest stored copies are read to find its date when the
+/// newest one carries none (a partial re-save of an older window).
+const CHAT_DATE_LOOKBACK: usize = 5;
+
+/// One stored copy of a chat; `date` is `None` until the copy was read once.
+struct ChatCopy {
+    snapshot_id: String,
+    identity: String,
+    date: Option<ChatDate>,
+}
 
 #[derive(Debug, Default)]
 pub(crate) struct BackupCatalogObjects {
@@ -53,6 +68,19 @@ const APPLICATION_ID: i64 = 0x4d505641; // MPVA (never legacy MPIX).
 /// and the publication counter. Older builds refuse a v3 catalog
 /// (`InvalidIndex`): they accept only their own exact version.
 const SCHEMA_VERSION: i64 = 3;
+/// Each stored copy's own chat date (MP-R1-WP09.8, PERF-4). Derived from the
+/// immutable copy, so a row is written once and never changes; a missing row
+/// only means "not read yet". It is an optional cache next to the v3 tables, not
+/// a schema version: a build without it opens the same catalog and ignores it.
+const CHAT_DATE_TABLE: &str = "
+CREATE TABLE IF NOT EXISTS vault_chat_dates(
+    archive_id TEXT NOT NULL,
+    snapshot_id TEXT NOT NULL,
+    chat_date TEXT,
+    date_source TEXT,
+    PRIMARY KEY(archive_id,snapshot_id)
+) WITHOUT ROWID;
+";
 const SCHEMA: &str = "
 CREATE TABLE vault_captures(
     archive_id TEXT NOT NULL,
@@ -171,6 +199,244 @@ CREATE TABLE catalog_counters(
 );
 ";
 
+/// How many longer copies a live save may open to find the one to show.
+const FULLER_COPY_LOOKBACK: i64 = 8;
+
+/// Whether `fuller` holds every message of `part`: same identity, role and
+/// normalized content, and no fewer attachments. Only Markdown formatting drift
+/// (block prefixes, list markers, table rules/pipes, emphasis/code wrappers,
+/// link URLs, backslash escapes, and whitespace) is normalized away; digits,
+/// letters, and non-Markdown operators/symbols stay significant.
+fn holds_every_message(fuller: &Capture, part: &Capture) -> bool {
+    let known: std::collections::HashMap<&str, &abadika_archive::Message> = fuller
+        .messages
+        .iter()
+        .map(|message| (message.id.as_str(), message))
+        .collect();
+    part.messages.iter().all(|message| {
+        known.get(message.id.as_str()).is_some_and(|stored| {
+            stored.role == message.role
+                && stored.attachments.len() >= message.attachments.len()
+                && (stored.text == message.text
+                    || normalize_markdown_for_equivalence(&stored.text)
+                        == normalize_markdown_for_equivalence(&message.text))
+        })
+    })
+}
+
+fn is_markdown_rule_or_table_divider(line: &str) -> bool {
+    let compact: String = line.chars().filter(|c| !c.is_whitespace()).collect();
+    if compact.len() >= 3 {
+        let mut chars = compact.chars();
+        if let Some(first) = chars.next() {
+            if matches!(first, '-' | '*' | '_') && chars.all(|c| c == first) {
+                return true;
+            }
+        }
+    }
+    compact.contains('|')
+        && compact.contains('-')
+        && compact.chars().all(|c| matches!(c, '|' | '-' | ':'))
+}
+
+fn strip_markdown_block_prefixes(mut line: &str) -> &str {
+    loop {
+        line = line.trim_start();
+        if let Some(fence_char) = line.chars().next().filter(|&c| c == '`' || c == '~') {
+            let count = line.chars().take_while(|&c| c == fence_char).count();
+            if count >= 3 {
+                line = &line[count..];
+                continue;
+            }
+        }
+        if let Some(rest) = line.strip_prefix('>') {
+            line = rest;
+            continue;
+        }
+        let hashes = line.bytes().take_while(|&b| b == b'#').count();
+        if (1..=6).contains(&hashes) {
+            let rest = &line[hashes..];
+            if rest.is_empty() || rest.starts_with(char::is_whitespace) {
+                line = rest;
+                continue;
+            }
+        }
+        if let Some(rest) = line
+            .strip_prefix("- ")
+            .or_else(|| line.strip_prefix("* "))
+            .or_else(|| line.strip_prefix("+ "))
+            .or_else(|| line.strip_prefix("-\t"))
+            .or_else(|| line.strip_prefix("*\t"))
+            .or_else(|| line.strip_prefix("+\t"))
+        {
+            line = rest;
+            continue;
+        }
+        let digits = line.bytes().take_while(|b| b.is_ascii_digit()).count();
+        if (1..=9).contains(&digits) {
+            let rest = &line[digits..];
+            if let Some(after_dot) = rest.strip_prefix('.').or_else(|| rest.strip_prefix(')')) {
+                if after_dot.starts_with(' ') || after_dot.starts_with('\t') {
+                    line = after_dot;
+                    continue;
+                }
+            }
+        }
+        break;
+    }
+    line.trim()
+}
+
+fn is_markdown_escapable(ch: char) -> bool {
+    matches!(
+        ch,
+        '\\' | '`'
+            | '*'
+            | '_'
+            | '['
+            | ']'
+            | '<'
+            | '>'
+            | '~'
+            | '|'
+            | '#'
+            | '+'
+            | '-'
+            | '.'
+            | '!'
+            | '('
+            | ')'
+            | '&'
+    )
+}
+
+fn find_markdown_link(chars: &[char], start: usize) -> Option<(usize, usize, usize)> {
+    // Expects chars[start] == '['. Returns (label_end, url_start, close_paren_index).
+    let mut i = start + 1;
+    let mut label_end = None;
+    while i < chars.len() {
+        if chars[i] == '\\' && i + 1 < chars.len() {
+            i += 2;
+            continue;
+        }
+        if chars[i] == '[' {
+            return None;
+        }
+        if chars[i] == ']' {
+            label_end = Some(i);
+            break;
+        }
+        i += 1;
+    }
+    let label_end = label_end?;
+    if label_end + 1 >= chars.len() || chars[label_end + 1] != '(' {
+        return None;
+    }
+    let url_start = label_end + 2;
+    let mut j = url_start;
+    while j < chars.len() {
+        if chars[j].is_whitespace() {
+            return None;
+        }
+        if chars[j] == ')' {
+            return (j > url_start).then_some((label_end, url_start, j));
+        }
+        j += 1;
+    }
+    None
+}
+
+fn strip_markdown_inline_formatting(line: &str, is_table_row: bool) -> String {
+    let chars: Vec<char> = line.chars().collect();
+    let mut out = String::with_capacity(line.len());
+    let mut i = 0;
+    while i < chars.len() {
+        let ch = chars[i];
+        if ch == '\\' && i + 1 < chars.len() && is_markdown_escapable(chars[i + 1]) {
+            out.push(chars[i + 1]);
+            i += 2;
+            continue;
+        }
+        if ch == '[' {
+            if let Some((label_end, url_start, close_paren)) = find_markdown_link(&chars, i) {
+                let label: String = chars[i + 1..label_end].iter().collect();
+                let normalized_label = strip_markdown_inline_formatting(&label, is_table_row);
+                if normalized_label.trim().is_empty() {
+                    out.extend(&chars[url_start..close_paren]);
+                } else {
+                    out.push_str(&normalized_label);
+                }
+                i = close_paren + 1;
+                continue;
+            }
+        }
+        if ch == '`' {
+            i += 1;
+            continue;
+        }
+        if i + 1 < chars.len()
+            && ((ch == '*' && chars[i + 1] == '*')
+                || (ch == '_' && chars[i + 1] == '_')
+                || (ch == '~' && chars[i + 1] == '~'))
+        {
+            i += 2;
+            continue;
+        }
+        if ch == '*' || ch == '_' {
+            let prev = i.checked_sub(1).map(|idx| chars[idx]);
+            let next = chars.get(i + 1).copied();
+            let between_alnum =
+                prev.is_some_and(char::is_alphanumeric) && next.is_some_and(char::is_alphanumeric);
+            let between_space =
+                prev.is_none_or(char::is_whitespace) && next.is_none_or(char::is_whitespace);
+            if !between_alnum && !between_space {
+                i += 1;
+                continue;
+            }
+        }
+        if is_table_row && ch == '|' {
+            let prev = i.checked_sub(1).map(|idx| chars[idx]);
+            let next = chars.get(i + 1).copied();
+            if prev != Some('|') && next != Some('|') {
+                out.push(' ');
+                i += 1;
+                continue;
+            }
+        }
+        out.push(ch);
+        i += 1;
+    }
+    out
+}
+
+fn normalize_markdown_for_equivalence(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    for raw_line in text.lines() {
+        let mut line = raw_line.trim();
+        if line.is_empty() || is_markdown_rule_or_table_divider(line) {
+            continue;
+        }
+        line = strip_markdown_block_prefixes(line);
+        if line.is_empty() {
+            continue;
+        }
+        if let Some(stripped) = line.strip_suffix('\\') {
+            if !stripped.ends_with('\\') {
+                line = stripped.trim_end();
+            }
+        }
+        let is_table_row = line.starts_with('|') && line.ends_with('|');
+        let normalized_line = strip_markdown_inline_formatting(line, is_table_row);
+        for word in normalized_line.split_whitespace() {
+            if !out.is_empty() {
+                out.push(' ');
+            }
+            out.push_str(word);
+        }
+    }
+    out
+}
+
 /// Where an archived snapshot came from (design §4.3, §6). `Unknown` (an
 /// object that could not be read during the v3 migration) is protected like
 /// `Live`: it is never displaced as the current revision.
@@ -275,6 +541,7 @@ impl VaultCaptureStore {
             };
             Self::ensure_schema(&mut db, &store.root, &mut origin_of)?;
             Self::integrity(&db)?;
+            db.execute_batch(CHAT_DATE_TABLE)?;
         }
         Ok(store)
     }
@@ -308,7 +575,7 @@ impl VaultCaptureStore {
 
     /// All desktop readers/writers must use vault-derived keys. A legacy
     /// StateStore/IndexStore open on a vault path is never an allowed fallback.
-    fn derived_sqlcipher_key(&self, domain: &[u8]) -> Result<[u8; 32]> {
+    pub(crate) fn derived_sqlcipher_key(&self, domain: &[u8]) -> Result<[u8; 32]> {
         self.gate
             .validate_lease(self.lease)
             .map_err(|_| IndexError::Revoked)?;
@@ -326,7 +593,7 @@ impl VaultCaptureStore {
     /// redaction commits. Acquire FIRST, before opening state/index (lock
     /// order: privacy -> writer -> SQLite), and keep it on the same thread
     /// until the response value is complete. Nested archive reads re-enter it.
-    pub fn disclosure_fence(&self) -> Result<mind_place_security::vault_fence::PrivacyReadGuard> {
+    pub fn disclosure_fence(&self) -> Result<abadika_security::vault_fence::PrivacyReadGuard> {
         crate::vault_import::refuse_reentrant_call()?;
         VaultWriterFence::privacy_reader(&self.root).map_err(|_| IndexError::Revoked)
     }
@@ -343,7 +610,7 @@ impl VaultCaptureStore {
                 .map_err(|_| IndexError::Revoked)?;
             match StateStore::open_encrypted(&state_path, key, &self.gate, self.lease) {
                 Ok(store) => return Ok(store),
-                Err(mind_place_state::StateError::Busy) if started.elapsed() < STATE_OPEN_WAIT => {
+                Err(abadika_state::StateError::Busy) if started.elapsed() < STATE_OPEN_WAIT => {
                     std::thread::sleep(STATE_OPEN_POLL);
                 }
                 Err(err) => return Err(err.into()),
@@ -667,6 +934,15 @@ impl VaultCaptureStore {
         format!("capture/{archive_id}/{snapshot_id}")
     }
 
+    /// Identity of one content-addressed inline image of a live capture
+    /// (MP-R1-WP09.5 Part E). Sealed as an `Archive` object whose AEAD binding
+    /// and keyed filename are separated from capture objects by this prefix
+    /// and bound to its conversation, so an asset can never be read through
+    /// another conversation or mistaken for capture evidence.
+    pub(crate) fn asset_identity(archive_id: &str, name: &str) -> String {
+        format!("asset/{archive_id}/{name}")
+    }
+
     /// Map an archive conversation back to its versioned state authority.
     /// Unindexed legacy import types have no provider canonical identity here;
     /// migration/unsupported-provider policy is a separate release gate.
@@ -676,17 +952,26 @@ impl VaultCaptureStore {
         provider: &str,
         conversation_id: &str,
     ) -> Result<bool> {
+        Ok(authority.source_is_redacted(&Self::source_id(provider, conversation_id)?)?)
+    }
+
+    fn source_id(provider: &str, conversation_id: &str) -> Result<String> {
         // Unknown/legacy provider types must never bypass source authority.
         // Generic imports have their own explicit, canonical namespace.
         let namespace =
             crate::namespace_for_provider(provider).ok_or(IndexError::InvalidEvidence)?;
-        let source_id = canonical_source_id(&SourceDescriptor {
+        Ok(canonical_source_id(&SourceDescriptor {
             provider,
             source_namespace: namespace,
             source_kind: "conversation",
             key: SourceKey::External(conversation_id),
-        })?;
-        Ok(authority.source_is_redacted(&source_id)?)
+        })?)
+    }
+
+    /// Every forgotten source, read once for a whole list. Fails closed when any
+    /// stored tombstone is malformed.
+    fn redacted_sources(authority: &StateStore) -> Result<HashSet<String>> {
+        Ok(authority.redacted_source_ids()?.into_iter().collect())
     }
 
     fn require_visible(
@@ -711,7 +996,7 @@ impl VaultCaptureStore {
     /// remains unable to impersonate that source type or a generic import.
     pub fn import_legacy_consented(
         &self,
-        _consent: &mind_place_security::vault_migration::ExplicitMigrationConsent,
+        _consent: &abadika_security::vault_migration::ExplicitMigrationConsent,
         capture: Capture,
     ) -> Result<SaveReceipt> {
         crate::vault_import::refuse_reentrant_call()?;
@@ -740,6 +1025,33 @@ impl VaultCaptureStore {
         }
         // One shared identity implementation for both stores (archive-core).
         let id = archive_id(&capture.provider, &capture.conversation_id);
+        // Part E: a live capture's safe inline raster images become encrypted,
+        // content-addressed asset objects, exactly like `ArchiveStore::save`.
+        // Every image is verified before anything is written. The browser never
+        // supplies an archive path. A consented migration stays byte-exact.
+        let mut assets: Vec<(String, Vec<u8>)> = Vec::new();
+        if !migration {
+            let mut total = 0usize;
+            for message in &mut capture.messages {
+                for attachment in &mut message.attachments {
+                    if attachment.asset_path.is_some() {
+                        return Err(IndexError::InvalidEvidence);
+                    }
+                    if let Some(data) = attachment.data_url.take() {
+                        let (name, bytes) =
+                            abadika_archive::decode_inline_image(&data, &attachment.mime_type)?;
+                        total = total.saturating_add(bytes.len());
+                        if total > abadika_archive::MAX_INLINE_IMAGE_TOTAL_BYTES {
+                            return Err(IndexError::InvalidEvidence);
+                        }
+                        attachment.asset_path = Some(name.clone());
+                        if !assets.iter().any(|(known, _)| known == &name) {
+                            assets.push((name, bytes));
+                        }
+                    }
+                }
+            }
+        }
         // Observation timestamps do not mint a new immutable revision.
         let mut normalized = capture.clone();
         normalized.captured_at.clear();
@@ -783,12 +1095,15 @@ impl VaultCaptureStore {
             .is_some()
         {
             if !migration {
+                let shown = self
+                    .fuller_live_copy(&db, &id, &capture)?
+                    .unwrap_or_else(|| snapshot_id.clone());
                 let tx = db.transaction()?;
                 tx.execute(
                     "INSERT INTO vault_current_snapshots(archive_id,snapshot_id)
                      VALUES(?1,?2)
                      ON CONFLICT(archive_id) DO UPDATE SET snapshot_id=excluded.snapshot_id",
-                    params![id, snapshot_id],
+                    params![id, shown],
                 )?;
                 self.gate
                     .validate_lease(self.lease)
@@ -810,6 +1125,21 @@ impl VaultCaptureStore {
             return Err(IndexError::InvalidEvidence);
         }
         let storage = self.storage()?;
+        // Assets are published before the capture that references them, so a
+        // committed revision never points at a missing image. Identical bytes
+        // adopt the existing object; a crash leaves only unreferenced
+        // ciphertext that the next identical save adopts.
+        for (name, bytes) in &assets {
+            storage
+                .write_immutable(
+                    &self.gate,
+                    self.lease,
+                    ContentKind::Archive,
+                    Self::asset_identity(&id, name).as_bytes(),
+                    bytes,
+                )
+                .map_err(|_| IndexError::InvalidEvidence)?;
+        }
         let previous_current_identity = if migration {
             db.query_row(
                 "SELECT capture.identity
@@ -877,9 +1207,9 @@ impl VaultCaptureStore {
             let prior: Capture =
                 serde_json::from_slice(&previous).map_err(|_| IndexError::InvalidEvidence)?;
             validate_stored_capture(&prior)?;
-            let prior_time = mind_place_archive::parse_rfc3339(&prior.captured_at)
+            let prior_time = abadika_archive::parse_rfc3339(&prior.captured_at)
                 .ok_or(IndexError::InvalidEvidence)?;
-            let incoming_time = mind_place_archive::parse_rfc3339(&capture.captured_at)
+            let incoming_time = abadika_archive::parse_rfc3339(&capture.captured_at)
                 .ok_or(IndexError::InvalidEvidence)?;
             matches!(
                 prior.capture_method.as_str(),
@@ -887,6 +1217,14 @@ impl VaultCaptureStore {
             ) || prior_time >= incoming_time
         } else {
             false
+        };
+        // A live save shows the fullest copy that still holds everything just
+        // saved, so a small automatic save never hides a longer manual one.
+        let shown = if migration {
+            snapshot_id.clone()
+        } else {
+            self.fuller_live_copy(&db, &id, &capture)?
+                .unwrap_or_else(|| snapshot_id.clone())
         };
         let tx = db.transaction()?;
         tx.execute(
@@ -924,6 +1262,12 @@ impl VaultCaptureStore {
              ) VALUES(?1,?2,?3,NULL,?4)",
             params![id, snapshot_id, origin.as_str(), counter],
         )?;
+        Self::store_chat_date(
+            &tx,
+            &id,
+            &snapshot_id,
+            &original_conversation_date(&capture),
+        )?;
         // A live or migrated capture is support for its conversation: it is
         // never hidden as superseded (design §6).
         tx.execute("DELETE FROM import_superseded WHERE archive_id=?1", [&id])?;
@@ -932,7 +1276,7 @@ impl VaultCaptureStore {
                 "INSERT INTO vault_current_snapshots(archive_id,snapshot_id)
                  VALUES(?1,?2)
                  ON CONFLICT(archive_id) DO UPDATE SET snapshot_id=excluded.snapshot_id",
-                params![id, snapshot_id],
+                params![id, shown],
             )?;
         }
         self.gate
@@ -948,6 +1292,58 @@ impl VaultCaptureStore {
             completeness: capture.completeness,
             warnings: capture.warnings,
         })
+    }
+
+    /// The longest stored copy of this chat that has more messages than
+    /// `incoming` and holds every one of them, or `None` when `incoming` adds
+    /// something no longer copy has. Every copy stays stored either way; this
+    /// only decides which one is shown. Imports are never considered, and a
+    /// copy that cannot be read is skipped rather than failing the save.
+    fn fuller_live_copy(
+        &self,
+        db: &Connection,
+        archive_id: &str,
+        incoming: &Capture,
+    ) -> Result<Option<String>> {
+        let candidates = db
+            .prepare(
+                "SELECT c.snapshot_id,c.identity FROM vault_captures c
+                 JOIN vault_capture_origin o
+                   ON o.archive_id=c.archive_id AND o.snapshot_id=c.snapshot_id
+                 WHERE c.archive_id=?1 AND c.message_count>?2 AND o.origin<>'import'
+                 ORDER BY c.message_count DESC,c.captured_at DESC,c.snapshot_id DESC
+                 LIMIT ?3",
+            )?
+            .query_map(
+                params![
+                    archive_id,
+                    incoming.messages.len() as i64,
+                    FULLER_COPY_LOOKBACK
+                ],
+                |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?)),
+            )?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+        if candidates.is_empty() {
+            return Ok(None);
+        }
+        let storage = self.storage()?;
+        for (snapshot_id, identity) in candidates {
+            let Ok(bytes) = storage.read(
+                &self.gate,
+                self.lease,
+                ContentKind::Archive,
+                identity.as_bytes(),
+            ) else {
+                continue;
+            };
+            let Ok(stored) = serde_json::from_slice::<Capture>(bytes.as_slice()) else {
+                continue;
+            };
+            if holds_every_message(&stored, incoming) {
+                return Ok(Some(snapshot_id));
+            }
+        }
+        Ok(None)
     }
 
     pub fn read(&self, archive_id: &str, revision: Option<&str>) -> Result<Conversation> {
@@ -1057,11 +1453,8 @@ impl VaultCaptureStore {
             provider: row.2,
             title: row.4,
             source_url: row.5,
-            conversation_date: capture.conversation_created_at.clone(),
-            date_source: capture
-                .conversation_created_at
-                .as_ref()
-                .map(|_| "provider".to_owned()),
+            conversation_date: original_conversation_date(&capture).0,
+            date_source: original_conversation_date(&capture).1,
             captured_at: row.6,
             message_count: capture.messages.len(),
             snapshot_count: snapshot_count as usize,
@@ -1118,8 +1511,8 @@ impl VaultCaptureStore {
 
     /// A vault export stays in owner memory. The caller can explicitly copy or
     /// save it using the desktop UI; never silently create a plaintext file.
-    /// Captures referencing media that was not stored in the vault cannot be
-    /// represented by a complete self-contained Markdown export.
+    /// Pictures stay in the vault. The text says at each place that one was
+    /// left out, so an export never looks complete when it is not (U3).
     pub fn export_markdown(
         &self,
         archive_id: &str,
@@ -1129,7 +1522,7 @@ impl VaultCaptureStore {
         let _privacy = VaultWriterFence::privacy_reader(&self.root)
             .map_err(|_| IndexError::InvalidEvidence)?;
         let authority = self.open_state_store()?;
-        let conversation = self.read_under_privacy(archive_id, revision, || {})?;
+        let mut conversation = self.read_under_privacy(archive_id, revision, || {})?;
         let _writer =
             VaultWriterFence::writer(&self.root).map_err(|_| IndexError::InvalidEvidence)?;
         self.require_visible(
@@ -1137,13 +1530,14 @@ impl VaultCaptureStore {
             &conversation.capture.provider,
             &conversation.capture.conversation_id,
         )?;
-        if conversation.capture.messages.iter().any(|message| {
-            message
-                .attachments
-                .iter()
-                .any(|attachment| attachment.asset_path.is_some())
-        }) {
-            return Err(IndexError::InvalidEvidence);
+        for message in &mut conversation.capture.messages {
+            for attachment in &mut message.attachments {
+                if attachment.asset_path.take().is_some() {
+                    attachment.unavailable_reason = Some(
+                        "picture left out of this file; it is still in your Abadika archive".into(),
+                    );
+                }
+            }
         }
         let rendered = markdown(&conversation.capture);
         self.gate
@@ -1175,16 +1569,54 @@ impl VaultCaptureStore {
         {
             return Err(IndexError::InvalidEvidence);
         }
+        // Ownership comes from the catalog, not from parsing the whole chat: the
+        // chat must exist and be visible, and the encrypted picture is bound to
+        // this exact archive ID and name (`asset_identity`), so the name of
+        // another chat's picture never opens here.
         let authority = self.open_state_store()?;
-        let conversation = self.read_under_privacy(archive_id, None, || {})?;
         let _writer =
             VaultWriterFence::writer(&self.root).map_err(|_| IndexError::InvalidEvidence)?;
-        self.require_visible(
-            &authority,
-            &conversation.capture.provider,
-            &conversation.capture.conversation_id,
-        )?;
+        let (provider, conversation_id): (String, String) = self
+            .connection()?
+            .query_row(
+                "SELECT c.provider,c.conversation_id FROM vault_captures c
+                 JOIN vault_current_snapshots current
+                   ON current.archive_id=c.archive_id
+                  AND current.snapshot_id=c.snapshot_id
+                 WHERE c.archive_id=?1",
+                [archive_id],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .optional()?
+            .ok_or(IndexError::InvalidEvidence)?;
+        self.require_visible(&authority, &provider, &conversation_id)?;
         let storage = self.storage()?;
+        // Live captures (Part E) keep their images as vault asset objects;
+        // migrated legacy captures keep them in the raw legacy inventory.
+        let identity = Self::asset_identity(archive_id, name);
+        if storage
+            .contains(
+                &self.gate,
+                self.lease,
+                ContentKind::Archive,
+                identity.as_bytes(),
+            )
+            .map_err(|_| IndexError::InvalidEvidence)?
+        {
+            let bytes = storage
+                .read(
+                    &self.gate,
+                    self.lease,
+                    ContentKind::Archive,
+                    identity.as_bytes(),
+                )
+                .map_err(|_| IndexError::InvalidEvidence)?;
+            let image = abadika_archive::verified_image_asset(name, &bytes)?;
+            self.gate
+                .validate_lease(self.lease)
+                .map_err(|_| IndexError::Revoked)?;
+            return Ok(image);
+        }
         let inventory = crate::vault_legacy_objects::RawLegacyInventory::read(
             &self.root,
             &self.vault,
@@ -1198,7 +1630,7 @@ impl VaultCaptureStore {
         let bytes = inventory
             .read_file(&relative, &storage, &self.gate, self.lease)
             .map_err(|_| IndexError::InvalidEvidence)?;
-        let image = mind_place_archive::verified_image_asset(name, &bytes)?;
+        let image = abadika_archive::verified_image_asset(name, &bytes)?;
         self.gate
             .validate_lease(self.lease)
             .map_err(|_| IndexError::Revoked)?;
@@ -1232,9 +1664,11 @@ impl VaultCaptureStore {
         let result = Self::catalog_rows(&tx, query, complete)?;
         // Hide even historical catalogue titles and metadata for a redacted
         // source; the complete reindex inventory drops these derived rows.
+        let redacted = Self::redacted_sources(&authority)?;
         let mut filtered = Vec::with_capacity(result.len());
         for summary in result {
-            if !self.capture_redacted(&authority, &summary.provider, &summary.conversation_id)? {
+            let source_id = Self::source_id(&summary.provider, &summary.conversation_id)?;
+            if !redacted.contains(&source_id) {
                 filtered.push(summary);
             }
         }
@@ -1242,7 +1676,224 @@ impl VaultCaptureStore {
             .validate_lease(self.lease)
             .map_err(|_| IndexError::Revoked)?;
         tx.commit()?;
+        // Only the library list shows chat dates; the index inventory does not.
+        if !complete {
+            let pending = self.pending_chat_dates(&db, &mut filtered)?;
+            // Captures must not wait while older copies are decrypted. The
+            // privacy reader stays held, so none of them can be forgotten here.
+            drop(db);
+            drop(_writer);
+            self.read_chat_dates(pending, &mut filtered)?;
+        }
         Ok(filtered)
+    }
+
+    /// Fill stored dates and return, for every other row, the stored copies
+    /// (current first) that have to be read to find one.
+    fn pending_chat_dates(
+        &self,
+        db: &Connection,
+        rows: &mut [ConversationSummary],
+    ) -> Result<Vec<(usize, Vec<ChatCopy>)>> {
+        let position: HashMap<String, usize> = rows
+            .iter()
+            .enumerate()
+            .map(|(index, row)| (row.id.clone(), index))
+            .collect();
+        let mut copies: HashMap<usize, Vec<ChatCopy>> = HashMap::new();
+        let mut statement = db.prepare(
+            "SELECT c.archive_id,c.snapshot_id,c.identity,
+                    d.archive_id IS NOT NULL,d.chat_date,d.date_source
+             FROM vault_captures c
+             JOIN vault_current_snapshots current ON current.archive_id=c.archive_id
+             LEFT JOIN vault_chat_dates d
+               ON d.archive_id=c.archive_id AND d.snapshot_id=c.snapshot_id
+             ORDER BY c.archive_id,(c.snapshot_id=current.snapshot_id) DESC,
+                      c.captured_at DESC,c.snapshot_id DESC",
+        )?;
+        let mut found = statement.query([])?;
+        while let Some(row) = found.next()? {
+            let Some(index) = position.get(row.get_ref(0)?.as_str().unwrap_or_default()) else {
+                continue;
+            };
+            let known: bool = row.get(3)?;
+            let entry = copies.entry(*index).or_default();
+            if entry.len() < CHAT_DATE_LOOKBACK {
+                entry.push(ChatCopy {
+                    snapshot_id: row.get(1)?,
+                    identity: row.get(2)?,
+                    date: known.then_some((row.get(4)?, row.get(5)?)),
+                });
+            }
+        }
+        let mut pending = Vec::new();
+        for (index, copies) in copies {
+            let mut unread = false;
+            for copy in &copies {
+                match &copy.date {
+                    None => {
+                        unread = true;
+                        break;
+                    }
+                    Some((date, source)) if date.is_some() => {
+                        rows[index].conversation_date = date.clone();
+                        rows[index].date_source = source.clone();
+                        break;
+                    }
+                    Some(_) => {}
+                }
+            }
+            if unread {
+                pending.push((index, copies));
+            }
+        }
+        Ok(pending)
+    }
+
+    /// Copies saved before the date was stored (or imported) are read once, and
+    /// the result is kept in the encrypted catalog.
+    fn read_chat_dates(
+        &self,
+        pending: Vec<(usize, Vec<ChatCopy>)>,
+        rows: &mut [ConversationSummary],
+    ) -> Result<()> {
+        if pending.is_empty() {
+            return Ok(());
+        }
+        let storage = self.storage()?;
+        let mut learned = Vec::new();
+        for (index, copies) in pending {
+            for copy in copies {
+                let date = match copy.date {
+                    Some(date) => date,
+                    None => {
+                        self.gate
+                            .validate_lease(self.lease)
+                            .map_err(|_| IndexError::Revoked)?;
+                        let capture = storage
+                            .read(
+                                &self.gate,
+                                self.lease,
+                                ContentKind::Archive,
+                                copy.identity.as_bytes(),
+                            )
+                            .ok()
+                            .and_then(|bytes| {
+                                serde_json::from_slice::<Capture>(bytes.as_slice()).ok()
+                            });
+                        // A damaged copy leaves this chat undated in the list;
+                        // opening it still fails closed in `read`.
+                        let Some(capture) = capture else {
+                            break;
+                        };
+                        let date = original_conversation_date(&capture);
+                        learned.push((rows[index].id.clone(), copy.snapshot_id, date.clone()));
+                        date
+                    }
+                };
+                if date.0.is_some() {
+                    (rows[index].conversation_date, rows[index].date_source) = date;
+                    break;
+                }
+            }
+        }
+        if !learned.is_empty() {
+            use rusqlite::ErrorCode::{DatabaseBusy, DatabaseLocked, DiskFull, ReadOnly};
+            match self.store_learned_dates(&learned) {
+                // A derived cache that cannot be written now is learned again
+                // next time. Damage, Lock and every other error still fail.
+                Err(IndexError::Sql(error))
+                    if matches!(
+                        error.sqlite_error_code(),
+                        Some(DatabaseBusy | DatabaseLocked | DiskFull | ReadOnly)
+                    ) =>
+                {
+                    self.gate
+                        .validate_lease(self.lease)
+                        .map_err(|_| IndexError::Revoked)?;
+                }
+                stored => stored?,
+            }
+        }
+        Ok(())
+    }
+
+    fn store_learned_dates(&self, learned: &[(String, String, ChatDate)]) -> Result<()> {
+        let mut db = self.connection()?;
+        let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        for (archive_id, snapshot_id, date) in learned {
+            Self::store_chat_date(&tx, archive_id, snapshot_id, date)?;
+        }
+        self.gate
+            .validate_lease(self.lease)
+            .map_err(|_| IndexError::Revoked)?;
+        tx.commit()?;
+        Ok(())
+    }
+
+    fn store_chat_date(
+        db: &Connection,
+        archive_id: &str,
+        snapshot_id: &str,
+        date: &ChatDate,
+    ) -> Result<()> {
+        db.prepare_cached(
+            "INSERT OR IGNORE INTO vault_chat_dates(archive_id,snapshot_id,chat_date,date_source)
+             VALUES(?1,?2,?3,?4)",
+        )?
+        .execute(params![archive_id, snapshot_id, date.0, date.1])?;
+        Ok(())
+    }
+
+    /// PERF-1: identities of every visible chat (or only `only`) and its stored
+    /// copies, straight from the catalog. Nothing is decrypted but the catalog.
+    pub(crate) fn inventory_for_index(
+        &self,
+        only: Option<&str>,
+    ) -> Result<Vec<crate::ArchiveInventory>> {
+        crate::vault_import::refuse_reentrant_call()?;
+        let _privacy = VaultWriterFence::privacy_reader(&self.root)
+            .map_err(|_| IndexError::InvalidEvidence)?;
+        let authority = self.open_state_store()?;
+        let redacted = Self::redacted_sources(&authority)?;
+        let db = self.connection()?;
+        let mut statement = db.prepare(
+            "SELECT c.archive_id,c.provider,c.conversation_id,current.snapshot_id,c.snapshot_id
+             FROM vault_captures c
+             JOIN vault_current_snapshots current ON current.archive_id=c.archive_id
+             WHERE (?1 IS NULL OR c.archive_id=?1)
+               AND NOT EXISTS (
+                   SELECT 1 FROM import_superseded s WHERE s.archive_id=c.archive_id)
+             ORDER BY c.archive_id",
+        )?;
+        let mut rows = statement.query([only])?;
+        let mut out: Vec<crate::ArchiveInventory> = Vec::new();
+        while let Some(row) = rows.next()? {
+            let archive_id: String = row.get(0)?;
+            let snapshot_id: String = row.get(4)?;
+            match out.last_mut() {
+                Some(chat) if chat.archive_id == archive_id => {
+                    chat.snapshots.insert(snapshot_id);
+                }
+                _ => out.push(crate::ArchiveInventory {
+                    archive_id,
+                    provider: row.get(1)?,
+                    conversation_id: row.get(2)?,
+                    current: row.get(3)?,
+                    snapshots: [snapshot_id].into(),
+                }),
+            }
+        }
+        let mut visible = Vec::with_capacity(out.len());
+        for chat in out {
+            if !redacted.contains(&Self::source_id(&chat.provider, &chat.conversation_id)?) {
+                visible.push(chat);
+            }
+        }
+        self.gate
+            .validate_lease(self.lease)
+            .map_err(|_| IndexError::Revoked)?;
+        Ok(visible)
     }
 
     fn catalog_rows(
@@ -1334,7 +1985,7 @@ impl VaultCaptureStore {
         &self,
         destination: &Path,
         generation: u64,
-    ) -> Result<mind_place_security::vault_backup::BackupMetadata> {
+    ) -> Result<abadika_security::vault_backup::BackupMetadata> {
         crate::vault_import::refuse_reentrant_call()?;
         crate::vault_online_backup::VaultOnlineBackup::create(
             &self.gate,
@@ -1387,6 +2038,7 @@ impl VaultCaptureStore {
             .map_err(|_| IndexError::InvalidEvidence)?;
         Self::integrity(&db).map_err(|_| IndexError::InvalidEvidence)?;
         let mut expected = BackupCatalogObjects::default();
+        let mut verified_assets = std::collections::HashSet::new();
         {
             let mut statement = db.prepare("SELECT archive_id,snapshot_id,identity,provider,conversation_id,title,source_url,captured_at,message_count,completeness,warnings_json FROM vault_captures ORDER BY archive_id,snapshot_id")?;
             let mut rows = statement.query([])?;
@@ -1416,6 +2068,51 @@ impl VaultCaptureStore {
                     snapshot_identity(&capture).map_err(|_| IndexError::InvalidEvidence)?;
                 let warnings: Vec<String> = serde_json::from_str(&row.get::<_, String>(10)?)
                     .map_err(|_| IndexError::InvalidEvidence)?;
+                // Part E asset objects of this revision are expected objects
+                // too, so the exact object-tree check still rejects any
+                // unreferenced ciphertext. A LIVE capture owns its image
+                // objects: each referenced asset must exist, decrypt and
+                // verify against its content-addressed name, or the backup is
+                // rejected. Migrated legacy images live in the raw legacy
+                // inventory and are listed and verified by it instead.
+                let origin: Option<String> = db
+                    .query_row(
+                        "SELECT origin FROM vault_capture_origin
+                         WHERE archive_id=?1 AND snapshot_id=?2",
+                        params![id, snapshot],
+                        |row| row.get(0),
+                    )
+                    .optional()?;
+                let live = origin.as_deref() == Some("live");
+                for message in &capture.messages {
+                    for attachment in &message.attachments {
+                        let Some(name) = &attachment.asset_path else {
+                            continue;
+                        };
+                        let asset = Self::asset_identity(&id, name);
+                        let asset_object = vault
+                            .storage_name(gate, lease, ContentKind::Archive, asset.as_bytes())
+                            .map_err(|_| IndexError::InvalidEvidence)?;
+                        if live {
+                            if !verified_assets.insert(asset_object.clone()) {
+                                continue;
+                            }
+                            // `read` fails closed on a missing object and on
+                            // ciphertext that does not authenticate.
+                            let bytes = storage
+                                .read(gate, lease, ContentKind::Archive, asset.as_bytes())
+                                .map_err(|_| IndexError::InvalidEvidence)?;
+                            abadika_archive::verified_image_asset(name, &bytes)
+                                .map_err(|_| IndexError::InvalidEvidence)?;
+                            expected.archive.insert(asset_object);
+                        } else if storage
+                            .contains(gate, lease, ContentKind::Archive, asset.as_bytes())
+                            .map_err(|_| IndexError::InvalidEvidence)?
+                        {
+                            expected.archive.insert(asset_object);
+                        }
+                    }
+                }
                 if id != expected_id
                     || snapshot != expected_snapshot
                     || capture.provider != row.get::<_, String>(3)?
@@ -1690,6 +2387,173 @@ impl VaultCaptureStore {
         })?;
         Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
     }
+
+    /// MP-UI2-BG-02: the archive chats behind a memory the owner can see.
+    /// Read-only and bounded (see `StateStore::memory_evidence_conversations`).
+    /// A chat that is redacted, superseded by an import, not in this vault or
+    /// recorded under a foreign namespace is left out, exactly like an unknown
+    /// one. Returns catalogue metadata only: no messages and no excerpt.
+    pub fn memory_evidence_chats(&self, claim_id: &str) -> Result<Vec<MemoryEvidenceChat>> {
+        self.evidence_chats(|authority| authority.memory_evidence_conversations(claim_id))
+    }
+
+    /// MP-UI2-05: the archive chats behind one accepted Constellation node,
+    /// with the same rules as `memory_evidence_chats` (see
+    /// `StateStore::curated_node_evidence_conversations`).
+    pub fn curated_node_chats(&self, node_key: &str) -> Result<Vec<MemoryEvidenceChat>> {
+        self.evidence_chats(|authority| authority.curated_node_evidence_conversations(node_key))
+    }
+
+    /// MP-R1-WP05A Part B: catalogue metadata (title, provider, saved time) for
+    /// chats inside one staged draft package. Desktop owner review only, never
+    /// exposed over MCP. Redacted, superseded, foreign-namespace, and non-staged
+    /// entries are skipped like unknown ones. No message text or excerpts.
+    pub fn staged_package_chats(&self, generation_id: &str) -> Result<Vec<StagedPackageChat>> {
+        crate::vault_import::refuse_reentrant_call()?;
+        let _privacy = VaultWriterFence::privacy_reader(&self.root)
+            .map_err(|_| IndexError::InvalidEvidence)?;
+        let authority = self.open_state_store()?;
+        let wanted = authority.staged_package_conversations(generation_id)?;
+        let _writer =
+            VaultWriterFence::writer(&self.root).map_err(|_| IndexError::InvalidEvidence)?;
+        let db = self.connection()?;
+        let mut chats = Vec::with_capacity(wanted.len());
+        for entry in wanted {
+            if crate::namespace_for_provider(&entry.provider)
+                != Some(entry.source_namespace.as_str())
+            {
+                continue;
+            }
+            if self.capture_redacted(&authority, &entry.provider, &entry.conversation_id)? {
+                continue;
+            }
+            let id = archive_id(&entry.provider, &entry.conversation_id);
+            let row = db
+                .query_row(
+                    "SELECT c.provider,c.title,c.captured_at
+                     FROM vault_captures c
+                     JOIN vault_current_snapshots current
+                       ON current.archive_id=c.archive_id
+                      AND current.snapshot_id=c.snapshot_id
+                     WHERE c.archive_id=?1
+                       AND NOT EXISTS (
+                           SELECT 1 FROM import_superseded s WHERE s.archive_id=c.archive_id)",
+                    [&id],
+                    |r| {
+                        Ok((
+                            r.get::<_, String>(0)?,
+                            r.get::<_, String>(1)?,
+                            r.get::<_, String>(2)?,
+                        ))
+                    },
+                )
+                .optional()?;
+            let Some((provider, title, captured_at)) = row else {
+                continue;
+            };
+            chats.push(StagedPackageChat {
+                source_id: entry.source_id,
+                provider,
+                title,
+                captured_at,
+            });
+        }
+        self.gate
+            .validate_lease(self.lease)
+            .map_err(|_| IndexError::Revoked)?;
+        Ok(chats)
+    }
+
+    fn evidence_chats(
+        &self,
+        resolve: impl FnOnce(
+            &abadika_state::StateStore,
+        ) -> std::result::Result<
+            Vec<abadika_state::MemoryEvidenceConversation>,
+            abadika_state::StateError,
+        >,
+    ) -> Result<Vec<MemoryEvidenceChat>> {
+        crate::vault_import::refuse_reentrant_call()?;
+        let _privacy = VaultWriterFence::privacy_reader(&self.root)
+            .map_err(|_| IndexError::InvalidEvidence)?;
+        let authority = self.open_state_store()?;
+        let wanted = resolve(&authority)?;
+        let _writer =
+            VaultWriterFence::writer(&self.root).map_err(|_| IndexError::InvalidEvidence)?;
+        let db = self.connection()?;
+        let mut chats = Vec::with_capacity(wanted.len());
+        for entry in wanted {
+            if crate::namespace_for_provider(&entry.provider)
+                != Some(entry.source_namespace.as_str())
+            {
+                continue;
+            }
+            if self.capture_redacted(&authority, &entry.provider, &entry.conversation_id)? {
+                continue;
+            }
+            let id = archive_id(&entry.provider, &entry.conversation_id);
+            let row = db
+                .query_row(
+                    "SELECT c.provider,c.title,c.captured_at,c.message_count
+                     FROM vault_captures c
+                     JOIN vault_current_snapshots current
+                       ON current.archive_id=c.archive_id
+                      AND current.snapshot_id=c.snapshot_id
+                     WHERE c.archive_id=?1
+                       AND NOT EXISTS (
+                           SELECT 1 FROM import_superseded s WHERE s.archive_id=c.archive_id)",
+                    [&id],
+                    |r| {
+                        Ok((
+                            r.get::<_, String>(0)?,
+                            r.get::<_, String>(1)?,
+                            r.get::<_, String>(2)?,
+                            r.get::<_, i64>(3)?,
+                        ))
+                    },
+                )
+                .optional()?;
+            let Some((provider, title, captured_at, message_count)) = row else {
+                continue;
+            };
+            chats.push(MemoryEvidenceChat {
+                id,
+                provider,
+                title,
+                captured_at,
+                message_count: message_count.max(0) as usize,
+                evidence_kind: entry.evidence_kind,
+            });
+        }
+        self.gate
+            .validate_lease(self.lease)
+            .map_err(|_| IndexError::Revoked)?;
+        Ok(chats)
+    }
+}
+
+/// One chat behind a memory (MP-UI2-BG-02). `id` is the archive ID the
+/// Archive page already opens; nothing else identifies the source.
+#[derive(Clone, Debug, serde::Serialize, PartialEq, Eq)]
+pub struct MemoryEvidenceChat {
+    pub id: String,
+    pub provider: String,
+    pub title: String,
+    pub captured_at: String,
+    pub message_count: usize,
+    pub evidence_kind: String,
+}
+
+/// Catalogue metadata for one chat in a staged draft package (MP-R1-WP05A
+/// Part B). Desktop owner review only, never exposed over MCP. `source_id`
+/// joins the row to `StagedGenerationReview.package_members` in memory and is
+/// never shown in the UI.
+#[derive(Clone, Debug, serde::Serialize, PartialEq, Eq)]
+pub struct StagedPackageChat {
+    pub source_id: String,
+    pub provider: String,
+    pub title: String,
+    pub captured_at: String,
 }
 
 #[cfg(test)]
@@ -1984,7 +2848,7 @@ mod vault_catalog_pagination_tests {
     #[test]
     fn lost_catalog_with_raw_inventory_fails_closed_for_open_and_backup() {
         use crate::vault_legacy_objects::RawLegacyInventory;
-        use mind_place_security::vault::CryptoVault;
+        use abadika_security::vault::CryptoVault;
 
         let home = tempfile::tempdir().unwrap();
         let gate = SecurityGate::open(home.path().join("security.json")).unwrap();
@@ -2018,8 +2882,8 @@ mod vault_catalog_pagination_tests {
 #[cfg(test)]
 mod privacy_capture_race_tests {
     use super::*;
-    use mind_place_security::vault::CryptoVault;
-    use mind_place_state::ClientCapability;
+    use abadika_security::vault::CryptoVault;
+    use abadika_state::ClientCapability;
     use std::{
         sync::{mpsc, Arc},
         thread,
@@ -2052,8 +2916,8 @@ mod privacy_capture_race_tests {
         tempfile::TempDir,
         SecurityGate,
         UnlockLease,
-        mind_place_security::vault::VaultManifest,
-        mind_place_security::vault::RecoverySecret,
+        abadika_security::vault::VaultManifest,
+        abadika_security::vault::RecoverySecret,
         Arc<VaultCaptureStore>,
         String,
         String,
@@ -2088,6 +2952,36 @@ mod privacy_capture_race_tests {
         (
             home, gate, lease, manifest, recovery, archive, admin, source,
         )
+    }
+
+    #[test]
+    fn library_list_shows_each_chats_own_date_and_keeps_it_across_a_partial_resave() {
+        let (_home, _gate, _lease, _manifest, _recovery, archive, _admin, _source) = fixture();
+        let mut first = synthetic_capture("synthetic dated chat");
+        first.messages[0].authored_at = Some("2026-01-05T09:00:00Z".to_owned());
+        archive.save(first).unwrap();
+
+        let listed = archive.list("").unwrap();
+        assert_eq!(
+            listed[0].conversation_date.as_deref(),
+            Some("2026-01-05T09:00:00Z")
+        );
+        assert_eq!(listed[0].date_source.as_deref(), Some("message-authored"));
+
+        // A newer copy without any timestamp: the date already evidenced stays,
+        // and the save time is still reported separately.
+        let mut later = synthetic_capture("synthetic dated chat");
+        later.captured_at = "2026-11-09T10:00:00Z".to_owned();
+        later.messages[0].text = "only the loaded part".to_owned();
+        archive.save(later).unwrap();
+        for _ in 0..2 {
+            let listed = archive.list("").unwrap();
+            assert_eq!(listed[0].captured_at, "2026-11-09T10:00:00Z");
+            assert_eq!(
+                listed[0].conversation_date.as_deref(),
+                Some("2026-01-05T09:00:00Z")
+            );
+        }
     }
 
     #[test]
@@ -2249,6 +3143,317 @@ mod privacy_capture_race_tests {
             .unwrap();
         assert!(archive.read(&imported.id, None).is_err());
         assert!(archive.save_internal(generic, true).is_err());
+    }
+
+    #[test]
+    fn a_smaller_save_never_hides_a_fuller_copy_that_holds_it() {
+        let (_home, _gate, _lease, _manifest, _recovery, archive, _admin, _source) = fixture();
+        let copy = |range: std::ops::Range<usize>, minute: usize, style: &str| {
+            let mut capture = synthetic_capture("Synthetic long chat");
+            capture.captured_at = format!("2026-11-07T10:{minute:02}:00Z");
+            capture.messages = range
+                .map(|index| {
+                    let mut message = synthetic_capture("x").messages.remove(0);
+                    message.id = format!("message-{index}");
+                    message.text = format!("{style}synthetic text {}", "z".repeat(index + 1));
+                    message
+                })
+                .collect();
+            capture
+        };
+        let shown = |id: &str| archive.read(id, None).unwrap();
+
+        let first = archive.save(copy(20..30, 0, "")).unwrap();
+        archive.save(copy(0..30, 1, "")).unwrap();
+        assert_eq!(shown(&first.id).capture.messages.len(), 30);
+        // The same small window again (an automatic save), then one whose
+        // formatting differs: the full copy stays shown.
+        assert!(archive.save(copy(20..30, 2, "")).unwrap().unchanged);
+        assert_eq!(shown(&first.id).capture.messages.len(), 30);
+        archive.save(copy(20..30, 3, "1. ")).unwrap();
+        assert_eq!(shown(&first.id).capture.messages.len(), 30);
+        // New messages win, even in a smaller copy; a later full copy wins again.
+        archive.save(copy(25..32, 4, "")).unwrap();
+        assert_eq!(shown(&first.id).capture.messages.len(), 7);
+        archive.save(copy(0..32, 5, "")).unwrap();
+        archive.save(copy(25..32, 6, "")).unwrap();
+        assert_eq!(shown(&first.id).capture.messages.len(), 32);
+        // A changed message is new content, and equal length means the newest.
+        archive.save(copy(31..32, 7, "edited ")).unwrap();
+        assert_eq!(shown(&first.id).capture.messages.len(), 1);
+        archive.save(copy(0..32, 8, "## ")).unwrap();
+        assert!(shown(&first.id).capture.messages[0].text.starts_with("## "));
+        // Nothing was thrown away.
+        assert_eq!(shown(&first.id).summary.snapshot_count, 7);
+    }
+
+    #[test]
+    fn holds_every_message_keeps_digits_and_operators_significant_while_ignoring_markdown_drift() {
+        let make = |text: &str| {
+            let mut capture = synthetic_capture("Numeric check");
+            capture.messages[0].text = text.to_owned();
+            capture
+        };
+        // Numeric, version, operator, and number-only edits are never treated as identical.
+        for (older, newer) in [
+            ("15g / 240ml @ 93C", "18g / 300ml @ 96C"),
+            ("v1", "v2"),
+            ("x == y", "x != y"),
+            ("42", "99"),
+            ("2 * 3", "2 / 3"),
+            ("foo_bar", "foobar"),
+            ("1. v1", "1. v2"),
+        ] {
+            assert!(
+                !holds_every_message(&make(older), &make(newer)),
+                "expected {older:?} vs {newer:?} to differ"
+            );
+        }
+        // Pure Markdown formatting drift of the same content still matches.
+        assert!(holds_every_message(
+            &make("Title\nFirst item\nSecond item\nSee docs"),
+            &make("## Title\n- **First** item\n- *Second* `item`\nSee [docs](https://example.com)"),
+        ));
+        assert!(holds_every_message(
+            &make("Col A Col B\n15g 240ml"),
+            &make("| Col A | Col B |\n| --- | --- |\n| 15g | 240ml |"),
+        ));
+        assert!(holds_every_message(
+            &make("Step one\nStep two"),
+            &make("1. Step one\n2. Step two"),
+        ));
+    }
+
+    #[test]
+    fn ui2_bg02_memory_resolves_to_its_visible_chat_and_hides_it_after_redaction() {
+        let (_home, _gate, _lease, _manifest, _recovery, archive, admin, source) = fixture();
+        let saved = archive
+            .save(synthetic_capture("Synthetic chat behind a memory"))
+            .unwrap();
+        let state = archive.open_state_store().unwrap();
+        let foreign = state
+            .register_source(&SourceDescriptor {
+                provider: "chatgpt",
+                source_namespace: "not-the-archive",
+                source_kind: "conversation",
+                key: SourceKey::External("123e4567-e89b-12d3-a456-426614174099"),
+            })
+            .unwrap();
+        state
+            .create_evidenced_claim(
+                &abadika_state::MemoryClaim {
+                    id: "claim:bg02".into(),
+                    statement: "Synthetic remembered fact".into(),
+                    asserted_by: "user".into(),
+                    epistemic_origin: "explicit".into(),
+                    status: "active".into(),
+                },
+                &[
+                    abadika_state::ClaimEvidence {
+                        source_ref: source.clone(),
+                        evidence_kind: "support".into(),
+                    },
+                    abadika_state::ClaimEvidence {
+                        source_ref: foreign,
+                        evidence_kind: "support".into(),
+                    },
+                ],
+            )
+            .unwrap();
+        let chats = archive.memory_evidence_chats("claim:bg02").unwrap();
+        assert_eq!(
+            chats.len(),
+            1,
+            "a foreign namespace never maps onto an archive chat"
+        );
+        assert_eq!(chats[0].id, saved.id);
+        assert_eq!(chats[0].title, "Synthetic chat behind a memory");
+        assert_eq!(chats[0].message_count, 1);
+        let json = serde_json::to_string(&chats).unwrap();
+        assert!(
+            !json.contains("src:v1:"),
+            "no source identifiers in the answer"
+        );
+        assert!(
+            !json.contains("synthetic privacy fence evidence"),
+            "no message text"
+        );
+        assert!(archive
+            .memory_evidence_chats("claim:unknown")
+            .unwrap()
+            .is_empty());
+
+        state
+            .redact_source(&admin, &source, "Synthetic owner redaction")
+            .unwrap();
+        assert!(
+            archive
+                .memory_evidence_chats("claim:bg02")
+                .unwrap()
+                .is_empty(),
+            "a redacted chat answers like an unknown one"
+        );
+    }
+
+    #[test]
+    fn ui2_05_constellation_node_resolves_to_its_visible_chat_and_hides_it_after_redaction() {
+        use abadika_state::{
+            AssertionSource, CnfRecord, CuratedNodeKind, CurationProfile, EvidenceSpan,
+            NewCurationGeneration, NewTopic,
+        };
+        let (_home, _gate, _lease, _manifest, _recovery, archive, admin, source) = fixture();
+        let saved = archive
+            .save(synthetic_capture("Synthetic chat behind a node"))
+            .unwrap();
+        let state = archive.open_state_store().unwrap();
+        state
+            .create_topic(&NewTopic {
+                id: "topic:ui205",
+                slug: "ui205",
+                name: "Synthetic topic",
+                parent_topic_id: None,
+                is_project: false,
+                work_status: None,
+                description: None,
+            })
+            .unwrap();
+        state
+            .create_staged_generation(&NewCurationGeneration {
+                id: "gen:ui205",
+                topic_id: "topic:ui205",
+                run_id: "run:ui205",
+                profile: CurationProfile::Detailed,
+                asserted_by: AssertionSource::Model,
+                model_id: Some("synthetic-model"),
+                base_generation_id: None,
+            })
+            .unwrap();
+        state
+            .append_staged_ops(
+                "gen:ui205",
+                "shard-00",
+                &[CnfRecord::Upsert {
+                    key: "ui205/fact/synthetic".into(),
+                    kind: CuratedNodeKind::Fact,
+                    title: "Synthetic node".into(),
+                    summary: "About a synthetic node".into(),
+                    body: None,
+                    attrs: Default::default(),
+                    aliases: vec![],
+                    evidence: vec![EvidenceSpan {
+                        src: source.clone(),
+                        msg: 1,
+                        span: [0, 12],
+                        sha: format!("b3:{}", "c".repeat(64)),
+                        quote: None,
+                    }],
+                    confidence: Some(0.9),
+                    base_rev: 0,
+                }],
+            )
+            .unwrap();
+        state.publish_generation("gen:ui205").unwrap();
+
+        let chats = archive.curated_node_chats("ui205/fact/synthetic").unwrap();
+        assert_eq!(chats.len(), 1);
+        assert_eq!(chats[0].id, saved.id);
+        assert_eq!(chats[0].title, "Synthetic chat behind a node");
+        let json = serde_json::to_string(&chats).unwrap();
+        assert!(
+            !json.contains("src:v1:"),
+            "no source identifiers in the answer"
+        );
+        assert!(archive
+            .curated_node_chats("ui205/fact/unknown")
+            .unwrap()
+            .is_empty());
+        assert!(archive.curated_node_chats("not a key").unwrap().is_empty());
+
+        state
+            .redact_source(&admin, &source, "Synthetic owner redaction")
+            .unwrap();
+        assert!(
+            archive
+                .curated_node_chats("ui205/fact/synthetic")
+                .unwrap()
+                .is_empty(),
+            "a redacted chat answers like an unknown one"
+        );
+    }
+
+    #[test]
+    fn wp05a_staged_package_chats_resolves_titles_and_hides_redacted_or_closed() {
+        use abadika_state::{
+            ClientCapability, CurationProfile, CurationWriteFence, StageTopicPackage,
+            TopicPackageTarget,
+        };
+        let (_home, _gate, _lease, _manifest, _recovery, archive, admin, source) = fixture();
+        archive
+            .save(synthetic_capture("Tax planning 2026"))
+            .unwrap();
+        let state = archive.open_state_store().unwrap();
+        let client_id = "client:v1:wp05a-pkg-titles";
+        let client_hash = format!("{:x}", Sha256::digest(b"wp05a-pkg-titles-key"));
+        state
+            .issue_client(
+                client_id,
+                "Claude Code",
+                &client_hash,
+                &[ClientCapability::Read],
+            )
+            .unwrap();
+        let revision = state
+            .authorize_client_curation(&client_hash, true)
+            .unwrap()
+            .unwrap()
+            .policy_revision;
+        let gen_id = "gen:v1:wp05a-pkg-titles";
+        state
+            .stage_topic_package(&StageTopicPackage {
+                fence: CurationWriteFence {
+                    client_id,
+                    policy_revision: revision,
+                    topic_id: "topic:v1:wp05a-tax",
+                    local_principal: true,
+                },
+                generation_id: gen_id,
+                run_id: "run:v1:wp05a-pkg-titles",
+                target: TopicPackageTarget::New {
+                    id: "topic:v1:wp05a-tax",
+                    slug: "tax-planning",
+                    name: "Tax planning",
+                    parent_topic_id: None,
+                    description: None,
+                },
+                source_ids: std::slice::from_ref(&source),
+                profile: CurationProfile::Brief,
+                model_id: "synthetic-model",
+                plan_json: "{}",
+            })
+            .unwrap();
+
+        let chats = archive.staged_package_chats(gen_id).unwrap();
+        assert_eq!(chats.len(), 1);
+        assert_eq!(chats[0].source_id, source);
+        assert_eq!(chats[0].provider, "chatgpt");
+        assert_eq!(chats[0].title, "Tax planning 2026");
+        let json = serde_json::to_string(&chats).unwrap();
+        assert!(
+            !json.contains("synthetic privacy fence evidence"),
+            "no message text leaks into package chat metadata"
+        );
+        assert!(archive
+            .staged_package_chats("gen:v1:unknown")
+            .unwrap()
+            .is_empty());
+
+        state
+            .redact_source(&admin, &source, "Synthetic owner redaction")
+            .unwrap();
+        assert!(
+            archive.staged_package_chats(gen_id).unwrap().is_empty(),
+            "a redacted chat disappears from staged package title resolution"
+        );
     }
 
     #[test]
@@ -2506,6 +3711,217 @@ mod privacy_capture_race_tests {
         assert!(!encoded.contains("secret evidence") && !encoded.contains(&secret));
     }
 
+    /// MP-R1-WP09.8 PERF-1: saving one chat updates only that chat, gives the
+    /// same index as a rebuild, and still removes a chat forgotten meanwhile.
+    #[test]
+    fn one_saved_chat_updates_search_like_a_rebuild_and_drops_a_forgotten_one() {
+        let (_home, _gate, _lease, _manifest, _recovery, archive, admin, secret) = fixture();
+        let id = |number: u32| format!("123e4567-e89b-12d3-a456-4266141740{number}");
+        archive
+            .save(capture_with(&id(99), "Secret title", "zebracorn secret"))
+            .unwrap();
+        let kept = archive
+            .save(capture_with(&id(98), "Kept title", "zebracorn kept"))
+            .unwrap();
+        let state = archive.open_state_store().unwrap();
+        let index = archive.open_index_store().unwrap();
+        let all = |index: &IndexStore| {
+            index
+                .sync_vault_with_check(&archive, &state, || Ok(()))
+                .unwrap()
+        };
+        assert_eq!(all(&index).inserted_revisions, 2);
+        assert_eq!(all(&index).inserted_revisions, 0);
+
+        // A longer copy of one chat: only that copy is new.
+        let again = archive
+            .save(capture_with(&id(98), "Kept title", "zebracorn kept, more"))
+            .unwrap();
+        assert_eq!(again.id, kept.id);
+        let one = index
+            .sync_vault_chat_with_check(&archive, &state, &kept.id, || Ok(()))
+            .unwrap();
+        assert_eq!((one.sources, one.inserted_revisions), (2, 1));
+        let shown = index.search("more", false, 10).unwrap();
+        assert_eq!(shown.len(), 1);
+        assert_eq!(shown[0].snapshot_id, again.snapshot_id);
+
+        // Forget the other chat, then save the first one again. The one-chat
+        // update must remove the forgotten chat in the same transaction.
+        state
+            .redact_source(&admin, &secret, "Synthetic forget")
+            .unwrap();
+        let after = index
+            .sync_vault_chat_with_check(&archive, &state, &kept.id, || Ok(()))
+            .unwrap();
+        assert_eq!(after.sources, 1);
+        assert!(index.search("secret", true, 10).unwrap().is_empty());
+        assert!(archive
+            .list("")
+            .unwrap()
+            .iter()
+            .all(|row| row.id == kept.id));
+
+        // The incremental result, graph included, equals a rebuild.
+        let snapshot = |index: &IndexStore| {
+            let db = index.connection().unwrap();
+            [
+                "SELECT source_id||snapshot_id||is_current FROM revisions ORDER BY 1",
+                "SELECT source_id||snapshot_id||message_id||part||body FROM chunks ORDER BY 1",
+                "SELECT id||label||source_ref FROM graph_nodes ORDER BY 1",
+                "SELECT id||from_node||to_node||relation FROM graph_edges ORDER BY 1",
+                "SELECT scope||node_id FROM graph_scope_nodes ORDER BY 1",
+            ]
+            .map(|sql| {
+                db.prepare(sql)
+                    .unwrap()
+                    .query_map([], |row| row.get::<_, String>(0))
+                    .unwrap()
+                    .collect::<rusqlite::Result<Vec<_>>>()
+                    .unwrap()
+            })
+        };
+        let incremental = snapshot(&index);
+        index
+            .rebuild_vault_with_check(&archive, &state, || Ok(()))
+            .unwrap();
+        assert_eq!(incremental, snapshot(&index));
+        // Lock during an update leaves the earlier index as it was.
+        archive
+            .save(capture_with(&id(98), "Kept title", "zebracorn third copy"))
+            .unwrap();
+        let mut checks = 0;
+        let stopped = index.sync_vault_chat_with_check(&archive, &state, &kept.id, || {
+            checks += 1;
+            if checks > 2 {
+                return Err(IndexError::Revoked);
+            }
+            Ok(())
+        });
+        assert!(matches!(stopped, Err(IndexError::Revoked)));
+        assert_eq!(incremental, snapshot(&index));
+    }
+
+    /// MP-R1-WP09.8 PERF-2: a passed health scan is not repeated in the same
+    /// unlock, but damage found later ends that trust at once, and a new unlock
+    /// always scans again. A damaged database never opens as healthy.
+    #[test]
+    fn a_damaged_index_still_fails_closed_after_an_earlier_passed_scan() {
+        let (home, gate, _lease, manifest, recovery, archive, _admin, _secret) = fixture();
+        for number in 10..40 {
+            archive
+                .save(capture_with(
+                    &format!("123e4567-e89b-12d3-a456-4266141740{number}"),
+                    "Synthetic title",
+                    &"zebracorn filler ".repeat(200),
+                ))
+                .unwrap();
+        }
+        let state = archive.open_state_store().unwrap();
+        let index = archive.open_index_store().unwrap();
+        index
+            .sync_vault_with_check(&archive, &state, || Ok(()))
+            .unwrap();
+        index
+            .connection()
+            .unwrap()
+            .query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |_| Ok(()))
+            .unwrap();
+        archive.open_index_store().unwrap();
+
+        // Damage every page after the first few: the cheap checks still pass.
+        let path = home.path().join("vault").join("index.sqlite3");
+        let mut bytes = fs::read(&path).unwrap();
+        let from = bytes.len() / 2;
+        for byte in bytes[from..].iter_mut().step_by(97) {
+            *byte ^= 0x5a;
+        }
+        fs::write(&path, &bytes).unwrap();
+
+        let read = archive
+            .open_index_store()
+            .and_then(|index| index.search("zebracorn", true, 100));
+        assert!(read.is_err(), "damaged pages are never returned as data");
+        assert!(
+            archive.open_index_store().is_err(),
+            "after damage was seen the full scan runs again and refuses"
+        );
+        gate.lock();
+        gate.unlock(b"synthetic-redaction-race-password").unwrap();
+        let lease = gate.require_unlocked().unwrap();
+        let vault = CryptoVault::restore_with_recovery(&gate, lease, &manifest, &recovery).unwrap();
+        let reopened =
+            VaultCaptureStore::open(home.path().join("vault"), vault, &gate, lease).unwrap();
+        assert!(reopened.open_index_store().is_err());
+    }
+
+    /// MP-R1-WP09.8 PERF-4: a chat saved before dates were stored is read once;
+    /// the date then comes from the catalog, also when the copy is gone.
+    #[test]
+    fn chat_dates_are_stored_once_in_the_encrypted_catalog() {
+        let (_home, _gate, _lease, _manifest, _recovery, archive, _admin, _secret) = fixture();
+        let mut dated = synthetic_capture("dated");
+        dated.conversation_created_at = Some("2026-10-02T03:04:05Z".into());
+        archive.save(dated).unwrap();
+        let stored = || {
+            archive
+                .connection()
+                .unwrap()
+                .query_row("SELECT count(*) FROM vault_chat_dates", [], |row| {
+                    row.get::<_, i64>(0)
+                })
+                .unwrap()
+        };
+        assert_eq!(stored(), 1);
+        let first = archive.list("").unwrap();
+        assert!(first[0].conversation_date.is_some());
+        archive
+            .connection()
+            .unwrap()
+            .execute("DELETE FROM vault_chat_dates", [])
+            .unwrap();
+        let filled = archive.list("").unwrap();
+        assert_eq!(filled[0].conversation_date, first[0].conversation_date);
+        assert_eq!(filled[0].date_source, first[0].date_source);
+        assert_eq!(stored(), 1);
+    }
+
+    /// The stored date is only a cache: the list is still returned when it
+    /// cannot be written, and still fails for any other error.
+    #[test]
+    fn a_chat_date_that_cannot_be_stored_does_not_fail_the_list() {
+        let (_home, _gate, _lease, _manifest, _recovery, archive, _admin, _secret) = fixture();
+        let mut dated = synthetic_capture("dated");
+        dated.conversation_created_at = Some("2026-10-02T03:04:05Z".into());
+        archive.save(dated).unwrap();
+        let execute = |sql: &str| archive.connection().unwrap().execute_batch(sql).unwrap();
+        let stored = || {
+            archive
+                .connection()
+                .unwrap()
+                .query_row("SELECT count(*) FROM vault_chat_dates", [], |row| {
+                    row.get::<_, i64>(0)
+                })
+                .unwrap()
+        };
+        execute("DELETE FROM vault_chat_dates");
+
+        // Another writer keeps the catalog busy for longer than the wait.
+        let other = Connection::open(archive.db_path()).unwrap();
+        archive.cipher.unlock(&other).unwrap();
+        other.execute_batch("BEGIN IMMEDIATE").unwrap();
+        let listed = archive.list("").unwrap();
+        assert!(listed[0].conversation_date.is_some());
+        other.execute_batch("ROLLBACK").unwrap();
+        assert_eq!(stored(), 0);
+
+        execute(
+            "CREATE TRIGGER refuse_dates BEFORE INSERT ON vault_chat_dates
+             BEGIN SELECT RAISE(ABORT, 'synthetic'); END",
+        );
+        assert!(matches!(archive.list(""), Err(IndexError::Sql(_))));
+    }
+
     /// Forgotten-source reimport through the owner one-time confirmation:
     /// no capture of the same canonical source may re-enter the vault,
     /// including after a restart, and nothing of it is disclosed. Immutable
@@ -2666,7 +4082,7 @@ mod privacy_capture_race_tests {
 #[cfg(test)]
 mod schema_v3_migration_tests {
     use super::*;
-    use mind_place_security::vault::{CryptoVault, RecoverySecret, VaultManifest};
+    use abadika_security::vault::{CryptoVault, RecoverySecret, VaultManifest};
 
     struct Fixture {
         home: tempfile::TempDir,

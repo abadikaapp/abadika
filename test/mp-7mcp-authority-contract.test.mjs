@@ -16,7 +16,7 @@ const bKey = (clientId, batchId) => JSON.stringify([clientId, batchId]);
 
 function fixture(operation = 'create_import', kind = 'memory') {
   const state = {
-    vaultId: 'vault-A', audience: 'mind-place-mcp', epoch: 17, now: 1000,
+    vaultId: 'vault-A', audience: 'abadika-mcp', epoch: 17, now: 1000,
     locked: false, paused: false, authorityReadable: true,
     rollout: { hostedWrite: { claude: 'ENABLED', chatgpt: 'DEFERRED', gemini: 'DEFERRED' } },
     receipts: new Map(), audit: [], writeLog: [], approvals: [], grants: [], readGrants: [], jobs: {}, batches: {},
@@ -44,7 +44,7 @@ function fixture(operation = 'create_import', kind = 'memory') {
     }
   };
   const auth = {
-    valid: true, revoked: false, clientId: 'client-A', vaultId: 'vault-A', audience: 'mind-place-mcp',
+    valid: true, revoked: false, clientId: 'client-A', vaultId: 'vault-A', audience: 'abadika-mcp',
     epoch: 17, credentialClass: 'cloud', transport: 'tunnel'
   };
   const local = { ...auth, clientId: 'local-L', credentialClass: 'local', transport: 'loopback' };
@@ -470,7 +470,7 @@ function bulk(opts = {}) {
     f.state.sources[key] ??= { digest: 'digest-' + ref };
     return { collectionId, ref, digest: f.state.sources[key].digest };
   };
-  const clusters = [{ id: 'c1', theme: 'Mind Place architecture' }];
+  const clusters = [{ id: 'c1', theme: 'Abadika architecture' }];
   const items = (extra = {}) => [
     { operation: 'create_import', payload: 'new curated note', sources: ['raw-A'], evidence: [src('msg-1')], cluster: 'c1', ...extra },
     { operation: 'update', objectId: 'm1', expectedRevision: 2, payload: 'merged', sources: ['raw-A'], evidence: [src('msg-2')], cluster: 'c1' }

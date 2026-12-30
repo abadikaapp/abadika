@@ -1,5 +1,5 @@
 //! MP-9B fail-closed behavior for unkeyed derived search projections.
-use mind_place_index::{documents::DocumentIndex, IndexStore};
+use abadika_index::{documents::DocumentIndex, IndexStore};
 use std::fs;
 
 #[test]

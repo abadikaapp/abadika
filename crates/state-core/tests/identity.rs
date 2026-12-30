@@ -1,4 +1,4 @@
-use mind_place_state::{
+use abadika_state::{
     canonical_source_id, MemoryClaim, SourceDescriptor, SourceKey, StateError, StateStore,
     APPLICATION_ID, SCHEMA_VERSION,
 };
@@ -122,7 +122,7 @@ fn v1_upgrade_keeps_projects_and_creates_verified_v1_backup() {
     .unwrap();
     drop(db);
     let upgraded = StateStore::open(&path).unwrap();
-    assert_eq!(SCHEMA_VERSION, 10);
+    assert_eq!(SCHEMA_VERSION, 11);
     assert_eq!(
         upgraded.get_project("project:old").unwrap().unwrap().name,
         "Preserved"

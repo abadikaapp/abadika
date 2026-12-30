@@ -1,5 +1,5 @@
-use mind_place_archive::{extension_id, ArchiveStore, Capture};
-use mind_place_capture_host::serve_one;
+use abadika_archive::{extension_id, ArchiveStore, Capture};
+use abadika_capture_host::serve_one;
 use serde_json::{json, Value};
 use std::{fs, io::Cursor};
 use tempfile::tempdir;
@@ -41,9 +41,24 @@ fn browser_adapter_fixture_preserves_v1_identity_dedup_and_immutable_revisions()
     assert_eq!(first["completeness"], "partial");
     // Historical V1 digest framing and normalized field order must not drift.
     let id = "ef9e5c9d3760f7fb4396e7fca0d86df9bdbd057e7dbb91d6e55d592b512d6aae";
-    let snapshot = "7a8983e284ddb1baf9763a9db50a8d192fc757461026642c16dd5856b5c0439a";
+    let snapshot = "8eb2c1dc65d31b90b664ee8611473eb917545b78ab59e3138a69c231de70c648";
     assert_eq!(first["id"], id);
     assert_eq!(first["snapshot_id"], snapshot);
+    // Verify the pre-WP09.7 single-newline text still hashes to the exact historical V1 snapshot digest.
+    let mut legacy_text = original.clone();
+    legacy_text.messages[1].text = legacy_text.messages[1]
+        .text
+        .replace("\n\n[Image: diagram]", "\n[Image: diagram]");
+    // Captures made before the rename to Abadika carry the old product name in this warning.
+    for warning in &mut legacy_text.warnings {
+        *warning = warning.replace("Abadika", "Mind Place");
+    }
+    let legacy_dir = tempdir().unwrap();
+    let legacy = submit(&legacy_text, legacy_dir.path());
+    assert_eq!(
+        legacy["snapshot_id"],
+        "7a8983e284ddb1baf9763a9db50a8d192fc757461026642c16dd5856b5c0439a"
+    );
     let raw_path = dir
         .path()
         .join("conversations")
@@ -157,7 +172,7 @@ fn gemini_native_host_roundtrip_revisions_and_fail_closed_identity() {
             json!("https://gemini.google.com/app/AbCd1234efGh5678?temporary=true"),
         ),
         ("conversation_id", json!("abcd1234efgh5678")),
-        ("capture_method", json!("automatic-dom")),
+        ("capture_method", json!("background-dom")),
         ("capture_method", json!("legacy-import")),
         ("completeness", json!("complete")),
     ] {

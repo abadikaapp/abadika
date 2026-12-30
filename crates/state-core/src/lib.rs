@@ -1,5 +1,5 @@
+use abadika_security::vault_fence::VaultWriterFence;
 use fs2::FileExt;
-use mind_place_security::vault_fence::VaultWriterFence;
 use rusqlite::{params, Connection, OpenFlags, OptionalExtension, TransactionBehavior};
 use serde::Serialize;
 use sha2::{Digest, Sha256};
@@ -16,9 +16,13 @@ mod client_read_grants;
 mod clients;
 mod curated;
 mod curated_export;
+mod curated_graph;
+mod curation_coverage;
+mod curation_runs;
 mod document_objects;
 mod document_roots;
 mod document_scanner;
+mod document_write_scope;
 mod identity;
 mod memory;
 mod memory_inspection;
@@ -26,9 +30,11 @@ mod memory_ranking;
 mod memory_writes;
 mod model_writes;
 mod ntfs;
+mod private_chats;
 mod private_scopes;
 mod source_forget;
 mod source_redaction;
+mod source_scope;
 mod topics;
 #[cfg(feature = "sqlcipher-preview")]
 pub mod vault_bootstrap;
@@ -45,15 +51,48 @@ pub use curated::{
     MAX_SHARDS_PER_GENERATION,
 };
 pub use curated_export::TopicMarkdownExport;
+pub use curated_graph::{
+    ConstellationEdge, ConstellationGraph, ConstellationNode, ConstellationNodeDetail,
+    ConstellationQuery, ConstellationTopic, CuratedMemoryItem, CuratedMemoryList,
+    CuratedMemoryQuery, NodeEvidenceSummary, NodeLink, NodeRelation, NodeRevisionSummary,
+    ReviewChange, ReviewCounts, ReviewItem, ReviewReason, StagedGenerationReview,
+    StagedGenerationSummary, StagedPackageConversation, StagedPackageMember,
+    CONSTELLATION_MAX_EDGES, CONSTELLATION_MAX_FIND_CHARS, CONSTELLATION_MAX_KEY_BYTES,
+    CONSTELLATION_MAX_NODES, CONSTELLATION_MAX_TOPICS, MEMORY_FIND_MAX_CHARS,
+    MEMORY_LIST_MAX_ITEMS, NODE_MAX_QUOTES, NODE_MAX_QUOTE_CHARS, NODE_MAX_RELATIONS,
+    NODE_MAX_REVISIONS, REVIEW_LOW_CONFIDENCE, REVIEW_MAX_EXCEPTIONS, REVIEW_MAX_GENERATIONS,
+    REVIEW_SAMPLE_SIZE,
+};
+pub use curation_coverage::{
+    CuratedEdgeView, CuratedEdgesRequest, CuratedEdgesResponse, CuratedEvidenceExcerpt,
+    CuratedNodeLink, CuratedNodeReadRequest, CuratedNodeReadResponse, CuratedNodeView,
+    CuratedTopicEntry, CuratedTopicsRequest, CuratedTopicsResponse, PublishedEdgeHead,
+    PublishedNodeHead, PublishedTopicSnapshot, TopicCoverageCounts, TopicCoverageSummary,
+    TopicIndexEntry, TopicIndexRequest, TopicIndexResponse, TopicSourceMember,
+    DEFAULT_TOPIC_INDEX_LIMIT, MAX_TOPIC_INDEX_LIMIT,
+};
+pub use curation_runs::{
+    curation_run_generation_id, CurationRunRecord, CurationRunStage, CurationRunStageReceipt,
+    CurationWriteAuth, CurationWriteFence, PackageMemberRemovalReceipt, StageTopicPackage,
+    StagedRunRecord, StagedRunSnapshot, StagedTopicPackage, TopicPackageTarget,
+    MAX_CURATION_GRANTS_PER_CLIENT, MAX_OPEN_DRAFTS_PER_CLIENT, MAX_PACKAGE_SOURCES,
+    MAX_RUNS_PER_CLIENT, MAX_RUN_PLAN_BYTES, MAX_RUN_STAGED_OPS,
+};
 pub use document_objects::{
     DocumentMetadata, DocumentObjectStore, DocumentPreserveReceipt, DocumentVersion,
     MAX_DOCUMENT_OBJECT_BYTES,
 };
-pub use document_roots::{DocumentRoot, VirtualDocumentPath, VIRTUAL_ROOT_PREFIX};
+pub use document_roots::{
+    DocumentReadScope, DocumentRoot, VirtualDocumentPath, VIRTUAL_ROOT_PREFIX,
+};
 pub use document_scanner::{DocumentScanner, ScanPolicy, ScanReport, WatchEvent};
+pub use document_write_scope::{DocumentStepTimings, StepClock};
 pub use identity::{canonical_source_id, SourceDescriptor, SourceKey};
 pub use memory::{ClaimEvidence, ClaimRevision, ClaimState, ClaimTransition};
-pub use memory_inspection::{MemoryInspectRelation, MemoryInspectionDetail};
+pub use memory_inspection::{
+    MemoryEvidenceConversation, MemoryInspectRelation, MemoryInspectionDetail,
+    MAX_EVIDENCE_CONVERSATIONS,
+};
 pub use memory_ranking::{
     serialize_ranked_context, ClaimRelation, ClaimRelationResolution, RankedClaim, RankingMode,
     RankingPolicy, RelationKind,
@@ -62,18 +101,21 @@ pub use memory_writes::{MemoryWrite, MemoryWriteReceipt};
 pub use model_writes::{
     quarantine_scope_id, CredentialTier, ModelClaimProposal, QUARANTINE_SCOPE_PREFIX,
 };
+pub use private_chats::{WebSharing, MAX_PRIVATE_SOURCES, WEB_CLIENT_ID_PREFIX};
 pub use private_scopes::PrivateScope;
 pub use source_forget::{
-    ImportForgetImpact, ImportImpactHook, SourceForgetPreview, SourceForgetProgress,
+    CuratedForgetImpact, ImportForgetImpact, ImportImpactHook, SourceForgetPreview,
+    SourceForgetProgress,
 };
 pub use source_redaction::SourceRedactionReceipt;
+pub use source_scope::SourceScope;
 pub use topics::{
     valid_cnf_slug, AssertionSource, MembershipStatus, NewTopic, NewTopicMembership, Topic,
-    TopicMemberKind, TopicMemberRole, TopicMembership, TopicWorkStatus,
+    TopicLifecycle, TopicMemberKind, TopicMemberRole, TopicMembership, TopicWorkStatus,
 };
 
 pub const APPLICATION_ID: i64 = 0x4D504C43;
-pub const SCHEMA_VERSION: i64 = 10;
+pub const SCHEMA_VERSION: i64 = 11;
 const MIN_SQLITE_NUMBER: i32 = 3_053_002;
 const MIGRATION_V1: &str = include_str!("schema_v1.sql");
 const MIGRATION_V2: &str = include_str!("schema_v2.sql");
@@ -85,6 +127,7 @@ const MIGRATION_V7: &str = include_str!("schema_v7.sql");
 const MIGRATION_V8: &str = include_str!("schema_v8.sql");
 const MIGRATION_V9: &str = include_str!("schema_v9.sql");
 const MIGRATION_V10: &str = include_str!("schema_v10.sql");
+const MIGRATION_V11: &str = include_str!("schema_v11.sql");
 pub use cipher::CipherKey;
 pub type Result<T> = std::result::Result<T, StateError>;
 
@@ -103,7 +146,7 @@ pub enum StateError {
     #[error("state I/O: {0}")]
     Io(#[from] std::io::Error),
     #[error("state SQLite: {0}")]
-    Sql(#[from] rusqlite::Error),
+    Sql(#[source] rusqlite::Error),
     #[error("unsafe state path")]
     UnsafePath,
     #[error("refusing to adopt foreign SQLite file")]
@@ -124,8 +167,27 @@ pub enum StateError {
     RevisionConflict,
     #[error("curated record limit exceeded")]
     CuratedLimit,
+    #[error("a topic with this name already exists")]
+    TopicSlugConflict,
     #[error("encrypted authoritative state schema v{current} requires explicit backed-up migration to v{target}")]
     MigrationRequired { current: i64, target: i64 },
+}
+impl From<rusqlite::Error> for StateError {
+    fn from(error: rusqlite::Error) -> Self {
+        report_damage(&error);
+        Self::Sql(error)
+    }
+}
+/// An SQLite error that can mean a damaged file ends the trust in every earlier
+/// health scan, so the next open scans in full again.
+pub fn report_damage(error: &rusqlite::Error) {
+    use rusqlite::ErrorCode::{DatabaseCorrupt, NotADatabase, SystemIoFailure};
+    if matches!(
+        error.sqlite_error_code(),
+        Some(DatabaseCorrupt | NotADatabase | SystemIoFailure)
+    ) {
+        abadika_security::report_database_damage();
+    }
 }
 impl StateError {
     pub fn code(&self) -> &'static str {
@@ -147,6 +209,7 @@ impl StateError {
             Self::VaultRequired => "MP_PRIVACY_REQUIRES_VAULT",
             Self::RevisionConflict => "MP_CURATED_REVISION_CONFLICT",
             Self::CuratedLimit => "MP_CURATED_LIMIT",
+            Self::TopicSlugConflict => "MP_TOPIC_SLUG_CONFLICT",
             Self::MigrationRequired { .. } => "MP_STATE_MIGRATION_REQUIRED",
         }
     }
@@ -155,6 +218,21 @@ impl StateError {
 pub struct StateStore {
     path: PathBuf,
     cipher_key: Option<std::sync::Arc<CipherKey>>,
+}
+
+/// Schema position of an existing encrypted state database (MP-R1-WP03-F1).
+/// Reading it never migrates, creates or repairs anything.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+pub struct EncryptedSchemaStatus {
+    pub current_version: i64,
+    pub target_version: i64,
+}
+impl EncryptedSchemaStatus {
+    /// True when `StateStore::open_encrypted` would stop with
+    /// `MP_STATE_MIGRATION_REQUIRED`.
+    pub fn migration_required(&self) -> bool {
+        self.current_version < self.target_version
+    }
 }
 
 /// Holds the encrypted vault's shared writer lease for the entire SQLite
@@ -246,8 +324,8 @@ impl StateStore {
     pub fn open_encrypted(
         path: impl AsRef<Path>,
         raw_key: [u8; 32],
-        gate: &mind_place_security::SecurityGate,
-        lease: mind_place_security::UnlockLease,
+        gate: &abadika_security::SecurityGate,
+        lease: abadika_security::UnlockLease,
     ) -> Result<Self> {
         Self::open_internal(path, Some(CipherKey::new(raw_key, gate, lease)))
     }
@@ -255,6 +333,20 @@ impl StateStore {
         path: impl AsRef<Path>,
         cipher_key: Option<std::sync::Arc<CipherKey>>,
     ) -> Result<Self> {
+        let opened = Self::open_checked(path, cipher_key);
+        if matches!(
+            opened,
+            Err(StateError::Corrupt | StateError::ForeignDatabase | StateError::FutureSchema(_))
+        ) {
+            abadika_security::report_database_damage();
+        }
+        opened
+    }
+    fn open_checked(
+        path: impl AsRef<Path>,
+        cipher_key: Option<std::sync::Arc<CipherKey>>,
+    ) -> Result<Self> {
+        let reports = abadika_security::database_damage_reports();
         if rusqlite::version_number() < MIN_SQLITE_NUMBER {
             return Err(StateError::SqliteTooOld);
         }
@@ -301,6 +393,17 @@ impl StateStore {
             }
             if version == 0 {
                 health(&ro)?;
+            } else if version == SCHEMA_VERSION
+                && cipher_key
+                    .as_ref()
+                    .is_some_and(|key| key.scan_passed(&path))
+            {
+                // Scanned in full earlier in this unlock: key, application ID,
+                // version and migration checksums are still checked here.
+                validate_migrations(&ro, version)?;
+                drop(ro);
+                FileExt::unlock(&lock)?;
+                return Ok(Self { path, cipher_key });
             } else {
                 validate_version(&ro, version)?;
             }
@@ -338,18 +441,86 @@ impl StateStore {
                 backup(&db, parent, previous_version)?;
             }
             // Every pending schema step commits as one transaction. A failed
-            // rebuild leaves the entire original state intact.
+            // rebuild leaves the entire original state intact. Disable FK checks
+            // outside the transaction during table rebuilds (SQLite 12-step
+            // ALTER TABLE) and verify `pragma_foreign_key_check` before commit.
+            db.pragma_update(None, "foreign_keys", "OFF")?;
             let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
             apply_pending_migrations_tx(&tx, previous_version)?;
+            let fk_bad: Option<i64> = tx
+                .query_row("SELECT 1 FROM pragma_foreign_key_check LIMIT 1", [], |r| {
+                    r.get(0)
+                })
+                .optional()?;
+            if fk_bad.is_some() {
+                return Err(StateError::Corrupt);
+            }
             tx.pragma_update(None, "user_version", SCHEMA_VERSION)?;
             tx.commit()?;
+            db.pragma_update(None, "foreign_keys", "ON")?;
             validate(&db)?;
         } else if !existed {
             validate(&db)?;
         }
         drop(db);
+        if let Some(key) = cipher_key.as_ref() {
+            key.record_scan(&path, reports);
+        }
         FileExt::unlock(&lock)?;
         Ok(Self { path, cipher_key })
+    }
+
+    /// Read-only: where an existing encrypted state database sits relative to
+    /// `SCHEMA_VERSION`. `Ok(None)` means no database exists yet (a fresh vault
+    /// creates it on first open and needs no migration). The database is
+    /// validated exactly as an ordinary open validates it (identity, key,
+    /// recorded migration checksums), and a future or unversioned database is
+    /// an error, never "migratable".
+    #[cfg(feature = "sqlcipher-preview")]
+    pub fn encrypted_schema_status(
+        path: impl AsRef<Path>,
+        raw_key: [u8; 32],
+        gate: &abadika_security::SecurityGate,
+        lease: abadika_security::UnlockLease,
+    ) -> Result<Option<EncryptedSchemaStatus>> {
+        if rusqlite::version_number() < MIN_SQLITE_NUMBER {
+            return Err(StateError::SqliteTooOld);
+        }
+        let path = path.as_ref();
+        let parent = path.parent().ok_or(StateError::UnsafePath)?;
+        safe_path(parent)?;
+        safe_path(path)?;
+        let key = CipherKey::new(raw_key, gate, lease);
+        let _writer_guard = if parent.join("vault-v1.json").exists() {
+            Some(VaultWriterFence::writer(parent).map_err(|_| StateError::Corrupt)?)
+        } else {
+            None
+        };
+        match fs::symlink_metadata(path) {
+            Ok(_) => {}
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+            Err(error) => return Err(StateError::Io(error)),
+        }
+        let db = Connection::open_with_flags(
+            path,
+            OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NOFOLLOW,
+        )?;
+        key.unlock(&db)?;
+        identity(&db)?;
+        let version = user_version(&db)?;
+        if version > SCHEMA_VERSION {
+            return Err(StateError::FutureSchema(version));
+        }
+        if version == 0 {
+            // An existing encrypted database with no recorded schema is not a
+            // migration candidate; `open_encrypted` refuses it as corrupt too.
+            return Err(StateError::Corrupt);
+        }
+        validate_version(&db, version)?;
+        Ok(Some(EncryptedSchemaStatus {
+            current_version: version,
+            target_version: SCHEMA_VERSION,
+        }))
     }
 
     /// Explicitly migrates an existing SQLCipher-encrypted state database forward
@@ -360,8 +531,8 @@ impl StateStore {
     pub fn migrate_encrypted_with_backup(
         path: impl AsRef<Path>,
         raw_key: [u8; 32],
-        gate: &mind_place_security::SecurityGate,
-        lease: mind_place_security::UnlockLease,
+        gate: &abadika_security::SecurityGate,
+        lease: abadika_security::UnlockLease,
         backup_destination: impl AsRef<Path>,
     ) -> Result<Self> {
         use rusqlite::backup::Backup;
@@ -455,10 +626,20 @@ impl StateStore {
                 .open(backup_destination)?
                 .sync_all()?;
 
+            db.pragma_update(None, "foreign_keys", "OFF")?;
             let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
             apply_pending_migrations_tx(&tx, previous_version)?;
+            let fk_bad: Option<i64> = tx
+                .query_row("SELECT 1 FROM pragma_foreign_key_check LIMIT 1", [], |r| {
+                    r.get(0)
+                })
+                .optional()?;
+            if fk_bad.is_some() {
+                return Err(StateError::Corrupt);
+            }
             tx.pragma_update(None, "user_version", SCHEMA_VERSION)?;
             tx.commit()?;
+            db.pragma_update(None, "foreign_keys", "ON")?;
         }
         validate(&db)?;
         drop(db);
@@ -572,6 +753,16 @@ impl StateStore {
             return Err(StateError::Corrupt);
         }
         Ok(db)
+    }
+    /// Every registered source ID, read once, so a caller that knows many
+    /// sources only registers the missing ones.
+    pub fn registered_source_ids(&self) -> Result<std::collections::HashSet<String>> {
+        let db = self.read_connection()?;
+        let mut statement = db.prepare("SELECT id FROM source_identities")?;
+        let ids = statement
+            .query_map([], |row| row.get(0))?
+            .collect::<std::result::Result<_, _>>()?;
+        Ok(ids)
     }
     /// Idempotent, durable registration; no derived/index identifier is an input.
     pub fn register_source(&self, source: &SourceDescriptor<'_>) -> Result<String> {
@@ -699,7 +890,7 @@ impl StateStore {
         }
         Ok(db
             .query_row(
-                "SELECT id,name FROM topics WHERE id=?1 AND is_project=1",
+                "SELECT id,name FROM topics WHERE id=?1 AND is_project=1 AND lifecycle='active'",
                 [id],
                 |r| {
                     Ok(Project {
@@ -813,6 +1004,57 @@ fn health(db: &Connection) -> Result<()> {
 fn checksum(sql: &str) -> String {
     format!("{:x}", Sha256::digest(sql.as_bytes()))
 }
+fn topic_memberships_content_digest(tx: &rusqlite::Transaction<'_>) -> Result<(usize, [u8; 32])> {
+    let mut stmt = tx.prepare(
+        "SELECT id, topic_id, member_kind, member_id,
+                source_ref, document_uri, curated_node_id, memory_claim_id,
+                role, asserted_by, epistemic_origin,
+                evidence_source_ref, evidence_locator, confidence,
+                status, superseded_by, valid_from_ms, valid_until_ms, recorded_at_ms
+         FROM topic_memberships
+         ORDER BY id",
+    )?;
+    let mut rows = stmt.query([])?;
+    let mut hash = Sha256::new();
+    let mut count = 0usize;
+    let push_opt_str = |h: &mut Sha256, v: Option<String>| match v {
+        Some(s) => {
+            h.update([1u8]);
+            h.update((s.len() as u64).to_be_bytes());
+            h.update(s.as_bytes());
+        }
+        None => h.update([0u8]),
+    };
+    let push_opt_i64 = |h: &mut Sha256, v: Option<i64>| match v {
+        Some(n) => {
+            h.update([1u8]);
+            h.update(n.to_be_bytes());
+        }
+        None => h.update([0u8]),
+    };
+    while let Some(row) = rows.next()? {
+        count += 1;
+        for idx in 0..=12usize {
+            push_opt_str(&mut hash, row.get::<_, Option<String>>(idx)?);
+        }
+        match row.get::<_, Option<f64>>(13)? {
+            Some(f) => {
+                hash.update([1u8]);
+                hash.update(f.to_bits().to_be_bytes());
+            }
+            None => hash.update([0u8]),
+        }
+        push_opt_str(&mut hash, row.get::<_, Option<String>>(14)?);
+        push_opt_str(&mut hash, row.get::<_, Option<String>>(15)?);
+        push_opt_i64(&mut hash, row.get::<_, Option<i64>>(16)?);
+        push_opt_i64(&mut hash, row.get::<_, Option<i64>>(17)?);
+        push_opt_i64(&mut hash, row.get::<_, Option<i64>>(18)?);
+    }
+    let mut digest = [0u8; 32];
+    digest.copy_from_slice(&hash.finalize());
+    Ok((count, digest))
+}
+
 fn apply_pending_migrations_tx(
     tx: &rusqlite::Transaction<'_>,
     previous_version: i64,
@@ -828,8 +1070,14 @@ fn apply_pending_migrations_tx(
         (8, MIGRATION_V8),
         (9, MIGRATION_V9),
         (10, MIGRATION_V10),
+        (11, MIGRATION_V11),
     ] {
         if previous_version < step {
+            let pre_v11_memberships = if step == 11 {
+                Some(topic_memberships_content_digest(tx)?)
+            } else {
+                None
+            };
             tx.execute_batch(sql)?;
             tx.execute(
                 "INSERT INTO schema_migrations(version,checksum) VALUES(?1,?2)",
@@ -837,6 +1085,12 @@ fn apply_pending_migrations_tx(
             )?;
             if step == 10 {
                 topics::backfill_v10_topics_and_projects(tx)?;
+            }
+            if let Some((pre_count, pre_digest)) = pre_v11_memberships {
+                let (post_count, post_digest) = topic_memberships_content_digest(tx)?;
+                if pre_count != post_count || pre_digest != post_digest {
+                    return Err(StateError::Corrupt);
+                }
             }
         }
     }
@@ -849,6 +1103,11 @@ fn validate(db: &Connection) -> Result<()> {
 fn validate_version(db: &Connection, version: i64) -> Result<()> {
     identity(db)?;
     health(db)?;
+    validate_migrations(db, version)?;
+    validate_content(db, version)
+}
+/// Cheap: runs on every open.
+fn validate_migrations(db: &Connection, version: i64) -> Result<()> {
     if !(1..=SCHEMA_VERSION).contains(&version) || user_version(db)? != version {
         return Err(StateError::Corrupt);
     }
@@ -863,6 +1122,7 @@ fn validate_version(db: &Connection, version: i64) -> Result<()> {
         (8, MIGRATION_V8),
         (9, MIGRATION_V9),
         (10, MIGRATION_V10),
+        (11, MIGRATION_V11),
     ] {
         if step > version {
             break;
@@ -879,6 +1139,10 @@ fn validate_version(db: &Connection, version: i64) -> Result<()> {
             return Err(StateError::Corrupt);
         }
     }
+    Ok(())
+}
+/// Reads every relation and identity: part of the full scan.
+fn validate_content(db: &Connection, version: i64) -> Result<()> {
     let bad: Option<i64> = db
         .query_row("SELECT 1 FROM pragma_foreign_key_check LIMIT 1", [], |r| {
             r.get(0)

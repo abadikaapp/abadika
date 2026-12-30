@@ -7,15 +7,16 @@
 //! 2. The desktop app writes a periodic heartbeat over the supervisor's stdin
 //!    pipe; pipe EOF, missed heartbeats (> 1 s), or parent exit immediately
 //!    terminates and reaps the helper process even without Drop.
-//! 3. On startup, Mind Place sweeps orphaned Mind Place helpers (never touching
+//! 3. On startup, Abadika sweeps orphaned Abadika helpers (never touching
 //!    unrelated processes such as Chat On Steroids) and revokes any orphaned
 //!    ephemeral hosted tunnel credentials on unlock / local MCP startup.
 use super::{begin_unlocked, finish_unlocked, AppState};
-use mind_place_index::vault_archive::VaultCaptureStore;
-use mind_place_index::IndexError;
-use mind_place_integration::ClientAuthority;
-use mind_place_security::{SecurityGate, UnlockLease};
-use mind_place_state::{StateError, StateStore};
+use abadika_index::vault_archive::VaultCaptureStore;
+use abadika_index::IndexError;
+use abadika_integration::funnel::{self, FunnelProblem};
+use abadika_integration::ClientAuthority;
+use abadika_security::{SecurityGate, UnlockLease};
+use abadika_state::{StateError, StateStore};
 use serde::{Deserialize, Serialize};
 use std::ffi::OsStr;
 use std::fs::{self, File, OpenOptions};
@@ -29,8 +30,8 @@ use tauri::State;
 use zeroize::{Zeroize, Zeroizing};
 
 const MCP_ORIGIN: &str = "http://127.0.0.1:43731/mcp";
-const HEADER_REF: &str = "Authorization: env:MIND_PLACE_HOSTED_BEARER";
-const CLIENT_NAME: &str = mind_place_integration::clients::HOSTED_TUNNEL_CLIENT_NAME;
+const HEADER_REF: &str = "Authorization: env:ABADIKA_HOSTED_BEARER";
+const CLIENT_NAME: &str = abadika_integration::clients::HOSTED_TUNNEL_CLIENT_NAME;
 const SUPERVISOR_FLAG: &str = "--hosted-tunnel-supervisor";
 const RUNTIME_MARKER_FILE: &str = "hosted-tunnel-runtime.json";
 const PENDING_REVOKES_FILE: &str = "hosted-tunnel-pending-revokes.json";
@@ -158,6 +159,21 @@ pub(super) struct HostedTunnelStatus {
     running: bool,
     tunnel_id: Option<String>,
     connection_verified: bool,
+    /// Whether this build ships the helper. Release 1 does not, and then the
+    /// Connections page has nothing to offer here.
+    packaged: bool,
+}
+
+/// Presence only. Its identity is checked when it is started.
+fn helper_is_packaged() -> bool {
+    std::env::current_exe().is_ok_and(|app| {
+        app.with_file_name(if cfg!(windows) {
+            "tunnel-client.exe"
+        } else {
+            "tunnel-client"
+        })
+        .is_file()
+    })
 }
 
 fn stopped() -> HostedTunnelStatus {
@@ -165,6 +181,7 @@ fn stopped() -> HostedTunnelStatus {
         running: false,
         tunnel_id: None,
         connection_verified: false,
+        packaged: helper_is_packaged(),
     }
 }
 
@@ -192,7 +209,7 @@ fn valid_runtime_key(key: &str) -> bool {
         && key.bytes().all(|b| b.is_ascii_graphic())
 }
 
-fn data_dir_from_state(state: &AppState) -> &Path {
+pub(super) fn data_dir_from_state(state: &AppState) -> &Path {
     state.archive_root.parent().unwrap_or(&state.archive_root)
 }
 
@@ -222,7 +239,7 @@ fn adjacent_client_binary(parent: &Path) -> Result<(PathBuf, File), String> {
     });
     let actual = expected
         .canonicalize()
-        .map_err(|_| "MP_TUNNEL_BINARY:Bundled helper missing; repair or reinstall Mind Place")?;
+        .map_err(|_| "MP_TUNNEL_BINARY:Bundled helper missing; repair or reinstall Abadika")?;
     let trusted_parent = parent
         .canonicalize()
         .map_err(|_| "MP_TUNNEL_BINARY:Cannot verify app directory")?;
@@ -238,7 +255,7 @@ fn adjacent_client_binary(parent: &Path) -> Result<(PathBuf, File), String> {
     }
     let mut file = options
         .open(&actual)
-        .map_err(|_| "MP_TUNNEL_BINARY:Cannot open bundled helper; repair Mind Place")?;
+        .map_err(|_| "MP_TUNNEL_BINARY:Cannot open bundled helper; repair Abadika")?;
     #[cfg(windows)]
     {
         use sha2::{Digest, Sha256};
@@ -256,7 +273,7 @@ fn adjacent_client_binary(parent: &Path) -> Result<(PathBuf, File), String> {
             .map_err(|_| "MP_TUNNEL_INTEGRITY:Cannot inspect bundled helper")?;
         if !metadata.is_file() || metadata.len() != expected_size {
             return Err(
-                "MP_TUNNEL_INTEGRITY:Bundled helper damaged; repair or reinstall Mind Place".into(),
+                "MP_TUNNEL_INTEGRITY:Bundled helper damaged; repair or reinstall Abadika".into(),
             );
         }
         let mut hasher = Sha256::new();
@@ -276,7 +293,10 @@ fn adjacent_client_binary(parent: &Path) -> Result<(PathBuf, File), String> {
             hasher.update(&buffer[..read]);
         }
         if total != expected_size || format!("{:x}", hasher.finalize()) != expected_hash {
-            return Err("MP_TUNNEL_INTEGRITY:Bundled helper checksum mismatch; repair or reinstall Mind Place".into());
+            return Err(
+                "MP_TUNNEL_INTEGRITY:Bundled helper checksum mismatch; repair or reinstall Abadika"
+                    .into(),
+            );
         }
     }
     Ok((actual, file))
@@ -308,7 +328,7 @@ fn build_client_command(
         .env("MCP_SERVER_URL", MCP_ORIGIN)
         .env("MCP_EXTRA_HEADERS", HEADER_REF)
         .env("MCP_DISCOVERY_EXTRA_HEADERS", HEADER_REF)
-        .env("MIND_PLACE_HOSTED_BEARER", bearer.as_str())
+        .env("ABADIKA_HOSTED_BEARER", bearer.as_str())
         .env("HEALTH_LISTEN_ADDR", "127.0.0.1:0")
         .env("ALLOW_REMOTE_UI", "false")
         .env("OPEN_WEB_UI", "false")
@@ -475,6 +495,28 @@ fn launch_supervised_with_target(
     assign_job: bool,
     heartbeat_timeout_ms: u64,
 ) -> Result<LaunchedSupervisedHelper, String> {
+    let parent_pid = std::process::id();
+    let parent_create_time = os::process_create_time(parent_pid).unwrap_or(0);
+    let handshake = SupervisorHandshakeRef {
+        parent_pid,
+        parent_create_time,
+        tunnel_id: id,
+        api_key,
+        credential,
+        heartbeat_timeout_ms,
+    };
+    launch_supervised_payload(supervisor_bin, supervisor_args, &handshake, assign_job)
+}
+
+/// Spawns `supervisor_bin` inside a kill-on-close Job Object, sends one JSON
+/// handshake line over stdin (never argv), waits for `READY:<pid>:<ct>` and
+/// starts the parent heartbeat. Shared by every contained helper.
+fn launch_supervised_payload<T: Serialize>(
+    supervisor_bin: &Path,
+    supervisor_args: &[&str],
+    handshake: &T,
+    assign_job: bool,
+) -> Result<LaunchedSupervisedHelper, String> {
     let job = if assign_job {
         Some(
             os::WinJobObject::create_kill_on_close()
@@ -507,18 +549,8 @@ fn launch_supervised_with_target(
         .take()
         .ok_or_else(|| "MP_TUNNEL_SPAWN:Missing supervisor stdout".to_owned())?;
 
-    let parent_pid = std::process::id();
-    let parent_create_time = os::process_create_time(parent_pid).unwrap_or(0);
-    let handshake = SupervisorHandshakeRef {
-        parent_pid,
-        parent_create_time,
-        tunnel_id: id,
-        api_key,
-        credential,
-        heartbeat_timeout_ms,
-    };
     let mut payload = Zeroizing::new(
-        serde_json::to_string(&handshake)
+        serde_json::to_string(handshake)
             .map_err(|_| "MP_TUNNEL_SPAWN:Cannot encode helper handshake".to_owned())?,
     );
     payload.push('\n');
@@ -598,14 +630,14 @@ fn write_supervisor_error(stdout: &mut impl Write, message: &str) {
     let _ = stdout.flush();
 }
 
-/// Runs inside `mind-place.exe --hosted-tunnel-supervisor` (before Tauri initializes)
+/// Runs inside `abadika.exe --hosted-tunnel-supervisor` (before Tauri initializes)
 /// or inside the test fixture harness. Never reads secrets from CLI arguments or disk.
 fn run_supervisor_loop<S, G>(spawn_child: S) -> i32
 where
     S: FnOnce(&Path, &str, &str, &str) -> Result<(Child, G), String>,
 {
     let mut stdout = std::io::stdout();
-    let (raw_line, mut stdin_reader) =
+    let (raw_line, stdin_reader) =
         match read_line_with_timeout(std::io::stdin(), HANDSHAKE_TIMEOUT, 16 * 1024) {
             Ok(pair) => pair,
             Err(err) => {
@@ -665,7 +697,7 @@ where
     let child_res = spawn_child(config.path(), &hs.tunnel_id, &hs.api_key, &hs.credential);
     drop(hs);
 
-    let (mut child, _binary_guard) = match child_res {
+    let (child, _binary_guard) = match child_res {
         Ok(pair) => pair,
         Err(err) => {
             write_supervisor_error(&mut stdout, &err);
@@ -673,6 +705,32 @@ where
         }
     };
 
+    let exit_code = supervise_child(
+        child,
+        stdout,
+        stdin_reader,
+        parent_pid,
+        parent_create_time,
+        heartbeat_timeout_ms,
+    );
+    drop(_binary_guard);
+    drop(config);
+    exit_code
+}
+
+/// MP-SEC-10 supervision shared by every helper this module contains (the
+/// hosted tunnel-client and the MP-R1-WP08 Tailscale Funnel process): report
+/// READY, then kill and reap the child on pipe EOF, a stale heartbeat or
+/// parent exit. Runs inside the supervisor process, itself inside the
+/// kill-on-close Job Object.
+fn supervise_child<R: Read + Send + 'static>(
+    mut child: Child,
+    mut stdout: std::io::Stdout,
+    mut stdin_reader: R,
+    parent_pid: u32,
+    parent_create_time: u64,
+    heartbeat_timeout_ms: u64,
+) -> i32 {
     let child_pid = child.id();
     let child_create_time = os::process_create_time(child_pid).unwrap_or(0);
     if writeln!(stdout, "READY:{child_pid}:{child_create_time}").is_err() || stdout.flush().is_err()
@@ -731,9 +789,6 @@ where
         }
         std::thread::sleep(HEARTBEAT_TICK);
     }
-
-    drop(_binary_guard);
-    drop(config);
     exit_code
 }
 
@@ -742,7 +797,14 @@ where
 pub(crate) fn maybe_run_supervisor_from_args() -> Option<i32> {
     let mut args = std::env::args_os();
     let _exe = args.next();
-    if args.next().as_deref() != Some(OsStr::new(SUPERVISOR_FLAG)) || args.next().is_some() {
+    let flag = args.next();
+    if args.next().is_some() {
+        return None;
+    }
+    if flag.as_deref() == Some(OsStr::new(FUNNEL_SUPERVISOR_FLAG)) {
+        return Some(run_funnel_supervisor());
+    }
+    if flag.as_deref() != Some(OsStr::new(SUPERVISOR_FLAG)) {
         return None;
     }
     let code = run_supervisor_loop(|config_path, tunnel_id, api_key, credential| {
@@ -837,11 +899,18 @@ fn remove_from_pending_revokes(data_dir: &Path, removed: &[&str]) {
     }
 }
 
-/// Sweeps orphaned Mind Place runtime markers and their processes without opening
+/// Sweeps orphaned Abadika runtime markers and their processes without opening
 /// the encrypted database. Safe to run while locked at startup.
 fn sweep_runtime_marker_at_startup(data_dir: &Path) -> StartupSweepReport {
+    sweep_marker_file(data_dir, RUNTIME_MARKER_FILE)
+}
+
+/// Shared marker sweep: terminates the recorded supervisor and helper only
+/// when PID, creation time and image path all match, and queues a revocation
+/// only when the marker names a credential (the Funnel marker never does).
+fn sweep_marker_file(data_dir: &Path, marker_file: &str) -> StartupSweepReport {
     let mut report = StartupSweepReport::default();
-    let marker_path = data_dir.join(RUNTIME_MARKER_FILE);
+    let marker_path = data_dir.join(marker_file);
     let Ok(meta) = fs::symlink_metadata(&marker_path) else {
         return report;
     };
@@ -855,7 +924,7 @@ fn sweep_runtime_marker_at_startup(data_dir: &Path) -> StartupSweepReport {
     if marker.parent_pid != std::process::id()
         && os::is_process_alive(marker.parent_pid, marker.parent_create_time)
     {
-        // Another live Mind Place desktop owns this helper; do not touch it.
+        // Another live Abadika desktop owns this helper; do not touch it.
         return report;
     }
 
@@ -891,16 +960,17 @@ fn sweep_runtime_marker_at_startup(data_dir: &Path) -> StartupSweepReport {
 /// Runs at desktop startup before unlock:
 /// 1. Terminates any orphaned supervisor/helper recorded in `hosted-tunnel-runtime.json`.
 /// 2. On Windows, terminates any unmarked orphaned `tunnel-client.exe` living in a
-///    Mind Place directory (adjacent to `mind-place.exe`) whose parent is gone,
+///    Abadika directory (adjacent to `abadika.exe`) whose parent is gone,
 ///    never touching Chat On Steroids or any unrelated client.
 pub(crate) fn sweep_orphaned_helpers_at_startup(data_dir: &Path) -> StartupSweepReport {
     let mut report = sweep_runtime_marker_at_startup(data_dir);
-    report.terminated_processes += os::sweep_unmarked_mind_place_tunnel_helpers();
+    report.terminated_processes += os::sweep_unmarked_abadika_tunnel_helpers();
+    report.terminated_processes += sweep_funnel_marker_at_startup(data_dir);
     report
 }
 
 /// Pure predicate deciding whether a Windows `tunnel-client.exe` process belongs
-/// to an orphaned Mind Place instance rather than Chat On Steroids or a live parent.
+/// to an orphaned Abadika instance rather than Chat On Steroids or a live parent.
 #[cfg_attr(not(any(windows, test)), allow(dead_code))]
 fn should_sweep_tunnel_candidate(
     exe_name: &str,
@@ -908,7 +978,7 @@ fn should_sweep_tunnel_candidate(
     current_pid: u32,
     parent_pid: u32,
     same_user_sid: bool,
-    dir_has_mind_place_exe: bool,
+    dir_has_abadika_exe: bool,
     dir_has_cos_exe: bool,
     parent_alive_and_older: bool,
 ) -> bool {
@@ -917,7 +987,7 @@ fn should_sweep_tunnel_candidate(
         && parent_pid != current_pid
         && exe_name.eq_ignore_ascii_case("tunnel-client.exe")
         && same_user_sid
-        && dir_has_mind_place_exe
+        && dir_has_abadika_exe
         && !dir_has_cos_exe
         && !parent_alive_and_older
 }
@@ -932,7 +1002,7 @@ pub(crate) fn active_client_id(state: &AppState) -> Option<String> {
 }
 
 /// Revokes all orphaned ephemeral hosted tunnel credentials in `store`, excluding
-/// `active_client_id` and any live sibling Mind Place instance's marker.
+/// `active_client_id` and any live sibling Abadika instance's marker.
 /// Never touches unrelated user/ChatGPT/CoS clients.
 pub(crate) fn revoke_orphaned_credentials_in_store(
     store: &StateStore,
@@ -1046,7 +1116,7 @@ pub(crate) async fn revoke_orphaned_credentials_for_state(
 fn open_state_with_busy_retry(
     security: &SecurityGate,
     lease: UnlockLease,
-    mut open: impl FnMut() -> mind_place_index::Result<StateStore>,
+    mut open: impl FnMut() -> abadika_index::Result<StateStore>,
 ) -> Result<StateStore, String> {
     let deadline = Instant::now() + Duration::from_secs(3);
     loop {
@@ -1087,7 +1157,7 @@ fn revoke_ephemeral(state: &AppState, client_id: &str) -> Result<(), String> {
         state.security.lock();
         drop(_lock_authority);
         state.mcp.lock().unwrap_or_else(|e| e.into_inner()).take();
-        return Err("MP_TUNNEL_REVOKE:Authority unavailable; Mind Place locked".into());
+        return Err("MP_TUNNEL_REVOKE:Authority unavailable; Abadika locked".into());
     }
     clear_runtime_marker_if_matches(data_dir, client_id);
     remove_from_pending_revokes(data_dir, &[client_id]);
@@ -1166,6 +1236,7 @@ pub(super) fn get_hosted_tunnel_status(state: State<'_, AppState>) -> HostedTunn
                 running: true,
                 tunnel_id: Some(tunnel.tunnel_id.clone()),
                 connection_verified: false,
+                packaged: true,
             };
         }
     }
@@ -1260,6 +1331,7 @@ pub(super) fn start_hosted_tunnel(
         running: true,
         tunnel_id: Some(tunnel_id),
         connection_verified: false,
+        packaged: true,
     })
 }
 
@@ -1269,6 +1341,305 @@ pub(super) fn stop_hosted_tunnel(state: State<'_, AppState>) -> Result<HostedTun
     stop_and_revoke(&state)?;
     finish_unlocked(&state, lease)?;
     Ok(stopped())
+}
+
+// ---------------------------------------------------------------------------
+// MP-R1-WP08 (MP-ADR-018 T14): the Tailscale Funnel process for the cloud-tier
+// gateway runs under exactly the containment above: the same supervisor
+// binary (`abadika.exe --cloud-funnel-supervisor`), the same kill-on-close
+// Job Object, the same stdin heartbeat and the same marker-based orphan
+// sweep. The handshake carries no secret. The CLI is the owner-installed
+// Tailscale client at its fixed install path, validated by
+// `abadika_integration::funnel::validate_cli`: no PATH search, no download,
+// no shell. There is no unmarked sweep for `tailscale.exe`: the owner's own
+// Tailscale processes are never touched.
+
+const FUNNEL_SUPERVISOR_FLAG: &str = "--cloud-funnel-supervisor";
+const FUNNEL_MARKER_FILE: &str = "cloud-funnel-runtime.json";
+
+#[derive(Serialize, Deserialize)]
+struct FunnelHandshake {
+    parent_pid: u32,
+    parent_create_time: u64,
+    heartbeat_timeout_ms: u64,
+    local_port: u16,
+}
+
+/// Program-files root that holds the owner's Tailscale install. Windows x64
+/// is the qualified target; elsewhere the gateway reports "not installed".
+pub(crate) fn tailscale_install_root() -> Option<PathBuf> {
+    #[cfg(windows)]
+    {
+        ["ProgramW6432", "ProgramFiles"]
+            .iter()
+            .filter_map(std::env::var_os)
+            .map(PathBuf::from)
+            .find(|path| path.is_absolute())
+    }
+    #[cfg(not(windows))]
+    {
+        None
+    }
+}
+
+pub(crate) fn trusted_tailscale_cli() -> Result<PathBuf, FunnelProblem> {
+    let root = tailscale_install_root().ok_or(FunnelProblem::NotInstalled)?;
+    funnel::validate_cli(&root)
+}
+
+/// Read-only handle that denies writers while the process runs.
+fn open_shared_read(path: &Path) -> Result<File, String> {
+    let mut options = OpenOptions::new();
+    options.read(true);
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::OpenOptionsExt;
+        options.share_mode(1); // FILE_SHARE_READ only.
+    }
+    options
+        .open(path)
+        .map_err(|_| "MP_FUNNEL_UNTRUSTED_INSTALL:Cannot open Tailscale".to_owned())
+}
+
+fn run_funnel_supervisor() -> i32 {
+    let mut stdout = std::io::stdout();
+    let (raw_line, stdin_reader) =
+        match read_line_with_timeout(std::io::stdin(), HANDSHAKE_TIMEOUT, 4 * 1024) {
+            Ok(pair) => pair,
+            Err(err) => {
+                write_supervisor_error(&mut stdout, &err);
+                return 1;
+            }
+        };
+    let Ok(hs) = serde_json::from_str::<FunnelHandshake>(&raw_line) else {
+        write_supervisor_error(&mut stdout, "MP_FUNNEL_SPAWN:Invalid supervisor handshake");
+        return 1;
+    };
+    if hs.parent_pid == 0
+        || hs.local_port == 0
+        || hs.local_port == abadika_integration::mcp::MCP_PORT
+        || !(200..=10_000).contains(&hs.heartbeat_timeout_ms)
+    {
+        write_supervisor_error(&mut stdout, "MP_FUNNEL_SPAWN:Invalid Funnel configuration");
+        return 1;
+    }
+    if !os::is_parent_alive(hs.parent_pid, hs.parent_create_time) {
+        write_supervisor_error(&mut stdout, "MP_FUNNEL_SPAWN:Parent exited before launch");
+        return 1;
+    }
+    let cli = match trusted_tailscale_cli() {
+        Ok(cli) => cli,
+        Err(problem) => {
+            write_supervisor_error(&mut stdout, &format!("{}:Tailscale unavailable", problem));
+            return 1;
+        }
+    };
+    let guard = match open_shared_read(&cli) {
+        Ok(guard) => guard,
+        Err(err) => {
+            write_supervisor_error(&mut stdout, &err);
+            return 1;
+        }
+    };
+    let mut command = Command::new(&cli);
+    command
+        .args(funnel::funnel_args(hs.local_port))
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null());
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        command.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
+    }
+    let child = match command.spawn() {
+        Ok(child) => child,
+        Err(_) => {
+            write_supervisor_error(
+                &mut stdout,
+                "MP_FUNNEL_SPAWN:Could not start Tailscale Funnel",
+            );
+            return 1;
+        }
+    };
+    let code = supervise_child(
+        child,
+        stdout,
+        stdin_reader,
+        hs.parent_pid,
+        hs.parent_create_time,
+        hs.heartbeat_timeout_ms,
+    );
+    // A foreground Funnel entry should end with its process; remove it
+    // explicitly as well (best effort, bounded).
+    let _ = funnel::remove_our_funnel(&cli, hs.local_port);
+    drop(guard);
+    code
+}
+
+/// The running, contained Funnel process. Drop stops it.
+pub(crate) struct ContainedFunnel {
+    supervisor: Child,
+    job: Option<os::WinJobObject>,
+    heartbeat_stop: Arc<AtomicBool>,
+    heartbeat_thread: Option<std::thread::JoinHandle<()>>,
+    marker_dir: PathBuf,
+    cli: PathBuf,
+    local_port: u16,
+    /// False once `stop_for_cleanup` hands the marker to a `FunnelCleanup`.
+    clear_marker_on_drop: bool,
+}
+
+/// What is left after the Funnel process is stopped: our Funnel entry and the
+/// runtime marker. `run` removes the entry first and only then the marker, so
+/// if the app exits in between, the next start's sweep still finds the marker
+/// and removes the entry.
+pub(crate) struct FunnelCleanup {
+    /// `None` when no marker was handed over (a launch that failed).
+    marker: Option<(PathBuf, u32)>,
+    cli: PathBuf,
+    local_port: u16,
+}
+
+impl FunnelCleanup {
+    /// Only our Funnel entry, for a launch that failed after the process may
+    /// already have added it. The CLI path is revalidated here.
+    pub(crate) fn entry_only(local_port: u16) -> Option<Self> {
+        trusted_tailscale_cli().ok().map(|cli| Self {
+            marker: None,
+            cli,
+            local_port,
+        })
+    }
+
+    pub(crate) fn run(self) {
+        let _ = funnel::remove_our_funnel(&self.cli, self.local_port);
+        if let Some((dir, supervisor_pid)) = &self.marker {
+            clear_funnel_marker_if_ours(dir, *supervisor_pid);
+        }
+    }
+}
+
+/// Removes the Funnel marker only if it still describes this supervisor, so a
+/// newer session's marker is never removed.
+fn clear_funnel_marker_if_ours(marker_dir: &Path, supervisor_pid: u32) {
+    let marker = marker_dir.join(FUNNEL_MARKER_FILE);
+    let ours = read_bounded_regular_json::<RuntimeMarker>(&marker)
+        .is_none_or(|m| m.supervisor_pid == supervisor_pid);
+    if ours {
+        remove_regular_file_if_present(&marker);
+    }
+}
+
+impl ContainedFunnel {
+    /// Stops the process now and keeps the marker for the returned cleanup.
+    pub(crate) fn stop_for_cleanup(mut self) -> FunnelCleanup {
+        self.clear_marker_on_drop = false;
+        let cleanup = FunnelCleanup {
+            marker: Some((self.marker_dir.clone(), self.supervisor.id())),
+            cli: self.cli.clone(),
+            local_port: self.local_port,
+        };
+        drop(self);
+        cleanup
+    }
+    pub(crate) fn running(&mut self) -> bool {
+        matches!(self.supervisor.try_wait(), Ok(None))
+    }
+}
+
+impl Drop for ContainedFunnel {
+    fn drop(&mut self) {
+        self.heartbeat_stop.store(true, Ordering::Release);
+        if let Some(thread) = self.heartbeat_thread.take() {
+            let _ = thread.join();
+        }
+        if let Some(job) = self.job.take() {
+            job.terminate(1);
+            drop(job);
+        }
+        let _ = self.supervisor.kill();
+        let _ = self.supervisor.wait();
+        if self.clear_marker_on_drop {
+            clear_funnel_marker_if_ours(&self.marker_dir, self.supervisor.id());
+        }
+    }
+}
+
+/// Starts `tailscale funnel` (foreground) for `local_port` under the shared
+/// containment and records the runtime marker for the orphan sweep.
+pub(crate) fn launch_funnel(data_dir: &Path, local_port: u16) -> Result<ContainedFunnel, String> {
+    let cli =
+        trusted_tailscale_cli().map_err(|problem| format!("{problem}:Tailscale unavailable"))?;
+    let supervisor_exe =
+        std::env::current_exe().map_err(|_| "MP_FUNNEL_SPAWN:Cannot locate app".to_owned())?;
+    let parent_pid = std::process::id();
+    let parent_create_time = os::process_create_time(parent_pid).unwrap_or(0);
+    let handshake = FunnelHandshake {
+        parent_pid,
+        parent_create_time,
+        heartbeat_timeout_ms: HEARTBEAT_TIMEOUT_MS,
+        local_port,
+    };
+    let launched =
+        launch_supervised_payload(&supervisor_exe, &[FUNNEL_SUPERVISOR_FLAG], &handshake, true)?;
+    let marker = RuntimeMarker {
+        version: 1,
+        parent_pid,
+        parent_create_time,
+        supervisor_pid: launched.supervisor_pid,
+        supervisor_create_time: launched.supervisor_create_time,
+        supervisor_exe: supervisor_exe.display().to_string(),
+        helper_pid: launched.helper_pid,
+        helper_create_time: launched.helper_create_time,
+        helper_exe: cli.display().to_string(),
+        client_id: String::new(),
+    };
+    let funnel = ContainedFunnel {
+        supervisor: launched.supervisor,
+        job: launched.job,
+        heartbeat_stop: launched.heartbeat_stop,
+        heartbeat_thread: Some(launched.heartbeat_thread),
+        marker_dir: data_dir.to_path_buf(),
+        cli,
+        local_port,
+        clear_marker_on_drop: true,
+    };
+    write_atomic_json(data_dir, FUNNEL_MARKER_FILE, &marker)?;
+    Ok(funnel)
+}
+
+/// Startup: an orphaned Funnel marker (its parent is gone) means the process
+/// may still serve. Terminate it (verified PID, creation time, image path)
+/// and remove our Funnel entry in the background.
+fn sweep_funnel_marker_at_startup(data_dir: &Path) -> usize {
+    sweep_funnel_marker_with(data_dir, || {
+        std::thread::spawn(|| {
+            if let Ok(cli) = trusted_tailscale_cli() {
+                let _ = funnel::remove_our_funnel(
+                    &cli,
+                    abadika_integration::cloud_transport::CLOUD_GATEWAY_PORT,
+                );
+            }
+        });
+    })
+}
+
+fn sweep_funnel_marker_with(data_dir: &Path, remove_entry: impl FnOnce()) -> usize {
+    let path = data_dir.join(FUNNEL_MARKER_FILE);
+    if fs::symlink_metadata(&path).is_err() {
+        return 0;
+    }
+    let Some(marker) = read_bounded_regular_json::<RuntimeMarker>(&path) else {
+        remove_regular_file_if_present(&path);
+        return 0;
+    };
+    let report = sweep_marker_file(data_dir, FUNNEL_MARKER_FILE);
+    // Marker gone = it was orphaned (not a live sibling's): remove our entry.
+    if fs::symlink_metadata(&path).is_err() && !marker.helper_exe.is_empty() {
+        remove_entry();
+    }
+    report.terminated_processes
 }
 
 #[cfg(windows)]
@@ -1551,14 +1922,14 @@ mod os {
             .is_ok_and(|meta| meta.file_type().is_dir() && !meta.file_type().is_symlink())
     }
 
-    pub(super) fn is_mind_place_only_helper_dir(dir: &Path) -> bool {
+    pub(super) fn is_abadika_only_helper_dir(dir: &Path) -> bool {
         is_real_directory(dir)
-            && is_real_regular_file(&dir.join("mind-place.exe"))
+            && is_real_regular_file(&dir.join("abadika.exe"))
             && std::fs::symlink_metadata(dir.join("cos.exe")).is_err()
             && std::fs::symlink_metadata(dir.join("chat-on-steroids.exe")).is_err()
     }
 
-    pub(super) fn sweep_unmarked_mind_place_tunnel_helpers() -> usize {
+    pub(super) fn sweep_unmarked_abadika_tunnel_helpers() -> usize {
         let Some(my_sid) = current_user_sid() else {
             return 0;
         };
@@ -1614,7 +1985,7 @@ mod os {
             let Some(dir) = image_path.parent() else {
                 continue;
             };
-            let has_mp = is_mind_place_only_helper_dir(dir);
+            let has_mp = is_abadika_only_helper_dir(dir);
             let has_cos = std::fs::symlink_metadata(dir.join("cos.exe")).is_ok()
                 || std::fs::symlink_metadata(dir.join("chat-on-steroids.exe")).is_ok();
             let parent_alive_and_older = active_pids.contains(&parent_pid)
@@ -1745,7 +2116,7 @@ mod os {
         !is_process_alive(pid, expected_create_time.unwrap_or(0))
     }
 
-    pub(super) fn sweep_unmarked_mind_place_tunnel_helpers() -> usize {
+    pub(super) fn sweep_unmarked_abadika_tunnel_helpers() -> usize {
         0
     }
 }
@@ -1759,11 +2130,11 @@ mod tests {
     fn test_app_state(
         dir: &Path,
         db_path: PathBuf,
-        security: mind_place_security::SecurityGate,
+        security: abadika_security::SecurityGate,
         hosted: Option<super::HostedTunnel>,
     ) -> super::AppState {
         super::AppState {
-            store: Some(mind_place_archive::ArchiveStore::open(dir.join("archive-v1")).unwrap()),
+            store: Some(abadika_archive::ArchiveStore::open(dir.join("archive-v1")).unwrap()),
             archive_root: dir.join("archive-v1"),
             vault_root: dir.join("encrypted-vault-v1"),
             pending_vault: std::sync::Arc::new(std::sync::Mutex::new(None)),
@@ -1780,6 +2151,9 @@ mod tests {
             document_refresh: std::sync::Arc::new(crate::DocumentRefreshRegistry::default()),
             mcp: std::sync::Arc::new(std::sync::Mutex::new(None)),
             hosted: std::sync::Arc::new(std::sync::Mutex::new(hosted)),
+            gateway: std::sync::Arc::new(std::sync::Mutex::new(None)),
+            gateway_oauth: std::sync::Arc::new(std::sync::Mutex::new(None)),
+            gateway_sessions: std::sync::Arc::new(std::sync::atomic::AtomicU64::new(0)),
             running_import: std::sync::Arc::new(std::sync::Mutex::new(None)),
             picking_dialog: crate::import_commands::PickingDialog::default(),
             forget_intents: crate::forget_commands::ForgetIntents::default(),
@@ -1863,7 +2237,7 @@ mod tests {
     #[test]
     fn bridge_configuration_is_loopback_only_and_secret_indirect() {
         assert_eq!(MCP_ORIGIN, "http://127.0.0.1:43731/mcp");
-        assert_eq!(HEADER_REF, "Authorization: env:MIND_PLACE_HOSTED_BEARER");
+        assert_eq!(HEADER_REF, "Authorization: env:ABADIKA_HOSTED_BEARER");
         assert!(!HEADER_REF.contains("mpc_v1_"));
     }
 
@@ -1908,7 +2282,7 @@ mod tests {
             Some(key)
         );
         assert_eq!(
-            env.get("MIND_PLACE_HOSTED_BEARER").map(String::as_str),
+            env.get("ABADIKA_HOSTED_BEARER").map(String::as_str),
             Some("Bearer mpc_v1_private_example")
         );
         assert_eq!(
@@ -1951,6 +2325,136 @@ mod tests {
         for _ in 0..300 {
             std::thread::sleep(std::time::Duration::from_millis(100));
         }
+    }
+
+    #[test]
+    fn mp_r1_wp08_funnel_handshake_carries_no_secret_or_hostname() {
+        let handshake = super::FunnelHandshake {
+            parent_pid: 1,
+            parent_create_time: 2,
+            heartbeat_timeout_ms: super::HEARTBEAT_TIMEOUT_MS,
+            local_port: abadika_integration::cloud_transport::CLOUD_GATEWAY_PORT,
+        };
+        let value = serde_json::to_value(&handshake).unwrap();
+        let mut keys: Vec<_> = value.as_object().unwrap().keys().cloned().collect();
+        keys.sort();
+        assert_eq!(
+            keys,
+            [
+                "heartbeat_timeout_ms",
+                "local_port",
+                "parent_create_time",
+                "parent_pid"
+            ]
+        );
+        let args = abadika_integration::funnel::funnel_args(handshake.local_port);
+        assert!(!args.iter().any(|a| a == "--bg"));
+        assert!(args
+            .iter()
+            .all(|a| !a.contains("ts.net") && !a.contains("mpg_")));
+        assert_ne!(handshake.local_port, abadika_integration::mcp::MCP_PORT);
+    }
+
+    /// Review fix (#248 P1.3): a stopped session's cleanup removes the
+    /// Funnel marker only if it still describes that session's supervisor,
+    /// so a newer session's marker survives a late cleanup.
+    #[test]
+    fn mp_r1_wp08_funnel_cleanup_never_removes_a_newer_marker() {
+        let dir = tempfile::tempdir().unwrap();
+        let marker = |supervisor_pid: u32| super::RuntimeMarker {
+            version: 1,
+            parent_pid: std::process::id(),
+            parent_create_time: 0,
+            supervisor_pid,
+            supervisor_create_time: 0,
+            supervisor_exe: String::new(),
+            helper_pid: None,
+            helper_create_time: None,
+            helper_exe: String::new(),
+            client_id: String::new(),
+        };
+        let path = dir.path().join(super::FUNNEL_MARKER_FILE);
+        super::write_atomic_json(dir.path(), super::FUNNEL_MARKER_FILE, &marker(222)).unwrap();
+        super::clear_funnel_marker_if_ours(dir.path(), 111);
+        assert!(path.exists(), "a newer session's marker is kept");
+        super::clear_funnel_marker_if_ours(dir.path(), 222);
+        assert!(!path.exists(), "our own marker is removed");
+    }
+
+    #[test]
+    fn mp_r1_wp08_funnel_orphan_sweep_terminates_helper_and_queues_no_revocation() {
+        let dir = tempfile::tempdir().unwrap();
+        let exe = std::env::current_exe().unwrap();
+        let mut orphan = std::process::Command::new(&exe)
+            .args([
+                "--exact",
+                "hosted_tunnel::tests::mp_sec_10_sleeping_mock_helper",
+                "--ignored",
+            ])
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .spawn()
+            .unwrap();
+        let orphan_pid = orphan.id();
+        let orphan_ct = super::os::process_create_time(orphan_pid).unwrap_or(0);
+        let mut dead_parent = std::process::Command::new(&exe)
+            .args([
+                "--exact",
+                "hosted_tunnel::tests::phase_3e_exited_mock_helper",
+                "--ignored",
+            ])
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .spawn()
+            .unwrap();
+        let dead_parent_pid = dead_parent.id();
+        let dead_parent_ct = super::os::process_create_time(dead_parent_pid).unwrap_or(0);
+        assert!(dead_parent.wait().unwrap().success());
+        super::write_atomic_json(
+            dir.path(),
+            super::FUNNEL_MARKER_FILE,
+            &super::RuntimeMarker {
+                version: 1,
+                parent_pid: dead_parent_pid,
+                parent_create_time: dead_parent_ct,
+                supervisor_pid: 0,
+                supervisor_create_time: 0,
+                supervisor_exe: String::new(),
+                helper_pid: Some(orphan_pid),
+                helper_create_time: (orphan_ct != 0).then_some(orphan_ct),
+                helper_exe: exe.display().to_string(),
+                client_id: String::new(),
+            },
+        )
+        .unwrap();
+        let mut removed = false;
+        let terminated = super::sweep_funnel_marker_with(dir.path(), || removed = true);
+        assert_eq!(terminated, 1);
+        assert!(removed, "our Funnel entry is removed after an orphan sweep");
+        assert!(!dir.path().join(super::FUNNEL_MARKER_FILE).exists());
+        assert!(!dir.path().join(super::PENDING_REVOKES_FILE).exists());
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        let mut exited = false;
+        while std::time::Instant::now() < deadline {
+            if orphan.try_wait().unwrap().is_some() {
+                exited = true;
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(50));
+        }
+        if !exited {
+            let _ = orphan.kill();
+        }
+        assert!(exited, "orphaned Funnel helper must be terminated");
+        // No marker: nothing to do, nothing removed.
+        let mut called = false;
+        assert_eq!(
+            super::sweep_funnel_marker_with(dir.path(), || called = true),
+            0
+        );
+        assert!(!called);
     }
 
     #[test]
@@ -2053,14 +2557,14 @@ mod tests {
     fn phase_3e_watchdog_revokes_crashed_helpers_read_identity_without_ui_poll() {
         let dir = tempfile::tempdir().unwrap();
         let state_path = dir.path().join("state.sqlite3");
-        let db = mind_place_state::StateStore::open(&state_path).unwrap();
+        let db = abadika_state::StateStore::open(&state_path).unwrap();
         let security =
-            mind_place_security::SecurityGate::open(dir.path().join("security.json")).unwrap();
+            abadika_security::SecurityGate::open(dir.path().join("security.json")).unwrap();
         security.initialize(b"phase-3e-test-secret").unwrap();
-        let issued = mind_place_integration::ClientAuthority::new(&db, &security)
+        let issued = abadika_integration::ClientAuthority::new(&db, &security)
             .issue(
                 "Crash-only hosted identity",
-                &[mind_place_state::ClientCapability::Read],
+                &[abadika_state::ClientCapability::Read],
             )
             .unwrap();
         let id = issued.client.id.clone();
@@ -2090,8 +2594,8 @@ mod tests {
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
         while std::time::Instant::now() < deadline {
             let stopped = state.hosted.lock().unwrap().is_none();
-            let revoked = mind_place_integration::ClientAuthority::new(&db, &security)
-                .authorize(&credential, mind_place_state::ClientCapability::Read)
+            let revoked = abadika_integration::ClientAuthority::new(&db, &security)
+                .authorize(&credential, abadika_state::ClientCapability::Read)
                 .is_err();
             if stopped && revoked {
                 break;
@@ -2103,8 +2607,8 @@ mod tests {
             "crashed helper was not reaped"
         );
         assert!(
-            mind_place_integration::ClientAuthority::new(&db, &security)
-                .authorize(&credential, mind_place_state::ClientCapability::Read)
+            abadika_integration::ClientAuthority::new(&db, &security)
+                .authorize(&credential, abadika_state::ClientCapability::Read)
                 .is_err(),
             "orphan hosted credential retained read access after helper exit"
         );
@@ -2291,27 +2795,24 @@ mod tests {
     {
         let dir = tempfile::tempdir().unwrap();
         let state_path = dir.path().join("state.sqlite3");
-        let db = mind_place_state::StateStore::open(&state_path).unwrap();
+        let db = abadika_state::StateStore::open(&state_path).unwrap();
         let security =
-            mind_place_security::SecurityGate::open(dir.path().join("security.json")).unwrap();
+            abadika_security::SecurityGate::open(dir.path().join("security.json")).unwrap();
         security
             .initialize(b"mp-sec-10-startup-sweep-secret")
             .unwrap();
 
-        let orphan_hosted = mind_place_integration::ClientAuthority::new(&db, &security)
+        let orphan_hosted = abadika_integration::ClientAuthority::new(&db, &security)
             .issue_ephemeral_hosted_tunnel()
             .unwrap();
-        let legacy_hosted = mind_place_integration::ClientAuthority::new(&db, &security)
+        let legacy_hosted = abadika_integration::ClientAuthority::new(&db, &security)
             .issue_ephemeral_hosted_tunnel()
             .unwrap();
-        let unrelated_chatgpt = mind_place_integration::ClientAuthority::new(&db, &security)
-            .issue("ChatGPT", &[mind_place_state::ClientCapability::Read])
+        let unrelated_chatgpt = abadika_integration::ClientAuthority::new(&db, &security)
+            .issue("ChatGPT", &[abadika_state::ClientCapability::Read])
             .unwrap();
-        let unrelated_cos = mind_place_integration::ClientAuthority::new(&db, &security)
-            .issue(
-                "Chat On Steroids",
-                &[mind_place_state::ClientCapability::Read],
-            )
+        let unrelated_cos = abadika_integration::ClientAuthority::new(&db, &security)
+            .issue("Chat On Steroids", &[abadika_state::ClientCapability::Read])
             .unwrap();
 
         // Spawn an uncontained orphan mock helper and an unrelated CoS-like helper.
@@ -2395,34 +2896,34 @@ mod tests {
         assert_eq!(revoked_count, 2);
 
         // Both the crashed marker credential and an unmarked legacy hosted credential are denied.
-        assert!(mind_place_integration::ClientAuthority::new(&db, &security)
+        assert!(abadika_integration::ClientAuthority::new(&db, &security)
             .authorize(
                 orphan_hosted.credential(),
-                mind_place_state::ClientCapability::Read
+                abadika_state::ClientCapability::Read
             )
             .is_err());
-        assert!(mind_place_integration::ClientAuthority::new(&db, &security)
+        assert!(abadika_integration::ClientAuthority::new(&db, &security)
             .authorize(
                 legacy_hosted.credential(),
-                mind_place_state::ClientCapability::Read
+                abadika_state::ClientCapability::Read
             )
             .is_err());
 
         // Unrelated owner/ChatGPT/CoS clients stay authorized!
         assert_eq!(
-            mind_place_integration::ClientAuthority::new(&db, &security)
+            abadika_integration::ClientAuthority::new(&db, &security)
                 .authorize(
                     unrelated_chatgpt.credential(),
-                    mind_place_state::ClientCapability::Read
+                    abadika_state::ClientCapability::Read
                 )
                 .unwrap(),
             unrelated_chatgpt.client.id
         );
         assert_eq!(
-            mind_place_integration::ClientAuthority::new(&db, &security)
+            abadika_integration::ClientAuthority::new(&db, &security)
                 .authorize(
                     unrelated_cos.credential(),
-                    mind_place_state::ClientCapability::Read
+                    abadika_state::ClientCapability::Read
                 )
                 .unwrap(),
             unrelated_cos.client.id
@@ -2431,7 +2932,7 @@ mod tests {
 
     #[test]
     fn mp_sec_10_candidate_filter_isolates_cos_and_live_instances() {
-        // Legacy orphan in Mind Place directory (dead parent) -> sweep.
+        // Legacy orphan in Abadika directory (dead parent) -> sweep.
         assert!(should_sweep_tunnel_candidate(
             "tunnel-client.exe",
             4564,
@@ -2442,7 +2943,7 @@ mod tests {
             false,
             false
         ));
-        // Unrelated Chat On Steroids tunnel-client.exe (no mind-place.exe beside it) -> NEVER sweep.
+        // Unrelated Chat On Steroids tunnel-client.exe (no abadika.exe beside it) -> NEVER sweep.
         assert!(!should_sweep_tunnel_candidate(
             "tunnel-client.exe",
             19436,
@@ -2453,7 +2954,7 @@ mod tests {
             true,
             false
         ));
-        // Even if cos.exe wasn't detected, missing mind-place.exe refuses sweep.
+        // Even if cos.exe wasn't detected, missing abadika.exe refuses sweep.
         assert!(!should_sweep_tunnel_candidate(
             "tunnel-client.exe",
             19436,
@@ -2464,7 +2965,7 @@ mod tests {
             false,
             false
         ));
-        // Live sibling Mind Place instance (parent alive and older) -> NEVER sweep.
+        // Live sibling Abadika instance (parent alive and older) -> NEVER sweep.
         assert!(!should_sweep_tunnel_candidate(
             "tunnel-client.exe",
             22200,
@@ -2490,29 +2991,29 @@ mod tests {
 
     #[cfg(windows)]
     #[test]
-    fn mp_sec_10_directory_guard_distinguishes_mind_place_from_cos_dir() {
+    fn mp_sec_10_directory_guard_distinguishes_abadika_from_cos_dir() {
         let mp_dir = tempfile::tempdir().unwrap();
-        std::fs::write(mp_dir.path().join("mind-place.exe"), b"stub").unwrap();
+        std::fs::write(mp_dir.path().join("abadika.exe"), b"stub").unwrap();
         std::fs::write(mp_dir.path().join("tunnel-client.exe"), b"stub").unwrap();
-        assert!(super::os::is_mind_place_only_helper_dir(mp_dir.path()));
+        assert!(super::os::is_abadika_only_helper_dir(mp_dir.path()));
 
         let cos_dir = tempfile::tempdir().unwrap();
         std::fs::write(cos_dir.path().join("cos.exe"), b"stub").unwrap();
         std::fs::write(cos_dir.path().join("tunnel-client.exe"), b"stub").unwrap();
-        assert!(!super::os::is_mind_place_only_helper_dir(cos_dir.path()));
+        assert!(!super::os::is_abadika_only_helper_dir(cos_dir.path()));
     }
 
     #[test]
     fn mp_sec_10_normal_stop_and_revoke_clears_runtime_marker_and_denies_old_credential() {
         let dir = tempfile::tempdir().unwrap();
         let state_path = dir.path().join("state.sqlite3");
-        let db = mind_place_state::StateStore::open(&state_path).unwrap();
+        let db = abadika_state::StateStore::open(&state_path).unwrap();
         let security =
-            mind_place_security::SecurityGate::open(dir.path().join("security.json")).unwrap();
+            abadika_security::SecurityGate::open(dir.path().join("security.json")).unwrap();
         security
             .initialize(b"mp-sec-10-normal-stop-secret")
             .unwrap();
-        let issued = mind_place_integration::ClientAuthority::new(&db, &security)
+        let issued = abadika_integration::ClientAuthority::new(&db, &security)
             .issue_ephemeral_hosted_tunnel()
             .unwrap();
         let exe = std::env::current_exe().unwrap();
@@ -2563,11 +3064,8 @@ mod tests {
         super::stop_and_revoke(&state).unwrap();
         assert!(!super::os::is_process_alive(helper_pid, helper_ct));
         assert!(!dir.path().join(super::RUNTIME_MARKER_FILE).exists());
-        assert!(mind_place_integration::ClientAuthority::new(&db, &security)
-            .authorize(
-                issued.credential(),
-                mind_place_state::ClientCapability::Read
-            )
+        assert!(abadika_integration::ClientAuthority::new(&db, &security)
+            .authorize(issued.credential(), abadika_state::ClientCapability::Read)
             .is_err());
     }
 
@@ -2613,11 +3111,10 @@ mod tests {
     #[test]
     fn mp_sec_10_revoked_credential_denied_by_live_mcp_server_after_restart() {
         let dir = tempfile::tempdir().unwrap();
-        let archive =
-            mind_place_archive::ArchiveStore::open(dir.path().join("archive-v1")).unwrap();
+        let archive = abadika_archive::ArchiveStore::open(dir.path().join("archive-v1")).unwrap();
         let conv_id = "11111111-2222-4333-8444-555555555555";
         archive
-            .save(mind_place_archive::Capture {
+            .save(abadika_archive::Capture {
                 schema_version: 1,
                 provider: "chatgpt".into(),
                 conversation_id: conv_id.into(),
@@ -2629,7 +3126,7 @@ mod tests {
                 capture_method: "manual-dom".into(),
                 completeness: "partial".into(),
                 warnings: vec![],
-                messages: vec![mind_place_archive::Message {
+                messages: vec![abadika_archive::Message {
                     id: "m1".into(),
                     role: "user".into(),
                     text: "sapphire phoenix evidence".into(),
@@ -2642,19 +3139,19 @@ mod tests {
             .unwrap();
         let state_path = dir.path().join("state.sqlite3");
         let index_path = dir.path().join("index.sqlite3");
-        let db = mind_place_state::StateStore::open(&state_path).unwrap();
-        let index = mind_place_index::IndexStore::open(&index_path).unwrap();
+        let db = abadika_state::StateStore::open(&state_path).unwrap();
+        let index = abadika_index::IndexStore::open(&index_path).unwrap();
         index.sync(&archive, &db).unwrap();
 
         let security =
-            mind_place_security::SecurityGate::open(dir.path().join("security.json")).unwrap();
+            abadika_security::SecurityGate::open(dir.path().join("security.json")).unwrap();
         security.initialize(b"mp-sec-10-live-mcp-pass").unwrap();
 
-        let probe = mind_place_integration::IntegrationCore::new(&archive, &index, &security)
+        let probe = abadika_integration::IntegrationCore::new(&archive, &index, &security)
             .execute_batch(
-                &mind_place_integration::ToolBatch {
-                    calls: vec![mind_place_integration::ToolCall {
-                        name: mind_place_integration::ToolName::MemorySearch,
+                &abadika_integration::ToolBatch {
+                    calls: vec![abadika_integration::ToolCall {
+                        name: abadika_integration::ToolName::MemorySearch,
                         arguments: serde_json::json!({"queries": ["sapphire phoenix"]}),
                     }],
                 },
@@ -2666,13 +3163,13 @@ mod tests {
             .unwrap()
             .to_owned();
 
-        let authority = mind_place_integration::ClientAuthority::new(&db, &security);
+        let authority = abadika_integration::ClientAuthority::new(&db, &security);
         let orphan_hosted = authority.issue_ephemeral_hosted_tunnel().unwrap();
         authority
             .grant_read_sources(&orphan_hosted.client.id, std::slice::from_ref(&source_id))
             .unwrap();
         let unrelated_chatgpt = authority
-            .issue("ChatGPT Web", &[mind_place_state::ClientCapability::Read])
+            .issue("ChatGPT Web", &[abadika_state::ClientCapability::Read])
             .unwrap();
         authority
             .grant_read_sources(
@@ -2706,7 +3203,7 @@ mod tests {
         let orphan_token = orphan_hosted.credential().to_owned();
         let unrelated_token = unrelated_chatgpt.credential().to_owned();
         tauri::async_runtime::block_on(async move {
-            let server = mind_place_integration::transport::LocalMcpServer::start(
+            let server = abadika_integration::transport::LocalMcpServer::start(
                 archive, security, state_path, index_path,
             )
             .await
@@ -2719,7 +3216,7 @@ mod tests {
                 .unwrap()
                 .to_owned();
             let meta = serde_json::json!({
-                "io.modelcontextprotocol/protocolVersion": mind_place_integration::mcp::MODERN,
+                "io.modelcontextprotocol/protocolVersion": abadika_integration::mcp::MODERN,
                 "io.modelcontextprotocol/clientCapabilities": {}
             });
             let params = serde_json::json!({
@@ -2754,19 +3251,19 @@ mod tests {
     fn mp_sec_10_live_in_process_tunnel_not_revoked_by_mcp_start_or_reentry() {
         let dir = tempfile::tempdir().unwrap();
         let state_path = dir.path().join("state.sqlite3");
-        let db = mind_place_state::StateStore::open(&state_path).unwrap();
+        let db = abadika_state::StateStore::open(&state_path).unwrap();
         let security =
-            mind_place_security::SecurityGate::open(dir.path().join("security.json")).unwrap();
+            abadika_security::SecurityGate::open(dir.path().join("security.json")).unwrap();
         security
             .initialize(b"mp-sec-10-live-tunnel-secret")
             .unwrap();
         let lease = security.require_unlocked().unwrap();
 
-        let authority = mind_place_integration::ClientAuthority::new(&db, &security);
+        let authority = abadika_integration::ClientAuthority::new(&db, &security);
         let active_issued = authority.issue_ephemeral_hosted_tunnel().unwrap();
         let stale_issued = authority.issue_ephemeral_hosted_tunnel().unwrap();
         let chatgpt_issued = authority
-            .issue("ChatGPT Web", &[mind_place_state::ClientCapability::Read])
+            .issue("ChatGPT Web", &[abadika_state::ClientCapability::Read])
             .unwrap();
 
         let exe = std::env::current_exe().unwrap();
@@ -2822,10 +3319,10 @@ mod tests {
 
         // Active in-process tunnel credential and runtime marker must remain intact.
         assert_eq!(
-            mind_place_integration::ClientAuthority::new(&db, &security)
+            abadika_integration::ClientAuthority::new(&db, &security)
                 .authorize(
                     active_issued.credential(),
-                    mind_place_state::ClientCapability::Read
+                    abadika_state::ClientCapability::Read
                 )
                 .unwrap(),
             active_issued.client.id
@@ -2833,17 +3330,17 @@ mod tests {
         assert!(dir.path().join(super::RUNTIME_MARKER_FILE).exists());
 
         // Stale ephemeral orphan is still revoked, while unrelated ChatGPT stays enabled.
-        assert!(mind_place_integration::ClientAuthority::new(&db, &security)
+        assert!(abadika_integration::ClientAuthority::new(&db, &security)
             .authorize(
                 stale_issued.credential(),
-                mind_place_state::ClientCapability::Read
+                abadika_state::ClientCapability::Read
             )
             .is_err());
         assert_eq!(
-            mind_place_integration::ClientAuthority::new(&db, &security)
+            abadika_integration::ClientAuthority::new(&db, &security)
                 .authorize(
                     chatgpt_issued.credential(),
-                    mind_place_state::ClientCapability::Read
+                    abadika_state::ClientCapability::Read
                 )
                 .unwrap(),
             chatgpt_issued.client.id

@@ -8,8 +8,8 @@ use crate::{
     GraphActivation, GraphEdge, GraphInputHashes, GraphNode, GraphProjection, IndexError,
     IndexStore, Result,
 };
-use mind_place_security::{SecurityGate, UnlockLease};
-use mind_place_state::{StateStore, VirtualDocumentPath};
+use abadika_security::{SecurityGate, UnlockLease};
+use abadika_state::{StateStore, VirtualDocumentPath};
 use std::{
     collections::BTreeMap,
     time::{Duration, Instant},

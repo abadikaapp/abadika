@@ -1,8 +1,8 @@
 //! Owner-invoked offline maintenance only. Never run from startup or MCP.
 #[cfg(windows)]
 mod owner_console {
-    use mind_place_index::vault_owner_migration::OfflineLegacyRoot;
-    use mind_place_security::{vault_migration::ExplicitMigrationConsent, SecurityGate};
+    use abadika_index::vault_owner_migration::OfflineLegacyRoot;
+    use abadika_security::{vault_migration::ExplicitMigrationConsent, SecurityGate};
     use std::io::{self, Read, Write};
     use zeroize::Zeroizing;
 
@@ -80,7 +80,7 @@ mod owner_console {
         // may only be shown by this explicit, interactive owner action.
         console_mode((-11i32) as u32).map_err(str::to_owned)?;
         console_mode((-10i32) as u32).map_err(str::to_owned)?;
-        println!("Close Mind Place and every capture/daemon process before continuing.");
+        println!("Close Abadika and every capture/daemon process before continuing.");
         println!(
             "Original plaintext is retained. This action publishes a separate encrypted vault."
         );
@@ -90,24 +90,23 @@ mod owner_console {
         )?;
         let consent = ExplicitMigrationConsent::from_owner_typed_confirmation(&phrase)
             .map_err(|e| e.code().to_owned())?;
-        let archive = mind_place_archive::data_root().map_err(|_| "MP_MIGRATION_APP_ROOT")?;
+        let archive = abadika_archive::data_root().map_err(|_| "MP_MIGRATION_APP_ROOT")?;
         if archive.file_name().and_then(|s| s.to_str()) != Some("archive-v1") {
             return Err("MP_MIGRATION_APP_ROOT".into());
         }
         let root = archive.parent().ok_or("MP_MIGRATION_APP_ROOT")?;
         let gate =
             SecurityGate::open(root.join("security-v1.json")).map_err(|e| e.code().to_owned())?;
-        let secret = input("Existing Mind Place unlock password (hidden): ", true)?;
+        let secret = input("Existing Abadika unlock password (hidden): ", true)?;
         gate.unlock(secret.as_bytes())
             .map_err(|e| e.code().to_owned())?;
-        drop(secret);
         let result = (|| {
             let lease = gate.require_unlocked().map_err(|e| e.code().to_owned())?;
             let offline =
                 OfflineLegacyRoot::acquire(root, &gate, lease).map_err(|e| e.code().to_owned())?;
             if action == "begin" {
                 let prepared = offline
-                    .prepare(&gate, lease)
+                    .prepare(&gate, lease, secret.as_bytes())
                     .map_err(|e| e.code().to_owned())?;
                 let code = prepared.recovery_code();
                 println!(
@@ -127,9 +126,10 @@ mod owner_console {
             }
             Ok::<(), String>(())
         })();
+        drop(secret);
         gate.lock();
         result?;
-        println!("Offline action complete. Source retained. Restart Mind Place; it starts locked.");
+        println!("Offline action complete. Source retained. Restart Abadika; it starts locked.");
         Ok(())
     }
 }
@@ -138,7 +138,7 @@ fn main() {
     let args: Vec<_> = std::env::args_os().skip(1).collect();
     let action = args.first().and_then(|s| s.to_str()).unwrap_or("--help");
     if args.len() <= 1 && matches!(action, "--help" | "-h") {
-        println!("mp-vault-migrate <begin|resume|rollback>\nWindows offline owner maintenance. Close Mind Place first. No secrets or paths are accepted as command arguments.");
+        println!("mp-vault-migrate <begin|resume|rollback>\nWindows offline owner maintenance. Close Abadika first. No secrets or paths are accepted as command arguments.");
         return;
     }
     if args.len() != 1 || !matches!(action, "begin" | "resume" | "rollback") {

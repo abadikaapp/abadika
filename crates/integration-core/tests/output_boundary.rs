@@ -1,15 +1,15 @@
 //! MP-SEC-11: retrieval-output injection boundary. Synthetic payloads only.
-use mind_place_archive::{ArchiveStore, Capture, Message};
-use mind_place_index::IndexStore;
-use mind_place_integration::{
+use abadika_archive::{ArchiveStore, Capture, Message};
+use abadika_index::IndexStore;
+use abadika_integration::{
     mcp::{self, dispatch, LEGACY, MODERN},
     output_boundary::{
         self, wrap_untrusted, BoundaryError, Provenance, ENVELOPE_KEY, MAX_PROVENANCE_ENTRIES,
     },
     ClientAuthority, IntegrationCore, ToolBatch, ToolCall, ToolName,
 };
-use mind_place_security::SecurityGate;
-use mind_place_state::{ClientCapability, StateStore};
+use abadika_security::SecurityGate;
+use abadika_state::{ClientCapability, StateStore};
 use serde_json::{json, Value};
 use std::path::Path;
 
@@ -129,6 +129,7 @@ impl Fixture {
         dispatch(
             &self.core(),
             &self.state,
+            mcp::Tier::Local,
             &self.token,
             json!({"jsonrpc":"2.0","id":7,"method":"tools/call","params":params}),
             version,
@@ -361,13 +362,20 @@ fn archived_instructions_cannot_cause_writes_grants_or_promotions() {
         .authorize_client_read_scope(&sha256_hex(&f.token))
         .unwrap()
         .unwrap();
-    // The catalog is exactly three read-only tools; no write-shaped tool exists.
+    // The read catalog is closed and strictly read-only. An eligible local key
+    // also sees the three staging tools (Amendment A); none can publish,
+    // grant or promote.
     let catalog = mcp::catalog();
-    assert_eq!(catalog.len(), 3);
+    assert_eq!(catalog.len(), 8);
     for tool in &catalog {
         assert_eq!(tool["annotations"]["readOnlyHint"], true);
         assert_eq!(tool["annotations"]["destructiveHint"], false);
     }
+    let staging: Vec<_> = mcp::write_catalog()
+        .into_iter()
+        .map(|tool| tool["name"].as_str().unwrap().to_owned())
+        .collect();
+    assert_eq!(staging, ["topic_propose", "curation_submit", "node_patch"]);
     // Retrieve everything that carries instructions, then obey none of it.
     let search = result(&f.tool(
         MODERN,
@@ -419,6 +427,8 @@ fn archived_instructions_cannot_cause_writes_grants_or_promotions() {
         "no grant or capability change"
     );
     assert_eq!(scope_before.sources, scope_after.sources);
+    // Nothing was staged either.
+    assert!(f.state.staged_generation_reviews(10).unwrap().is_empty());
     assert!(f.state.claim_history("claim:forged").unwrap().is_none());
     assert!(f
         .state

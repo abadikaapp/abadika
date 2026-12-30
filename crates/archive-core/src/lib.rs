@@ -14,9 +14,10 @@ pub use importers::{
     RawEvidenceEnvelope, ReconciledItem, RecordSpan,
 };
 pub use store::{
-    conversation_id_from_url, markdown, validate_capture, validate_historical_capture,
-    validate_live_capture, validate_stored_capture, verified_image_asset,
-    HistoricalImportAuthorization, MAX_CAPTURE_BYTES,
+    conversation_id_from_url, decode_inline_image, markdown, original_conversation_date,
+    validate_capture, validate_historical_capture, validate_live_capture, validate_stored_capture,
+    verified_image_asset, HistoricalImportAuthorization, MAX_CAPTURE_BYTES,
+    MAX_INLINE_IMAGE_TOTAL_BYTES,
 };
 
 /// Parses an RFC 3339 timestamp while restricting the date-time separator to `T`, `t`, or ASCII
@@ -28,7 +29,7 @@ pub fn parse_rfc3339(value: &str) -> Option<time::OffsetDateTime> {
     time::OffsetDateTime::parse(value, &time::format_description::well_known::Rfc3339).ok()
 }
 
-pub const NATIVE_HOST_NAME: &str = "com.mindplace.capture";
+pub const NATIVE_HOST_NAME: &str = "com.abadika.capture";
 
 pub fn native_host_manifest(host: &Path) -> Result<serde_json::Value> {
     if !host.is_absolute() || !host.is_file() {
@@ -38,7 +39,7 @@ pub fn native_host_manifest(host: &Path) -> Result<serde_json::Value> {
     }
     store::no_link(host)?;
     Ok(serde_json::json!({
-        "name":NATIVE_HOST_NAME,"description":"Mind Place manual conversation capture","path":host.display().to_string(),"type":"stdio",
+        "name":NATIVE_HOST_NAME,"description":"Abadika manual conversation capture","path":host.display().to_string(),"type":"stdio",
         "allowed_origins":[format!("chrome-extension://{}/",extension_id())]
     }))
 }
@@ -56,11 +57,11 @@ pub fn extension_id() -> String {
 }
 
 pub fn data_root() -> Result<PathBuf> {
-    if let Some(path) = std::env::var_os("MIND_PLACE_DATA_DIR") {
+    if let Some(path) = std::env::var_os("ABADIKA_DATA_DIR") {
         let path = PathBuf::from(path);
         if !path.is_absolute() {
             return Err(ArchiveError::Invalid(
-                "MIND_PLACE_DATA_DIR must be an absolute path".into(),
+                "ABADIKA_DATA_DIR must be an absolute path".into(),
             ));
         }
         return Ok(path);
@@ -71,7 +72,7 @@ pub fn data_root() -> Result<PathBuf> {
     let base = std::env::var_os("XDG_DATA_HOME")
         .map(PathBuf::from)
         .or_else(|| std::env::var_os("HOME").map(|p| PathBuf::from(p).join(".local/share")));
-    base.map(|p| p.join("Mind Place").join("archive-v1"))
+    base.map(|p| p.join("Abadika").join("archive-v1"))
         .ok_or_else(|| {
             ArchiveError::Invalid("Local application data directory is unavailable".into())
         })
@@ -138,6 +139,13 @@ pub struct Attachment {
     pub asset_path: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub unavailable_reason: Option<String>,
+    /// Image metadata observed in the page (MP-ADR-019 D4): text only, never fetched.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub alt: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub caption: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source_domain: Option<String>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]

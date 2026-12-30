@@ -2,6 +2,12 @@
 //! No SSE/session/tunnel, no cookies, no CORS, no raw filesystem endpoints.
 //! Never launch this listener before explicit trusted-owner unlock/start.
 use crate::mcp::{self, McpReply, BODY_LIMIT, MCP_PORT};
+use abadika_archive::ArchiveStore;
+#[cfg(feature = "vault-mcp")]
+use abadika_index::vault_archive::VaultCaptureStore;
+use abadika_index::IndexStore;
+use abadika_security::SecurityGate;
+use abadika_state::StateStore;
 use bytes::Bytes;
 use http_body_util::{BodyExt, Full};
 use hyper::body::Incoming;
@@ -9,12 +15,6 @@ use hyper::header::{ACCEPT, AUTHORIZATION, CONTENT_LENGTH, CONTENT_TYPE, HOST, O
 use hyper::service::service_fn;
 use hyper::{Method, Request, Response, StatusCode};
 use hyper_util::rt::TokioIo;
-use mind_place_archive::ArchiveStore;
-#[cfg(feature = "vault-mcp")]
-use mind_place_index::vault_archive::VaultCaptureStore;
-use mind_place_index::IndexStore;
-use mind_place_security::SecurityGate;
-use mind_place_state::StateStore;
 use std::net::{Ipv4Addr, SocketAddr, SocketAddrV4};
 use std::path::PathBuf;
 use std::sync::{
@@ -33,9 +33,9 @@ const MAX_CONNECTIONS: usize = 8;
 // until they actually finish, rather than spawning unlimited work on retries.
 const MAX_DISPATCH_TASKS: usize = 4;
 
-type WireResponse = Response<Full<Bytes>>;
+pub(crate) type WireResponse = Response<Full<Bytes>>;
 
-fn wire(status: u16, value: Option<serde_json::Value>) -> WireResponse {
+pub(crate) fn wire(status: u16, value: Option<serde_json::Value>) -> WireResponse {
     let bytes = value
         .and_then(|body| serde_json::to_vec(&body).ok())
         .unwrap_or_default();
@@ -61,7 +61,7 @@ fn wire(status: u16, value: Option<serde_json::Value>) -> WireResponse {
         .expect("static HTTP headers")
 }
 
-fn error(status: u16) -> WireResponse {
+pub(crate) fn error(status: u16) -> WireResponse {
     wire(status, None)
 }
 
@@ -276,13 +276,13 @@ fn accepts_mcp_media_types(value: &str) -> bool {
         && matches!(event_quality, Some(quality) if quality > 0)
 }
 
-fn acquire_dispatch_permit(
+pub(crate) fn acquire_dispatch_permit(
     slots: &Arc<Semaphore>,
 ) -> Result<tokio::sync::OwnedSemaphorePermit, WireResponse> {
     slots.clone().try_acquire_owned().map_err(|_| error(503))
 }
 
-fn exactly_one<'a>(
+pub(crate) fn exactly_one<'a>(
     headers: &'a hyper::HeaderMap,
     name: hyper::header::HeaderName,
 ) -> Option<&'a str> {
@@ -292,7 +292,7 @@ fn exactly_one<'a>(
 }
 
 #[derive(Clone)]
-enum ServerSource {
+pub(crate) enum ServerSource {
     Legacy {
         archive: ArchiveStore,
         state_path: PathBuf,
@@ -487,6 +487,7 @@ async fn dispatch_parsed_request(
                 mcp::dispatch(
                     &core,
                     &state,
+                    mcp::Tier::Local,
                     &authorization,
                     parsed,
                     &version,
@@ -514,6 +515,7 @@ async fn dispatch_parsed_request(
                 mcp::dispatch(
                     &core,
                     &state,
+                    mcp::Tier::Local,
                     &authorization,
                     parsed,
                     &version,
@@ -524,6 +526,10 @@ async fn dispatch_parsed_request(
         };
         if !active_for_task.load(Ordering::Acquire) || ctx.security.validate_lease(lease).is_err() {
             return error(403);
+        }
+        // A connected agent is use: it postpones the idle lock (MP-SEC-13).
+        if matches!(reply.status, 200 | 202) {
+            ctx.security.note_use();
         }
         wire(reply.status, reply.body)
     });
@@ -547,6 +553,19 @@ pub struct LocalMcpServer {
     active: Arc<AtomicBool>,
     shutdown: Arc<Notify>,
     task: tokio::task::JoinHandle<()>,
+    serial: StoreTurn,
+}
+
+/// One request at a time touches the stores. The cloud gateway (MP-R1-WP08)
+/// shares the local listener's turn so the two never race on opening them.
+#[derive(Clone, Default)]
+pub struct StoreTurn(pub(crate) Arc<tokio::sync::Mutex<()>>);
+
+impl StoreTurn {
+    /// True when both handles are the turn of the same local listener.
+    pub fn same(&self, other: &StoreTurn) -> bool {
+        Arc::ptr_eq(&self.0, &other.0)
+    }
 }
 impl LocalMcpServer {
     pub async fn start(
@@ -586,12 +605,13 @@ impl LocalMcpServer {
         let active = Arc::new(AtomicBool::new(true));
         let shutdown = Arc::new(Notify::new());
         let gate = security.clone();
+        let serial = StoreTurn::default();
         let context = ServerContext {
             source,
             security,
             active: active.clone(),
             dispatch_slots: Arc::new(Semaphore::new(MAX_DISPATCH_TASKS)),
-            serial: Arc::new(tokio::sync::Mutex::new(())),
+            serial: serial.0.clone(),
         };
         let keep_active = active.clone();
         let stop = shutdown.clone();
@@ -634,7 +654,18 @@ impl LocalMcpServer {
             active,
             shutdown,
             task,
+            serial,
         })
+    }
+
+    /// The store turn this listener uses (see [StoreTurn]).
+    pub fn store_turn(&self) -> StoreTurn {
+        self.serial.clone()
+    }
+
+    /// True until stop (or a lock observed at accept) ends the listener.
+    pub fn is_active(&self) -> bool {
+        self.active.load(Ordering::Acquire)
     }
 
     pub fn endpoint(&self) -> &'static str {
@@ -849,8 +880,8 @@ mod tests {
     }
 
     fn setup_concurrency_fixture() -> ConcurrencyFixture {
-        use mind_place_archive::{Capture, Message};
-        use mind_place_state::ClientCapability;
+        use abadika_archive::{Capture, Message};
+        use abadika_state::ClientCapability;
         let temp = tempfile::tempdir().unwrap();
         let archive = ArchiveStore::open(temp.path().join("archive-v1")).unwrap();
         let state_path = temp.path().join("state.sqlite3");
@@ -970,6 +1001,31 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn only_an_authenticated_agent_request_counts_as_use() {
+        let f = setup_concurrency_fixture();
+        let ask = |token: String| {
+            dispatch_parsed_request(
+                f.ctx.clone(),
+                Zeroizing::new(token),
+                search_rpc("alpha-secret-phrase"),
+                mcp::CLAUDE_LEGACY.to_string(),
+                None,
+                None,
+            )
+        };
+        let idle = || f.security.idle_for(std::time::Instant::now()).unwrap();
+        let wait = Duration::from_millis(400);
+        std::thread::sleep(wait);
+        let (status, _) = read_wire_body(ask("not-a-token".into()).await).await;
+        assert_ne!(status, StatusCode::OK);
+        assert!(idle() >= wait, "a refused request is not use");
+        let before = idle();
+        let (status, _) = read_wire_body(ask(f.token_a.clone()).await).await;
+        assert_eq!(status, StatusCode::OK);
+        assert!(idle() < before);
+    }
+
+    #[tokio::test]
     async fn queued_requests_fail_closed_when_locked_before_turn() {
         let f = setup_concurrency_fixture();
         let guard = f.ctx.serial.clone().lock_owned().await;
@@ -1047,10 +1103,21 @@ mod tests {
     async fn grant_revocation_during_queueing_denies_revoked_grant_without_affecting_disjoint_client(
     ) {
         let f = setup_concurrency_fixture();
+        // Grant rows decide only for a principal that is not an eligible local
+        // one, so client A here is the hosted tunnel's credential.
+        let tunnel = {
+            let state = StateStore::open(&f.state_path).unwrap();
+            let owner = crate::ClientAuthority::new(&state, &f.security);
+            let issued = owner.issue_ephemeral_hosted_tunnel().unwrap();
+            owner
+                .grant_read_sources(&issued.client.id, std::slice::from_ref(&f.source_a))
+                .unwrap();
+            issued
+        };
         let guard = f.ctx.serial.clone().lock_owned().await;
         let task_a = tokio::spawn(dispatch_parsed_request(
             f.ctx.clone(),
-            Zeroizing::new(f.token_a.clone()),
+            Zeroizing::new(tunnel.credential().to_owned()),
             search_rpc("alpha-secret-phrase"),
             mcp::CLAUDE_LEGACY.to_string(),
             None,
@@ -1068,7 +1135,7 @@ mod tests {
         {
             let state = StateStore::open(&f.state_path).unwrap();
             crate::ClientAuthority::new(&state, &f.security)
-                .revoke_read_sources(&f.client_a_id, std::slice::from_ref(&f.source_a))
+                .revoke_read_sources(&tunnel.client.id, std::slice::from_ref(&f.source_a))
                 .unwrap();
         }
         drop(guard);

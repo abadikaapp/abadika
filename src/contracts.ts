@@ -9,6 +9,9 @@ export interface Attachment {
   data_url?: string;
   asset_path?: string;
   unavailable_reason?: string;
+  alt?: string;
+  caption?: string;
+  source_domain?: string;
 }
 
 export interface Message {
@@ -71,6 +74,8 @@ export interface SetupInfo {
   extension_id: string;
   native_host_name: string;
   registered_browsers: string[];
+  /** Connected to another Abadika; `token` names that exact state for a confirmed replace. */
+  other_installs?: Array<{ browser: string; token: string }>;
   platform: string;
   legacy_available: boolean;
 }

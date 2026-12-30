@@ -21,19 +21,19 @@ PRODUCT_WORKFLOW = ".github/workflows/windows-product.yml"
 # Explicit candidate policy. Current candidates target the separated Windows
 # Product workflow by default; historical pre-separation PRs retain the inline contract.
 CANDIDATE_REQUIREMENTS = {
-    ("KaisAbiyyi/mind-place", 127): ("mp9b-vault", True),
-    ("KaisAbiyyi/mind-place", 129): ("mp-ci-100k-infrastructure", False),
-    ("KaisAbiyyi/mind-place", 131): ("mp-ci-win-policy", False),
-    ("KaisAbiyyi/mind-place", 132): ("mp-p0-integration", True),
-    ("KaisAbiyyi/mind-place", 141): ("mp-governance-integrated-workflows", True),
-    ("KaisAbiyyi/mind-place", 151): ("mp9c-privacy-vault", True),
-    ("KaisAbiyyi/mind-place", 152): ("mp9e-backup-vault", True),
-    ("KaisAbiyyi/mind-place", 169): ("mp-import-app-backend", False),
-    ("KaisAbiyyi/mind-place", 170): ("mp-import-app-windows-ci", False),
+    ("abadikaapp/abadika", 127): ("mp9b-vault", True),
+    ("abadikaapp/abadika", 129): ("mp-ci-100k-infrastructure", False),
+    ("abadikaapp/abadika", 131): ("mp-ci-win-policy", False),
+    ("abadikaapp/abadika", 132): ("mp-p0-integration", True),
+    ("abadikaapp/abadika", 141): ("mp-governance-integrated-workflows", True),
+    ("abadikaapp/abadika", 151): ("mp9c-privacy-vault", True),
+    ("abadikaapp/abadika", 152): ("mp9e-backup-vault", True),
+    ("abadikaapp/abadika", 169): ("mp-import-app-backend", False),
+    ("abadikaapp/abadika", 170): ("mp-import-app-windows-ci", False),
 }
 LEGACY_INLINE_PRODUCT_CANDIDATES = {
-    ("KaisAbiyyi/mind-place", 127),
-    ("KaisAbiyyi/mind-place", 129),
+    ("abadikaapp/abadika", 127),
+    ("abadikaapp/abadika", 129),
 }
 DEFAULT_REQUIREMENT = ("ordinary-non-vault-pr", False)
 
@@ -703,7 +703,7 @@ def _tree_entries(root: str, revision: str) -> list[tuple[str, str, str]]:
     return result
 
 
-def native_contract_manifest(root: str = ".", repo: str = "KaisAbiyyi/mind-place",
+def native_contract_manifest(root: str = ".", repo: str = "abadikaapp/abadika",
                              pr: int = 129, revision: str = "HEAD") -> dict:
     kind, sqlcipher_required = candidate_requirement(repo, pr)
     entries = _tree_entries(root, revision)
@@ -749,7 +749,7 @@ def native_contract_manifest(root: str = ".", repo: str = "KaisAbiyyi/mind-place
     }
 
 
-def native_contract_fingerprint(root: str = ".", repo: str = "KaisAbiyyi/mind-place",
+def native_contract_fingerprint(root: str = ".", repo: str = "abadikaapp/abadika",
                                 pr: int = 129, revision: str = "HEAD") -> str:
     manifest = native_contract_manifest(root, repo, pr, revision)
     canonical = json.dumps(
@@ -881,7 +881,7 @@ def main() -> int:
     parser.add_argument("--pr-number", type=int)
     parser.add_argument("--output")
     args = parser.parse_args()
-    repo = os.environ.get("GITHUB_REPOSITORY", "KaisAbiyyi/mind-place")
+    repo = os.environ.get("GITHUB_REPOSITORY", "abadikaapp/abadika")
     if args.command == "fingerprint":
         pr = args.pr_number or int(os.environ.get("PR_NUMBER") or "0")
         print(native_contract_fingerprint(".", repo, pr))

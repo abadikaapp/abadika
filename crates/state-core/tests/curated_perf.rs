@@ -5,14 +5,14 @@
 //! revisions takes minutes. Run it with:
 //!
 //! ```text
-//! cargo test -p mind-place-state --test curated_perf --release -- --ignored --nocapture
+//! cargo test -p abadika-state --test curated_perf --release -- --ignored --nocapture
 //! ```
 //!
 //! `MP_CURATED_BENCH_NODES` (comma separated, default `1000,10000,50000`) and
 //! `MP_CURATED_BENCH_REVS` (default `3`) override the sweep. A small always-on
 //! smoke test keeps the harness compiling and checks the latency budget at a
 //! tiny size.
-use mind_place_state::{
+use abadika_state::{
     AssertionSource, CnfRecord, CuratedEdgeRel, CuratedNodeKind, CurationProfile, EvidenceSpan,
     NewCurationGeneration, NewTopic, SourceDescriptor, SourceKey, StateStore,
 };

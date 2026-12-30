@@ -1,12 +1,12 @@
 //! Desktop-owned localhost IPC receiver for native browser capture.
 //! Only Tauri keeps unlocked CryptoVault. Native messages authenticate an
 //! ephemeral HMAC session capability and unique nonce; no DEK crosses IPC.
-use mind_place_archive::MAX_CAPTURE_BYTES;
+use abadika_archive::MAX_CAPTURE_BYTES;
 #[cfg(test)]
-use mind_place_capture_host::ipc::read_frame_with_timeout;
-use mind_place_capture_host::ipc::{SessionDescriptor, SignedCapture};
-use mind_place_index::vault_archive::VaultCaptureStore;
-use mind_place_security::{SecurityGate, UnlockLease};
+use abadika_capture_host::ipc::read_frame_with_timeout;
+use abadika_capture_host::ipc::{SessionDescriptor, SignedCapture};
+use abadika_index::vault_archive::VaultCaptureStore;
+use abadika_security::{SecurityGate, UnlockLease};
 #[cfg(unix)]
 use std::os::fd::AsRawFd;
 #[cfg(windows)]
@@ -334,6 +334,61 @@ fn write_json_cancellable(
     Ok(())
 }
 
+/// How long a live owner's loopback listener may take to accept the probe.
+const OWNER_PROBE_TIMEOUT: Duration = Duration::from_millis(500);
+
+/// Removes the published descriptor only when its owner is provably gone:
+/// it must read back as a valid owner-only descriptor, nothing may accept a
+/// loopback connection on its port (or the port is our own fresh listener,
+/// which the old owner therefore cannot hold), and it must be unchanged just
+/// before removal. Anything else keeps the fail-closed refusal.
+fn reclaim_dead_owner_descriptor(archive_root: &std::path::Path, own_port: u16) -> bool {
+    let Ok(stale) = SessionDescriptor::read(archive_root) else {
+        return false;
+    };
+    if stale.port != own_port {
+        let address = std::net::SocketAddr::from(([127, 0, 0, 1], stale.port));
+        if TcpStream::connect_timeout(&address, OWNER_PROBE_TIMEOUT).is_ok() {
+            return false;
+        }
+    }
+    match SessionDescriptor::read(archive_root) {
+        Ok(current) if current == stale => {}
+        _ => return false,
+    }
+    let Some(parent) = archive_root.parent() else {
+        return false;
+    };
+    fs::remove_file(parent.join("capture-ipc-v1.json")).is_ok()
+}
+
+/// Runs after a browser capture committed a NEW revision and its receipt was
+/// answered (MP-R1-WP09.5 Part E). The desktop wires the incremental search
+/// index sync here. It is best-effort: it never changes the committed raw
+/// capture or its receipt, and it must stop on its own once the lease ends.
+/// Its argument is the archive id of the chat that was saved.
+pub(super) type AfterNewRevision = Arc<dyn Fn(&str) + Send + Sync>;
+
+/// Tells the open window that a browser capture was committed, so the Archive
+/// list can reload. Metadata only: never a title, a message or a path.
+#[derive(Clone, Debug, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(super) struct ArchiveUpdated {
+    pub(super) provider: String,
+    pub(super) archive_id: String,
+    pub(super) unchanged: bool,
+}
+
+pub(super) const ARCHIVE_UPDATED_EVENT: &str = "abadika://archive-updated";
+
+type ArchiveUpdatedHook = Box<dyn Fn(ArchiveUpdated) + Send + Sync>;
+static ARCHIVE_UPDATED_HOOK: std::sync::OnceLock<ArchiveUpdatedHook> = std::sync::OnceLock::new();
+
+/// Installed once by the desktop at startup; without it captures commit as before.
+pub(super) fn on_archive_updated(hook: impl Fn(ArchiveUpdated) + Send + Sync + 'static) {
+    let _ = ARCHIVE_UPDATED_HOOK.set(Box::new(hook));
+}
+
 impl NativeCaptureIpc {
     pub(super) fn start(
         archive_root: PathBuf,
@@ -341,6 +396,24 @@ impl NativeCaptureIpc {
         security: SecurityGate,
         lease: UnlockLease,
         commit_gate: Arc<Mutex<()>>,
+    ) -> Result<Self, String> {
+        Self::start_with_index_sync(
+            archive_root,
+            writer,
+            security,
+            lease,
+            commit_gate,
+            Arc::new(|_| {}),
+        )
+    }
+
+    pub(super) fn start_with_index_sync(
+        archive_root: PathBuf,
+        writer: Arc<VaultCaptureStore>,
+        security: SecurityGate,
+        lease: UnlockLease,
+        commit_gate: Arc<Mutex<()>>,
+        after_new_revision: AfterNewRevision,
     ) -> Result<Self, String> {
         security
             .validate_lease(lease)
@@ -373,10 +446,10 @@ impl NativeCaptureIpc {
                 .map_err(|_| "MP_VAULT_IPC_DESCRIPTOR_FAILED".to_owned())?;
         }
         #[cfg(windows)]
-        mind_place_capture_host::ipc::secure_descriptor(pending.path())
+        abadika_capture_host::ipc::secure_descriptor(pending.path())
             .map_err(|_| "MP_VAULT_IPC_OWNER_DACL_FAILED".to_owned())?;
         #[cfg(windows)]
-        mind_place_capture_host::ipc::verify_descriptor_file(pending.as_file())
+        abadika_capture_host::ipc::verify_descriptor_file(pending.as_file())
             .map_err(|_| "MP_VAULT_IPC_OWNER_DACL_FAILED".to_owned())?;
         serde_json::to_writer(pending.as_file_mut(), &identity)
             .map_err(|_| "MP_VAULT_IPC_DESCRIPTOR_FAILED".to_owned())?;
@@ -384,13 +457,24 @@ impl NativeCaptureIpc {
             .as_file_mut()
             .sync_all()
             .map_err(|_| "MP_VAULT_IPC_DESCRIPTOR_FAILED".to_owned())?;
-        // Never replace an existing session capability. A second desktop
-        // instance must fail closed rather than hijack capture routing from
-        // another unlocked owner session. A stale post-crash descriptor also
-        // requires explicit owner recovery rather than unsafe auto-takeover.
-        let published = pending
-            .persist_noclobber(dir.join("capture-ipc-v1.json"))
-            .map_err(|_| "MP_VAULT_IPC_SESSION_ALREADY_PRESENT".to_owned())?;
+        // Never replace a live session capability. A second desktop instance
+        // must fail closed rather than hijack capture routing from another
+        // unlocked owner session. A descriptor left by a killed or crashed
+        // owner (owner decision, Gate L 2026-12-06) is reclaimed only when it
+        // is a valid owner-only descriptor whose loopback listener is gone.
+        let target = dir.join("capture-ipc-v1.json");
+        let published = match pending.persist_noclobber(&target) {
+            Ok(file) => file,
+            Err(error) => {
+                if !reclaim_dead_owner_descriptor(&archive_root, port) {
+                    return Err("MP_VAULT_IPC_SESSION_ALREADY_PRESENT".to_owned());
+                }
+                error
+                    .file
+                    .persist_noclobber(&target)
+                    .map_err(|_| "MP_VAULT_IPC_SESSION_ALREADY_PRESENT".to_owned())?
+            }
+        };
         drop(published);
         let published_identity = SessionDescriptor::read(&archive_root)
             .map_err(|_| "MP_VAULT_IPC_OWNER_DACL_FAILED".to_owned())?;
@@ -477,6 +561,8 @@ impl NativeCaptureIpc {
                             continue;
                         }
                         let _ = stream.set_write_timeout(Some(Duration::from_secs(5)));
+                        let mut new_revision = None;
+                        let mut committed = None;
                         let result = (|| -> Result<serde_json::Value, ()> {
                             security.validate_lease(lease).map_err(|_| ())?;
                             #[cfg(test)]
@@ -511,8 +597,17 @@ impl NativeCaptureIpc {
                                 .lock()
                                 .unwrap_or_else(|error| error.into_inner());
                             security.validate_lease(lease).map_err(|_| ())?;
+                            let provider = capture.provider.clone();
                             let receipt = writer.save(capture).map_err(|_| ())?;
                             security.validate_lease(lease).map_err(|_| ())?;
+                            // A browser save is use: it postpones the idle lock.
+                            security.note_use();
+                            new_revision = (!receipt.unchanged).then(|| receipt.id.clone());
+                            committed = Some(ArchiveUpdated {
+                                provider,
+                                archive_id: receipt.id.clone(),
+                                unchanged: receipt.unchanged,
+                            });
                             serde_json::to_value(receipt).map_err(|_| ())
                         })();
                         // Never expose verification, key or filesystem details
@@ -571,6 +666,23 @@ impl NativeCaptureIpc {
                                 .lock()
                                 .unwrap_or_else(|error| error.into_inner())
                                 .active_cleared = Some(Instant::now());
+                        }
+                        if let (Some(notice), Some(hook)) = (committed, ARCHIVE_UPDATED_HOOK.get())
+                        {
+                            if !terminate.load(Ordering::Acquire)
+                                && security.validate_lease(lease).is_ok()
+                            {
+                                hook(notice);
+                            }
+                        }
+                        // The browser already has its receipt. Index sync runs
+                        // outside the commit gate and never on a lock/teardown.
+                        if let Some(archive_id) = new_revision {
+                            if !terminate.load(Ordering::Acquire)
+                                && security.validate_lease(lease).is_ok()
+                            {
+                                after_new_revision(&archive_id);
+                            }
                         }
                     }
                     Err(error) if error.kind() == io::ErrorKind::WouldBlock => {
@@ -845,8 +957,8 @@ impl Drop for NativeCaptureIpc {
 #[cfg(test)]
 mod qualification {
     use super::*;
-    use mind_place_archive::{extension_id, Capture};
-    use mind_place_security::vault::CryptoVault;
+    use abadika_archive::{extension_id, Capture};
+    use abadika_security::vault::CryptoVault;
 
     fn synthetic_capture() -> Capture {
         serde_json::from_value(serde_json::json!({
@@ -1172,6 +1284,58 @@ mod qualification {
     }
 
     #[test]
+    fn dead_owner_descriptor_is_reclaimed_but_a_live_owner_still_fails_closed() {
+        let home = tempfile::tempdir().unwrap();
+        let gate = SecurityGate::open(home.path().join("security.json")).unwrap();
+        gate.initialize(b"synthetic-dead-owner").unwrap();
+        let lease = gate.require_unlocked().unwrap();
+        let (vault, _, manifest) = CryptoVault::provision(&gate, lease).unwrap();
+        let vault_root = home.path().join("vault");
+        manifest.persist_new(&vault_root).unwrap();
+        let writer = Arc::new(VaultCaptureStore::open(&vault_root, vault, &gate, lease).unwrap());
+        let archive_root = home.path().join("archive-v1");
+        let descriptor_path = home.path().join("capture-ipc-v1.json");
+        let start = || {
+            NativeCaptureIpc::start(
+                archive_root.clone(),
+                writer.clone(),
+                gate.clone(),
+                lease,
+                Arc::new(Mutex::new(())),
+            )
+        };
+        // An owner-only descriptor file, as a killed session leaves it.
+        let first = start().unwrap();
+        let live_owner = TcpListener::bind(("127.0.0.1", 0)).unwrap();
+        let live = SessionDescriptor::new(live_owner.local_addr().unwrap().port(), &[0x11; 32]);
+        fs::write(&descriptor_path, serde_json::to_vec(&live).unwrap()).unwrap();
+        drop(first);
+        assert_eq!(SessionDescriptor::read(&archive_root).unwrap(), live);
+
+        // Live owner: its listener answers, so nothing is replaced.
+        assert_eq!(
+            start().err().as_deref(),
+            Some("MP_VAULT_IPC_SESSION_ALREADY_PRESENT")
+        );
+        assert_eq!(SessionDescriptor::read(&archive_root).unwrap(), live);
+
+        // Dead owner (Ctrl+C, End task, crash): no listener, so it is reclaimed.
+        let dead_port = {
+            let gone = TcpListener::bind(("127.0.0.1", 0)).unwrap();
+            gone.local_addr().unwrap().port()
+        };
+        let stale = SessionDescriptor::new(dead_port, &[0x22; 32]);
+        fs::write(&descriptor_path, serde_json::to_vec(&stale).unwrap()).unwrap();
+        drop(live_owner);
+        let second = start().unwrap();
+        let fresh = SessionDescriptor::read(&archive_root).unwrap();
+        assert_ne!(fresh, stale);
+        assert_ne!(fresh.port, dead_port);
+        drop(second);
+        assert!(!descriptor_path.exists());
+    }
+
+    #[test]
     fn locked_epoch_rejects_completion_of_partial_frame_without_archive_commit() {
         let home = tempfile::tempdir().unwrap();
         let gate = SecurityGate::open(home.path().join("security.json")).unwrap();
@@ -1231,7 +1395,7 @@ mod qualification {
             mode.as_str(),
             "forged" | "replay" | "old-session" | "oversize"
         ) {
-            use mind_place_capture_host::ipc::SignedCapture;
+            use abadika_capture_host::ipc::SignedCapture;
             use std::io::{Read, Write};
             let root = std::path::Path::new(&root);
             let descriptor = SessionDescriptor::read(root).unwrap();
@@ -1294,7 +1458,7 @@ mod qualification {
         } else {
             format!("chrome-extension://{}/", extension_id())
         };
-        let result = mind_place_capture_host::ipc::forward_capture(
+        let result = abadika_capture_host::ipc::forward_capture(
             std::path::Path::new(&root),
             &origin,
             synthetic_capture(),
@@ -1342,12 +1506,9 @@ mod qualification {
         )
         .unwrap();
         let origin = format!("chrome-extension://{}/", extension_id());
-        let result = mind_place_capture_host::ipc::forward_capture(
-            &archive_root,
-            &origin,
-            synthetic_capture(),
-        )
-        .unwrap();
+        let result =
+            abadika_capture_host::ipc::forward_capture(&archive_root, &origin, synthetic_capture())
+                .unwrap();
         assert_eq!(result["ok"], true);
         let archive_id = result["id"].as_str().unwrap();
         assert_eq!(
@@ -1361,7 +1522,7 @@ mod qualification {
         run_process_probe(&archive_root, "replay");
         run_process_probe(&archive_root, "oversize");
         let old = SessionDescriptor::read(&archive_root).unwrap();
-        let signed = mind_place_capture_host::ipc::SignedCapture::prepare(
+        let signed = abadika_capture_host::ipc::SignedCapture::prepare(
             &old.key().unwrap(),
             &origin,
             synthetic_capture(),
@@ -1389,7 +1550,7 @@ mod qualification {
         );
         gate.lock();
         run_process_probe(&archive_root, "locked");
-        assert!(mind_place_capture_host::ipc::forward_capture(
+        assert!(abadika_capture_host::ipc::forward_capture(
             &archive_root,
             &origin,
             synthetic_capture(),
@@ -1418,5 +1579,146 @@ mod qualification {
         run_process_probe(&archive_root, "old-session");
         run_process_probe(&archive_root, "allowed");
         drop(next);
+    }
+    /// MP-R1-WP09.5 Part E: a browser capture that commits a new revision is
+    /// searchable through the production post-capture sync without a manual
+    /// rebuild; an unchanged re-save does not sync again, and a capture whose
+    /// sync cannot run (lease gone) keeps its committed receipt.
+    #[test]
+    fn new_browser_revision_is_indexed_once_without_manual_rebuild() {
+        use std::sync::atomic::AtomicUsize;
+        let home = tempfile::tempdir().unwrap();
+        let archive_root = home.path().join("archive-v1");
+        let gate = SecurityGate::open(home.path().join("security-v1.json")).unwrap();
+        gate.initialize(b"synthetic-post-capture-sync").unwrap();
+        let lease = gate.require_unlocked().unwrap();
+        let (vault, _, manifest) = CryptoVault::provision(&gate, lease).unwrap();
+        let vault_root = home.path().join("encrypted-vault-v1");
+        manifest.persist_new(&vault_root).unwrap();
+        let writer = Arc::new(VaultCaptureStore::open(&vault_root, vault, &gate, lease).unwrap());
+        let syncs = Arc::new(AtomicUsize::new(0));
+        let production = crate::post_capture_index_sync(
+            writer.clone(),
+            Arc::new(Mutex::new(())),
+            gate.clone(),
+            lease,
+        );
+        let counted = syncs.clone();
+        let ipc = NativeCaptureIpc::start_with_index_sync(
+            archive_root.clone(),
+            writer.clone(),
+            gate.clone(),
+            lease,
+            Arc::new(Mutex::new(())),
+            Arc::new(move |archive_id| {
+                production(archive_id);
+                counted.fetch_add(1, Ordering::AcqRel);
+            }),
+        )
+        .unwrap();
+        let wait_for = |expected: usize| {
+            let started = Instant::now();
+            while syncs.load(Ordering::Acquire) < expected {
+                assert!(
+                    started.elapsed() < Duration::from_secs(20),
+                    "sync never ran"
+                );
+                thread::sleep(Duration::from_millis(10));
+            }
+        };
+        let origin = format!("chrome-extension://{}/", extension_id());
+        // The window signal is process-wide: keep every notice and pick ours.
+        let notices = Arc::new(Mutex::new(Vec::new()));
+        let seen = notices.clone();
+        crate::native_capture_ipc::on_archive_updated(move |notice| {
+            seen.lock().unwrap().push(notice);
+        });
+        let first =
+            abadika_capture_host::ipc::forward_capture(&archive_root, &origin, synthetic_capture())
+                .unwrap();
+        assert_eq!(first["ok"], true);
+        assert_eq!(first["unchanged"], false);
+        wait_for(1);
+        let notice = notices
+            .lock()
+            .unwrap()
+            .iter()
+            .find(|notice| first["id"] == notice.archive_id.as_str() && !notice.unchanged)
+            .map(|notice| serde_json::to_value(notice).unwrap())
+            .expect("a committed capture must signal the window");
+        // Metadata only: no title, message or path can travel with it.
+        assert_eq!(
+            notice
+                .as_object()
+                .unwrap()
+                .keys()
+                .map(String::as_str)
+                .collect::<std::collections::BTreeSet<_>>(),
+            ["archiveId", "provider", "unchanged"].into_iter().collect()
+        );
+        let index = writer.open_index_store().unwrap();
+        let hits = index.search("synthetic", false, 5).unwrap();
+        assert!(!hits.is_empty(), "a new capture must be searchable at once");
+        assert!(hits
+            .iter()
+            .all(|hit| hit.archive_id == first["id"].as_str().unwrap()));
+
+        let again =
+            abadika_capture_host::ipc::forward_capture(&archive_root, &origin, synthetic_capture())
+                .unwrap();
+        assert_eq!(again["unchanged"], true);
+        // The worker answers before it would sync; give it time to (not) run.
+        thread::sleep(Duration::from_millis(200));
+        assert_eq!(syncs.load(Ordering::Acquire), 1);
+        drop(ipc);
+    }
+
+    /// MP-R1-WP09.5 IR P1-1: the post-capture sync takes the disclosure
+    /// (privacy reader) fence BEFORE the archive index write gate, the same
+    /// order as refresh/rebuild and import sync. While an exclusive privacy
+    /// transition (redaction/forget) holds the fence, the hook must wait
+    /// without holding the index gate, then finish once the fence is released.
+    #[test]
+    fn post_capture_sync_takes_disclosure_fence_before_index_gate() {
+        use abadika_security::vault_fence::VaultWriterFence;
+        use std::sync::mpsc;
+        let home = tempfile::tempdir().unwrap();
+        let gate = SecurityGate::open(home.path().join("security-v1.json")).unwrap();
+        gate.initialize(b"synthetic-post-capture-lock-order")
+            .unwrap();
+        let lease = gate.require_unlocked().unwrap();
+        let (vault, _, manifest) = CryptoVault::provision(&gate, lease).unwrap();
+        let vault_root = home.path().join("encrypted-vault-v1");
+        manifest.persist_new(&vault_root).unwrap();
+        let writer = Arc::new(VaultCaptureStore::open(&vault_root, vault, &gate, lease).unwrap());
+        // A committed revision so the sync has to read through the fence.
+        let saved = writer.save(synthetic_capture()).unwrap();
+        let index_gate = Arc::new(Mutex::new(()));
+        let hook =
+            crate::post_capture_index_sync(writer.clone(), index_gate.clone(), gate.clone(), lease);
+
+        let redaction = VaultWriterFence::privacy(&vault_root).unwrap();
+        let (done_tx, done_rx) = mpsc::channel();
+        let worker = thread::spawn(move || {
+            hook(&saved.id);
+            done_tx.send(()).unwrap();
+        });
+        // The hook is now parked on the disclosure fence.
+        thread::sleep(Duration::from_millis(300));
+        assert!(
+            done_rx.try_recv().is_err(),
+            "the hook must wait for the exclusive privacy transition"
+        );
+        assert!(
+            index_gate.try_lock().is_ok(),
+            "the hook must not hold the index write gate while it waits for the disclosure fence"
+        );
+        drop(redaction);
+        done_rx
+            .recv_timeout(Duration::from_secs(20))
+            .expect("the hook must finish once the privacy fence is released");
+        worker.join().unwrap();
+        let index = writer.open_index_store().unwrap();
+        assert!(!index.search("synthetic", false, 5).unwrap().is_empty());
     }
 }

@@ -1,6 +1,6 @@
 //! Immutable encrypted mapping needed to recover original raw file identities
 //! without retaining access to the plaintext legacy directory or a derived FTS.
-use mind_place_security::{
+use abadika_security::{
     vault::{ContentKind, CryptoVault},
     vault_storage::ImmutableVaultStorage,
     Result, SecurityError, SecurityGate, UnlockLease,

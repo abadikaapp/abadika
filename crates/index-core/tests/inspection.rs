@@ -1,9 +1,9 @@
-use mind_place_archive::{ArchiveStore, Capture, Message};
-use mind_place_index::{
+use abadika_archive::{ArchiveStore, Capture, Message};
+use abadika_index::{
     ContextPreset, ContextRequest, FetchRequest, IndexError, IndexStore, MatchMode, QueryTerm,
     RetrievalRequest, WeightedQuery,
 };
-use mind_place_state::StateStore;
+use abadika_state::StateStore;
 
 const A: &str = "11111111-2222-4333-8444-555555555555";
 const B: &str = "22222222-3333-4444-8555-666666666666";

@@ -1,13 +1,13 @@
 [package]
-name = "mind-place-documents"
+name = "abadika-documents"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 
 [dependencies]
-crc32fast = "=1.5.2"
-flate2 = "=1.1.10"
+crc32fast = "=1.5.5"
+flate2 = "=1.1.11"
 quick-xml = "=0.42.0"
 serde.workspace = true
 thiserror.workspace = true

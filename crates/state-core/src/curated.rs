@@ -8,7 +8,10 @@
 //! `MP-R1-WP04` / `MP-R1-WP05` and are deliberately absent here.
 use crate::{
     source_record,
-    topics::{fetch_topic, next_curated_clock, valid_cnf_slug, AssertionSource},
+    topics::{
+        fetch_topic, fetch_topic_any_lifecycle, next_curated_clock, now_secs, slug_exists,
+        valid_cnf_slug, AssertionSource, TopicLifecycle,
+    },
     valid_id, valid_text, verify_source_record, Result, StateError, StateStore,
 };
 use rusqlite::{params, Connection, OptionalExtension, Transaction, TransactionBehavior};
@@ -629,6 +632,7 @@ pub struct CurationGeneration {
     pub projection_sha256: Option<String>,
     pub created_at_ms: i64,
     pub published_at_ms: Option<i64>,
+    pub staged_by_client_id: Option<String>,
 }
 
 #[derive(Clone, Debug, Serialize, PartialEq, Eq)]
@@ -714,6 +718,7 @@ pub struct PublishedGenerationReceipt {
     pub generation_id: String,
     pub topic_id: String,
     pub ops_applied: usize,
+    pub ops_withheld: usize,
     pub published_at_ms: i64,
     pub projection_sha256: String,
 }
@@ -924,9 +929,7 @@ fn verify_registered_sources(db: &Connection, evidence: &[EvidenceSpan]) -> Resu
     Ok(())
 }
 
-fn generation_from_row(
-    row: &rusqlite::Row<'_>,
-) -> rusqlite::Result<(
+type RawGenerationRow = (
     String,
     String,
     String,
@@ -938,7 +941,10 @@ fn generation_from_row(
     Option<String>,
     i64,
     Option<i64>,
-)> {
+    Option<String>,
+);
+
+fn generation_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<RawGenerationRow> {
     Ok((
         row.get(0)?,
         row.get(1)?,
@@ -951,24 +957,11 @@ fn generation_from_row(
         row.get(8)?,
         row.get(9)?,
         row.get(10)?,
+        row.get(11)?,
     ))
 }
 
-fn build_generation(
-    tuple: (
-        String,
-        String,
-        String,
-        String,
-        String,
-        Option<String>,
-        String,
-        Option<String>,
-        Option<String>,
-        i64,
-        Option<i64>,
-    ),
-) -> Result<CurationGeneration> {
+fn build_generation(tuple: RawGenerationRow) -> Result<CurationGeneration> {
     Ok(CurationGeneration {
         id: tuple.0,
         topic_id: tuple.1,
@@ -981,14 +974,19 @@ fn build_generation(
         projection_sha256: tuple.8,
         created_at_ms: tuple.9,
         published_at_ms: tuple.10,
+        staged_by_client_id: tuple.11,
     })
 }
 
-fn fetch_generation(db: &Connection, generation_id: &str) -> Result<Option<CurationGeneration>> {
+pub(crate) fn fetch_generation(
+    db: &Connection,
+    generation_id: &str,
+) -> Result<Option<CurationGeneration>> {
     let raw = db
         .query_row(
             "SELECT id,topic_id,run_id,profile,asserted_by,model_id,status,
-                    base_generation_id,projection_sha256,created_at_ms,published_at_ms
+                    base_generation_id,projection_sha256,created_at_ms,published_at_ms,
+                    staged_by_client_id
              FROM curation_generations WHERE id=?1",
             [generation_id],
             generation_from_row,
@@ -1010,10 +1008,42 @@ struct StoredOp {
     profile: CurationProfile,
 }
 
+/// One staged op of a generation as the run-staging path needs it.
+#[derive(Clone, Debug)]
+pub(crate) struct StagedOpRecord {
+    pub shard_id: String,
+    pub seq: i64,
+    pub record: CnfRecord,
+    pub record_sha256: String,
+}
+
+/// Integrity-verified staged ops of one generation in publish order.
+pub(crate) fn staged_op_records(
+    db: &Connection,
+    generation: &CurationGeneration,
+) -> Result<Vec<StagedOpRecord>> {
+    Ok(load_generation_ops(db, generation)?
+        .into_iter()
+        .map(|op| StagedOpRecord {
+            shard_id: op.shard_id,
+            seq: op.seq,
+            record: op.record,
+            record_sha256: op.record_sha256,
+        })
+        .collect())
+}
+
 fn load_generation_ops(db: &Connection, generation: &CurationGeneration) -> Result<Vec<StoredOp>> {
     let mut stmt = db.prepare(
         "SELECT shard_id,seq,payload_json,record_sha256,recorded_at_ms
-         FROM curated_op_log WHERE generation_id=?1",
+         FROM curated_op_log
+         WHERE generation_id=?1
+           AND NOT EXISTS(
+             SELECT 1 FROM curated_published_withheld_ops w
+             WHERE w.generation_id=curated_op_log.generation_id
+               AND w.shard_id=curated_op_log.shard_id
+               AND w.seq=curated_op_log.seq
+           )",
     )?;
     let raw_ops = stmt
         .query_map([&generation.id], |r| {
@@ -2473,7 +2503,9 @@ fn load_published_projection_from_db(db: &Connection) -> Result<CuratedProjectio
 fn fetch_node_by_key(db: &Connection, canonical_key: &str) -> Result<Option<MaterializedNode>> {
     let raw = db
         .prepare_cached(&format!(
-            "SELECT {NODE_COLUMNS} FROM curated_nodes WHERE canonical_key=?1"
+            "SELECT {NODE_COLUMNS} FROM curated_nodes
+             WHERE canonical_key=?1
+               AND EXISTS(SELECT 1 FROM topics t WHERE t.id=curated_nodes.topic_id AND t.lifecycle='active')"
         ))?
         .query_row([canonical_key], raw_node)
         .optional()?;
@@ -2634,6 +2666,7 @@ pub(crate) fn topic_has_slug_drift(db: &Connection, topic_id: &str) -> Result<bo
         "SELECT EXISTS(
            SELECT 1 FROM curated_nodes n JOIN topics t ON t.id=n.topic_id
            WHERE n.topic_id=?1
+             AND t.lifecycle='active'
              AND substr(n.canonical_key,1,length(t.slug)+1) != t.slug || '/'
          )",
         [topic_id],
@@ -2644,7 +2677,8 @@ pub(crate) fn topic_has_slug_drift(db: &Connection, topic_id: &str) -> Result<bo
 fn count_slug_drift(db: &Connection) -> Result<usize> {
     let n: i64 = db.query_row(
         "SELECT COUNT(*) FROM curated_nodes n JOIN topics t ON t.id=n.topic_id
-         WHERE substr(n.canonical_key,1,length(t.slug)+1) != t.slug || '/'",
+         WHERE t.lifecycle='active'
+           AND substr(n.canonical_key,1,length(t.slug)+1) != t.slug || '/'",
         [],
         |r| r.get(0),
     )?;
@@ -2708,60 +2742,10 @@ impl StateStore {
         &self,
         input: &NewCurationGeneration<'_>,
     ) -> Result<CurationGeneration> {
-        valid_id(input.id)?;
-        valid_id(input.topic_id)?;
-        valid_id(input.run_id)?;
-        if input.asserted_by == AssertionSource::Model && input.model_id.is_none() {
-            return Err(StateError::InvalidValue);
-        }
-        if let Some(m) = input.model_id {
-            valid_text(m)?;
-            if m.trim().len() > 128 || m.chars().any(char::is_control) {
-                return Err(StateError::InvalidValue);
-            }
-        }
-        if let Some(base) = input.base_generation_id {
-            valid_id(base)?;
-            if base == input.id {
-                return Err(StateError::InvalidValue);
-            }
-        }
+        validate_new_generation(input)?;
         let mut db = self.connection()?;
         let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
-        let topic = fetch_topic(&tx, input.topic_id)?.ok_or(StateError::InvalidValue)?;
-        if let Some(base) = input.base_generation_id {
-            let base_gen = fetch_generation(&tx, base)?.ok_or(StateError::InvalidValue)?;
-            if base_gen.topic_id != topic.id || base_gen.status != GenerationStatus::Published {
-                return Err(StateError::InvalidValue);
-            }
-        }
-        let clock = next_curated_clock(&tx, 0)?;
-        let trimmed_model = input.model_id.map(str::trim);
-        tx.execute(
-            "INSERT INTO curation_generations (
-               id,topic_id,run_id,profile,asserted_by,model_id,status,
-               base_generation_id,projection_sha256,created_at_ms,published_at_ms
-             ) VALUES (?1,?2,?3,?4,?5,?6,'staged',?7,NULL,?8,NULL)",
-            params![
-                input.id,
-                topic.id,
-                input.run_id,
-                input.profile.as_str(),
-                input.asserted_by.as_str(),
-                trimmed_model,
-                input.base_generation_id,
-                clock,
-            ],
-        )
-        .map_err(|err| match err {
-            rusqlite::Error::SqliteFailure(code, _)
-                if code.code == rusqlite::ErrorCode::ConstraintViolation =>
-            {
-                StateError::InvalidValue
-            }
-            other => StateError::Sql(other),
-        })?;
-        let created = fetch_generation(&tx, input.id)?.ok_or(StateError::Corrupt)?;
+        let created = create_staged_generation_in_tx(&tx, input, None)?;
         tx.commit()?;
         Ok(created)
     }
@@ -2784,11 +2768,117 @@ impl StateStore {
         }
         let mut db = self.connection()?;
         let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
-        let generation = fetch_generation(&tx, generation_id)?.ok_or(StateError::InvalidValue)?;
+        let receipts = append_staged_ops_in_tx(&tx, generation_id, shard_id, records)?;
+        tx.commit()?;
+        Ok(receipts)
+    }
+}
+
+/// Shared shape validation for a new generation (`create_staged_generation`
+/// and the MP-R1-WP05 run staging path).
+pub(crate) fn validate_new_generation(input: &NewCurationGeneration<'_>) -> Result<()> {
+    valid_id(input.id)?;
+    valid_id(input.topic_id)?;
+    valid_id(input.run_id)?;
+    if input.asserted_by == AssertionSource::Model && input.model_id.is_none() {
+        return Err(StateError::InvalidValue);
+    }
+    if let Some(m) = input.model_id {
+        valid_text(m)?;
+        if m.trim().len() > 128 || m.chars().any(char::is_control) {
+            return Err(StateError::InvalidValue);
+        }
+    }
+    if let Some(base) = input.base_generation_id {
+        valid_id(base)?;
+        if base == input.id {
+            return Err(StateError::InvalidValue);
+        }
+    }
+    Ok(())
+}
+
+/// Inserts a `staged` generation inside the caller's IMMEDIATE transaction.
+/// Callers validate the input first (see `create_staged_generation`).
+pub(crate) fn create_staged_generation_in_tx(
+    tx: &rusqlite::Transaction<'_>,
+    input: &NewCurationGeneration<'_>,
+    staged_by_client_id: Option<&str>,
+) -> Result<CurationGeneration> {
+    let topic_row =
+        fetch_topic_any_lifecycle(tx, input.topic_id)?.ok_or(StateError::InvalidValue)?;
+    match topic_row.lifecycle {
+        TopicLifecycle::Active => {}
+        TopicLifecycle::Staged
+            if topic_row.proposed_by_generation_id.as_deref() == Some(input.id) => {}
+        TopicLifecycle::Staged | TopicLifecycle::Discarded => {
+            return Err(StateError::InvalidValue);
+        }
+    }
+    let topic = topic_row.topic;
+    if let Some(base) = input.base_generation_id {
+        let base_gen = fetch_generation(tx, base)?.ok_or(StateError::InvalidValue)?;
+        if base_gen.topic_id != topic.id || base_gen.status != GenerationStatus::Published {
+            return Err(StateError::InvalidValue);
+        }
+    }
+    let clock = next_curated_clock(tx, 0)?;
+    let trimmed_model = input.model_id.map(str::trim);
+    tx.execute(
+        "INSERT INTO curation_generations (
+               id,topic_id,run_id,profile,asserted_by,model_id,status,
+               base_generation_id,projection_sha256,created_at_ms,published_at_ms,
+               staged_by_client_id
+             ) VALUES (?1,?2,?3,?4,?5,?6,'staged',?7,NULL,?8,NULL,?9)",
+        params![
+            input.id,
+            topic.id,
+            input.run_id,
+            input.profile.as_str(),
+            input.asserted_by.as_str(),
+            trimmed_model,
+            input.base_generation_id,
+            clock,
+            staged_by_client_id,
+        ],
+    )
+    .map_err(|err| match err {
+        rusqlite::Error::SqliteFailure(code, _)
+            if code.code == rusqlite::ErrorCode::ConstraintViolation =>
+        {
+            StateError::InvalidValue
+        }
+        other => StateError::Sql(other),
+    })?;
+    let created = fetch_generation(tx, input.id)?.ok_or(StateError::Corrupt)?;
+    Ok(created)
+}
+
+/// Appends validated records to one shard of a staged generation inside the
+/// caller's IMMEDIATE transaction. Shared by `append_staged_ops` and the
+/// MP-R1-WP05 atomic run staging so both enforce identical record rules.
+pub(crate) fn append_staged_ops_in_tx(
+    tx: &rusqlite::Transaction<'_>,
+    generation_id: &str,
+    shard_id: &str,
+    records: &[CnfRecord],
+) -> Result<Vec<RecordedCuratedOp>> {
+    {
+        let generation = fetch_generation(tx, generation_id)?.ok_or(StateError::InvalidValue)?;
         if generation.status != GenerationStatus::Staged {
             return Err(StateError::InvalidValue);
         }
-        let topic = fetch_topic(&tx, &generation.topic_id)?.ok_or(StateError::Corrupt)?;
+        let topic_row =
+            fetch_topic_any_lifecycle(tx, &generation.topic_id)?.ok_or(StateError::Corrupt)?;
+        match topic_row.lifecycle {
+            TopicLifecycle::Active => {}
+            TopicLifecycle::Staged
+                if topic_row.proposed_by_generation_id.as_deref() == Some(generation_id) => {}
+            TopicLifecycle::Staged | TopicLifecycle::Discarded => {
+                return Err(StateError::InvalidValue);
+            }
+        }
+        let topic = topic_row.topic;
 
         let shard_exists: bool = tx.query_row(
             "SELECT EXISTS(SELECT 1 FROM curated_op_log WHERE generation_id=?1 AND shard_id=?2)",
@@ -2945,11 +3035,348 @@ impl StateStore {
                 recorded_at_ms: clock,
             });
         }
-        tx.commit()?;
         Ok(receipts)
     }
+}
 
+/// Published records that lean on a forgotten chat. They stay stored but no
+/// reader sees them, so nothing may resolve to, change or replace them.
+#[derive(Default)]
+pub(crate) struct HiddenCuratedRecords {
+    keys: std::collections::HashSet<String>,
+    /// Aliases the hidden nodes of the topic still own.
+    aliases: std::collections::HashSet<String>,
+    /// Active or not; hidden by their own evidence. An edge with a hidden end
+    /// is covered by `keys`.
+    edges: std::collections::HashSet<EdgeKey>,
+}
+
+/// `(from canonical key, relation, to canonical key)`.
+type EdgeKey = (String, &'static str, String);
+
+fn canonical(key: &str) -> Result<String> {
+    Ok(CuratedKey::parse(key)?.canonical)
+}
+
+fn edge_key(from: &str, rel: CuratedEdgeRel, to: &str) -> Result<EdgeKey> {
+    Ok((canonical(from)?, rel.as_str(), canonical(to)?))
+}
+
+impl HiddenCuratedRecords {
+    pub(crate) fn load(db: &Connection, topic_id: &str) -> Result<Self> {
+        let redacted = crate::source_redaction::redacted_source_ids_connection(db)?;
+        if redacted.is_empty() {
+            return Ok(Self::default());
+        }
+        let redacted = serde_json::to_string(&redacted).map_err(|_| StateError::Corrupt)?;
+        let mut out = Self::default();
+        let mut stmt = db.prepare(
+            "SELECT n.canonical_key, a.alias
+             FROM curated_nodes n
+             LEFT JOIN curated_node_aliases a ON a.node_id=n.id AND n.topic_id=?2
+             WHERE n.id IN (SELECT node_id FROM curated_node_evidence_spans
+                            WHERE source_ref IN (SELECT value FROM json_each(?1)))",
+        )?;
+        let mut rows = stmt.query(params![redacted, topic_id])?;
+        while let Some(row) = rows.next()? {
+            out.keys.insert(row.get(0)?);
+            if let Some(alias) = row.get(1)? {
+                out.aliases.insert(alias);
+            }
+        }
+        let mut stmt = db.prepare(
+            "SELECT f.canonical_key, e.rel, t.canonical_key
+             FROM curated_edges e
+             JOIN curated_nodes f ON f.id=e.from_node_id
+             JOIN curated_nodes t ON t.id=e.to_node_id
+             WHERE e.id IN (SELECT edge_id FROM curated_edge_evidence_spans
+                            WHERE source_ref IN (SELECT value FROM json_each(?1)))",
+        )?;
+        let mut rows = stmt.query([redacted])?;
+        while let Some(row) = rows.next()? {
+            let rel = CuratedEdgeRel::parse(&row.get::<_, String>(1)?)?;
+            out.edges.insert((row.get(0)?, rel.as_str(), row.get(2)?));
+        }
+        Ok(out)
+    }
+
+    pub(crate) fn has_key(&self, key: &str) -> bool {
+        self.keys.contains(key)
+    }
+
+    /// Whether applying `record` would touch, or claim the key or alias of, a
+    /// hidden record.
+    fn touched_by(&self, record: &CnfRecord) -> Result<bool> {
+        if self.keys.is_empty() && self.edges.is_empty() {
+            return Ok(false);
+        }
+        let has_alias = |aliases: &[String]| -> Result<bool> {
+            Ok(normalize_aliases(aliases)?
+                .iter()
+                .any(|alias| self.aliases.contains(alias)))
+        };
+        Ok(match record {
+            CnfRecord::Upsert { key, aliases, .. } => {
+                self.has_key(&canonical(key)?) || has_alias(aliases)?
+            }
+            CnfRecord::Patch { key, aliases, .. } => {
+                self.has_key(&canonical(key)?) || has_alias(aliases.as_deref().unwrap_or(&[]))?
+            }
+            CnfRecord::Retire { key, .. } => self.has_key(&canonical(key)?),
+            CnfRecord::Supersede {
+                key,
+                supersedes,
+                aliases,
+                ..
+            } => {
+                let edge = edge_key(key, CuratedEdgeRel::Supersedes, supersedes)?;
+                self.has_key(&edge.0)
+                    || self.has_key(&edge.2)
+                    || self.edges.contains(&edge)
+                    || has_alias(aliases)?
+            }
+            CnfRecord::Link { from, rel, to, .. } | CnfRecord::Unlink { from, rel, to, .. } => {
+                let edge = edge_key(from, *rel, to)?;
+                self.has_key(&edge.0) || self.has_key(&edge.2) || self.edges.contains(&edge)
+            }
+        })
+    }
+}
+
+/// Why publish leaves one staged op out.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum WithheldCause {
+    /// Cites a chat the owner removed from the package.
+    MemberRemoved,
+    /// Cites a forgotten chat.
+    SourceRedacted,
+    /// Would touch a record that is hidden because of a forgotten chat.
+    HiddenRecord,
+}
+
+impl WithheldCause {
+    /// The stored reason. A hidden record is hidden by a redacted source, so it
+    /// shares that reason and needs no new schema value.
+    fn reason(self) -> &'static str {
+        match self {
+            Self::MemberRemoved => "member_removed",
+            Self::SourceRedacted | Self::HiddenRecord => "source_redacted",
+        }
+    }
+}
+
+type PartitionedOps<'a> = (Vec<&'a StoredOp>, Vec<(&'a StoredOp, WithheldCause)>);
+
+/// Separates the ops of a generation to apply from the ops to withhold: those
+/// that would touch a hidden record and, in a draft package, those citing a
+/// removed (`discarded_sources`) or forgotten chat. An op that only makes sense
+/// on top of a withheld one is withheld with it, so the rest always applies.
+/// Outside a package a forgotten citation still refuses the whole publish (see
+/// `publish_generation`), so it is not partitioned here.
+fn partition_ops<'a>(
+    db: &Connection,
+    ops: &'a [StoredOp],
+    topic_id: &str,
+    is_package: bool,
+    discarded_sources: &std::collections::HashSet<String>,
+) -> Result<PartitionedOps<'a>> {
+    let hidden = HiddenCuratedRecords::load(db, topic_id)?;
+    let mut rev_stmt =
+        db.prepare_cached("SELECT current_rev FROM curated_nodes WHERE canonical_key=?1")?;
+    let mut edge_stmt = db.prepare_cached(
+        "SELECT EXISTS(
+           SELECT 1 FROM curated_edges e
+           JOIN curated_nodes f ON f.id=e.from_node_id
+           JOIN curated_nodes t ON t.id=e.to_node_id
+           WHERE f.canonical_key=?1 AND e.rel=?2 AND t.canonical_key=?3 AND e.status='active')",
+    )?;
+    // Revisions as they stand after the ops kept so far; `None` = no such node.
+    let mut revs: HashMap<String, Option<i64>> = HashMap::new();
+    let mut withheld_nodes: HashMap<String, WithheldCause> = HashMap::new();
+    let mut withheld_edges: HashMap<EdgeKey, WithheldCause> = HashMap::new();
+    // Alias ownership in the topic after the ops kept so far.
+    let mut alias_owner: HashMap<String, String> = HashMap::new();
+    let mut aliases_of: HashMap<String, Vec<String>> = HashMap::new();
+    let mut alias_stmt = db.prepare(
+        "SELECT a.alias, n.canonical_key FROM curated_node_aliases a
+         JOIN curated_nodes n ON n.id=a.node_id WHERE a.topic_id=?1",
+    )?;
+    let mut alias_rows = alias_stmt.query([topic_id])?;
+    while let Some(row) = alias_rows.next()? {
+        let (alias, key): (String, String) = (row.get(0)?, row.get(1)?);
+        aliases_of
+            .entry(key.clone())
+            .or_default()
+            .push(alias.clone());
+        alias_owner.insert(alias, key);
+    }
+    let mut apply: Vec<&StoredOp> = Vec::with_capacity(ops.len());
+    let mut withheld: Vec<(&StoredOp, WithheldCause)> = Vec::new();
+    for op in ops {
+        // (node written, its base revision), nodes that must exist, edge.
+        let (written, needs, edge) = match &op.record {
+            CnfRecord::Upsert { key, base_rev, .. } => {
+                (Some((canonical(key)?, *base_rev)), vec![], None)
+            }
+            CnfRecord::Patch { key, base_rev, .. } | CnfRecord::Retire { key, base_rev, .. } => {
+                let key = canonical(key)?;
+                (Some((key.clone(), *base_rev)), vec![key], None)
+            }
+            CnfRecord::Supersede {
+                key,
+                supersedes,
+                base_rev,
+                ..
+            } => {
+                let edge = edge_key(key, CuratedEdgeRel::Supersedes, supersedes)?;
+                (
+                    Some((edge.0.clone(), *base_rev)),
+                    vec![edge.2.clone()],
+                    Some(edge),
+                )
+            }
+            CnfRecord::Link { from, rel, to, .. } | CnfRecord::Unlink { from, rel, to, .. } => {
+                let edge = edge_key(from, *rel, to)?;
+                (None, vec![edge.0.clone(), edge.2.clone()], Some(edge))
+            }
+        };
+        for key in needs.iter().chain(written.iter().map(|(key, _)| key)) {
+            if !revs.contains_key(key) {
+                let rev = rev_stmt.query_row([key], |r| r.get(0)).optional()?;
+                revs.insert(key.clone(), rev);
+            }
+        }
+
+        let mut cause = None;
+        if is_package {
+            for ev in op.record.evidence() {
+                if discarded_sources.contains(&ev.src) {
+                    cause = Some(WithheldCause::MemberRemoved);
+                    break;
+                }
+                if crate::source_redaction::source_is_redacted(db, &ev.src)? {
+                    cause = Some(WithheldCause::SourceRedacted);
+                }
+            }
+        }
+        if cause.is_none() && hidden.touched_by(&op.record)? {
+            cause = Some(WithheldCause::HiddenRecord);
+        }
+        // A node this op needs was never created because its op was withheld.
+        for key in &needs {
+            if cause.is_none() && revs[key].is_none() {
+                cause = withheld_nodes.get(key).copied();
+            }
+        }
+        // It builds on a revision that a withheld op would have made.
+        if let Some((key, base_rev)) = &written {
+            if cause.is_none() && revs[key].unwrap_or(0) != *base_rev {
+                cause = withheld_nodes.get(key).copied();
+            }
+        }
+        // It takes an alias that a withheld op would have given up.
+        let new_aliases = match &op.record {
+            CnfRecord::Upsert { aliases, .. } | CnfRecord::Supersede { aliases, .. } => {
+                Some(normalize_aliases(aliases)?)
+            }
+            CnfRecord::Patch { aliases, .. } => {
+                aliases.as_deref().map(normalize_aliases).transpose()?
+            }
+            _ => None,
+        };
+        if let (Some((key, _)), Some(aliases)) = (&written, &new_aliases) {
+            for owner in aliases.iter().filter_map(|alias| alias_owner.get(alias)) {
+                if cause.is_none() && owner != key {
+                    cause = withheld_nodes.get(owner).copied();
+                }
+            }
+        }
+        // It removes a link that a withheld op would have made.
+        if let (None, CnfRecord::Unlink { .. }, Some(edge)) = (cause, &op.record, &edge) {
+            if let Some(earlier) = withheld_edges.get(edge) {
+                let active: bool =
+                    edge_stmt.query_row(params![edge.0, edge.1, edge.2], |r| r.get(0))?;
+                if !active {
+                    cause = Some(*earlier);
+                }
+            }
+        }
+
+        // A supersedes link also gives the replaced node a new revision.
+        let replaces = edge
+            .as_ref()
+            .filter(|edge| {
+                edge.1 == CuratedEdgeRel::Supersedes.as_str()
+                    && !matches!(op.record, CnfRecord::Unlink { .. })
+            })
+            .map(|edge| edge.2.clone());
+        if let Some(cause) = cause {
+            for key in written.map(|(key, _)| key).into_iter().chain(replaces) {
+                withheld_nodes.entry(key).or_insert(cause);
+            }
+            if let (false, Some(edge)) = (matches!(op.record, CnfRecord::Unlink { .. }), edge) {
+                withheld_edges.entry(edge).or_insert(cause);
+            }
+            withheld.push((op, cause));
+            continue;
+        }
+        if let Some((key, base_rev)) = written {
+            if let Some(aliases) = new_aliases {
+                for alias in aliases_of.remove(&key).unwrap_or_default() {
+                    alias_owner.remove(&alias);
+                }
+                for alias in &aliases {
+                    alias_owner.insert(alias.clone(), key.clone());
+                }
+                aliases_of.insert(key.clone(), aliases);
+            }
+            revs.insert(key, Some(base_rev + 1));
+        }
+        if let Some(Some(rev)) = replaces.and_then(|key| revs.get_mut(&key)) {
+            *rev += 1;
+        }
+        apply.push(op);
+    }
+    Ok((apply, withheld))
+}
+
+/// Staged ops of `generation`, by `(shard_id, seq)`, that publish will leave
+/// out, with the cause. The same partition `publish_generation` applies.
+pub(crate) fn withheld_op_causes(
+    db: &Connection,
+    generation: &CurationGeneration,
+    is_package: bool,
+) -> Result<HashMap<(String, i64), WithheldCause>> {
+    let mut mem_stmt = db.prepare(
+        "SELECT member_id FROM topic_memberships
+         WHERE staged_generation_id=?1 AND member_kind='source' AND status='discarded'",
+    )?;
+    let discarded_sources = mem_stmt
+        .query_map([&generation.id], |r| r.get::<_, String>(0))?
+        .collect::<std::result::Result<std::collections::HashSet<_>, _>>()?;
+    drop(mem_stmt);
+    let ops = load_generation_ops(db, generation)?;
+    let (_, withheld) = partition_ops(
+        db,
+        &ops,
+        &generation.topic_id,
+        is_package,
+        &discarded_sources,
+    )?;
+    Ok(withheld
+        .into_iter()
+        .map(|(op, cause)| ((op.shard_id.clone(), op.seq), cause))
+        .collect())
+}
+
+impl StateStore {
     /// Publishes a staged generation atomically into the accepted curated store.
+    /// For draft packages, also promotes the staged topic and non-removed,
+    /// non-redacted memberships, withholding ops that cite removed or forgotten
+    /// chats. Any generation withholds ops that would touch a record hidden by a
+    /// forgotten chat, whenever it was staged or the chat was forgotten. Refuses
+    /// (without mutating anything) if the topic slug is now taken by another
+    /// active topic.
     pub fn publish_generation(&self, generation_id: &str) -> Result<PublishedGenerationReceipt> {
         valid_id(generation_id)?;
         let mut db = self.connection()?;
@@ -2958,36 +3385,167 @@ impl StateStore {
         if generation.status != GenerationStatus::Staged {
             return Err(StateError::InvalidValue);
         }
+        let topic_row =
+            fetch_topic_any_lifecycle(&tx, &generation.topic_id)?.ok_or(StateError::Corrupt)?;
+        match topic_row.lifecycle {
+            TopicLifecycle::Discarded => return Err(StateError::InvalidValue),
+            TopicLifecycle::Staged => {
+                if topic_row.proposed_by_generation_id.as_deref() != Some(generation_id) {
+                    return Err(StateError::Corrupt);
+                }
+                if slug_exists(&tx, &topic_row.topic.slug)? {
+                    return Err(StateError::TopicSlugConflict);
+                }
+                if let Some(parent_id) = topic_row.topic.parent_topic_id.as_deref() {
+                    if fetch_topic(&tx, parent_id)?.is_none() {
+                        return Err(StateError::InvalidValue);
+                    }
+                }
+            }
+            TopicLifecycle::Active => {
+                // A renamed topic slug would silently orphan canonical keys.
+                if topic_has_slug_drift(&tx, &topic_row.topic.id)? {
+                    return Err(StateError::Corrupt);
+                }
+            }
+        }
+        let topic = topic_row.topic;
+
+        let mut mem_stmt = tx.prepare(
+            "SELECT id, member_kind, member_id, status, valid_from_ms
+             FROM topic_memberships
+             WHERE staged_generation_id=?1
+             ORDER BY recorded_at_ms, id",
+        )?;
+        let pkg_members = mem_stmt
+            .query_map([generation_id], |r| {
+                Ok((
+                    r.get::<_, String>(0)?,
+                    r.get::<_, String>(1)?,
+                    r.get::<_, String>(2)?,
+                    r.get::<_, String>(3)?,
+                    r.get::<_, i64>(4)?,
+                ))
+            })?
+            .collect::<std::result::Result<Vec<_>, _>>()?;
+        drop(mem_stmt);
+
+        let is_package = topic_row.lifecycle == TopicLifecycle::Staged || !pkg_members.is_empty();
+        let mut discarded_sources: std::collections::HashSet<String> =
+            std::collections::HashSet::new();
+        let mut redacted_memberships: Vec<(String, i64)> = Vec::new();
+        let mut active_candidate_memberships: Vec<(String, String, String, i64)> = Vec::new();
+        for (mem_id, member_kind, member_id, status, valid_from_ms) in pkg_members {
+            match status.as_str() {
+                "discarded" => {
+                    if member_kind == "source" {
+                        discarded_sources.insert(member_id);
+                    }
+                }
+                "staged" => {
+                    if member_kind == "source"
+                        && crate::source_redaction::source_is_redacted(&tx, &member_id)?
+                    {
+                        redacted_memberships.push((mem_id, valid_from_ms));
+                    } else {
+                        active_candidate_memberships.push((
+                            mem_id,
+                            member_kind,
+                            member_id,
+                            valid_from_ms,
+                        ));
+                    }
+                }
+                _ => return Err(StateError::Corrupt),
+            }
+        }
+
         let ops = load_generation_ops(&tx, &generation)?;
-        if ops.is_empty() {
+        if !is_package && ops.is_empty() {
             return Err(StateError::InvalidValue);
         }
         // Defense in depth: ops staged by an older build are re-checked here,
         // never in `apply_op`, so `rebuild_curated_store` stays a faithful replay.
-        let topic = fetch_topic(&tx, &generation.topic_id)?.ok_or(StateError::Corrupt)?;
         for op in &ops {
             op.record.check_topic_scope(&topic.slug)?;
         }
-        // A renamed topic slug would silently orphan canonical keys.
-        if topic_has_slug_drift(&tx, &topic.id)? {
-            return Err(StateError::Corrupt);
-        }
-        for op in &ops {
-            for ev in op.record.evidence() {
+
+        let mut state = load_published_projection_from_db(&tx)?;
+        if !is_package {
+            for ev in ops.iter().flat_map(|op| op.record.evidence()) {
                 crate::source_redaction::assert_source_not_redacted(&tx, &ev.src)?;
             }
         }
-        let mut state = load_published_projection_from_db(&tx)?;
-        for op in &ops {
-            state.apply_op(op)?;
-        }
-        let projection_sha256 = state.digest()?;
-        let min_clock = ops
+        let (ops_to_apply, withheld_ops) =
+            partition_ops(&tx, &ops, &topic.id, is_package, &discarded_sources)?;
+
+        let mut min_clock = ops
             .iter()
             .map(|o| o.recorded_at_ms)
             .max()
             .unwrap_or(generation.created_at_ms);
+        for (_, _, _, valid_from_ms) in &active_candidate_memberships {
+            min_clock = min_clock.max(*valid_from_ms);
+        }
+        for (_, valid_from_ms) in &redacted_memberships {
+            min_clock = min_clock.max(*valid_from_ms);
+        }
         let published_at_ms = next_curated_clock(&tx, min_clock)?;
+
+        if topic_row.lifecycle == TopicLifecycle::Staged {
+            let now = now_secs()?;
+            tx.execute(
+                "UPDATE topics SET lifecycle='active', updated_at=?2
+                 WHERE id=?1 AND lifecycle='staged'",
+                params![topic.id, now],
+            )?;
+        }
+        for (mem_id, _) in &redacted_memberships {
+            tx.execute(
+                "UPDATE topic_memberships
+                 SET status='discarded', valid_until_ms=?2
+                 WHERE id=?1 AND status='staged'",
+                params![mem_id, published_at_ms],
+            )?;
+        }
+        for (mem_id, member_kind, member_id, _) in &active_candidate_memberships {
+            let already_active: bool = tx.query_row(
+                "SELECT EXISTS(
+                   SELECT 1 FROM topic_memberships
+                   WHERE topic_id=?1 AND member_kind=?2 AND member_id=?3 AND status='active'
+                 )",
+                params![topic.id, member_kind, member_id],
+                |r| r.get(0),
+            )?;
+            if already_active {
+                tx.execute(
+                    "UPDATE topic_memberships
+                     SET status='discarded', valid_until_ms=?2
+                     WHERE id=?1 AND status='staged'",
+                    params![mem_id, published_at_ms],
+                )?;
+            } else {
+                tx.execute(
+                    "UPDATE topic_memberships
+                     SET status='active'
+                     WHERE id=?1 AND status='staged'",
+                    [mem_id],
+                )?;
+            }
+        }
+
+        for (op, cause) in &withheld_ops {
+            tx.execute(
+                "INSERT INTO curated_published_withheld_ops(generation_id,shard_id,seq,reason)
+                 VALUES(?1,?2,?3,?4)",
+                params![generation_id, op.shard_id, op.seq, cause.reason()],
+            )?;
+        }
+
+        for op in &ops_to_apply {
+            state.apply_op(op)?;
+        }
+        let projection_sha256 = state.digest()?;
         tx.execute(
             "UPDATE curation_generations
              SET status='published',published_at_ms=?2,projection_sha256=?3
@@ -3018,13 +3576,15 @@ impl StateStore {
         Ok(PublishedGenerationReceipt {
             generation_id: generation.id,
             topic_id: generation.topic_id,
-            ops_applied: ops.len(),
+            ops_applied: ops_to_apply.len(),
+            ops_withheld: withheld_ops.len(),
             published_at_ms,
             projection_sha256,
         })
     }
 
     /// Marks a staged generation as rejected without touching accepted nodes or raw evidence.
+    /// For draft packages, also marks the staged topic and staged memberships as discarded.
     pub fn reject_generation(&self, generation_id: &str) -> Result<CurationGeneration> {
         valid_id(generation_id)?;
         let mut db = self.connection()?;
@@ -3033,9 +3593,22 @@ impl StateStore {
         if generation.status != GenerationStatus::Staged {
             return Err(StateError::InvalidValue);
         }
+        let clock = next_curated_clock(&tx, generation.created_at_ms)?;
+        let now = now_secs()?;
         tx.execute(
             "UPDATE curation_generations SET status='rejected' WHERE id=?1",
             [generation_id],
+        )?;
+        tx.execute(
+            "UPDATE topics SET lifecycle='discarded', updated_at=?2
+             WHERE proposed_by_generation_id=?1 AND lifecycle='staged'",
+            params![generation_id, now],
+        )?;
+        tx.execute(
+            "UPDATE topic_memberships
+             SET status='discarded', valid_until_ms=MAX(valid_from_ms, ?2)
+             WHERE staged_generation_id=?1 AND status='staged'",
+            params![generation_id, clock],
         )?;
         let updated = fetch_generation(&tx, generation_id)?.ok_or(StateError::Corrupt)?;
         tx.commit()?;
@@ -3050,7 +3623,8 @@ impl StateStore {
         let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
         let mut stmt = tx.prepare(
             "SELECT id,topic_id,run_id,profile,asserted_by,model_id,status,
-                    base_generation_id,projection_sha256,created_at_ms,published_at_ms
+                    base_generation_id,projection_sha256,created_at_ms,published_at_ms,
+                    staged_by_client_id
              FROM curation_generations
              WHERE status='published'
              ORDER BY published_at_ms, id",
@@ -3119,7 +3693,8 @@ impl StateStore {
         let db = self.read_connection()?;
         let mut stmt = db.prepare(
             "SELECT id,topic_id,run_id,profile,asserted_by,model_id,status,
-                    base_generation_id,projection_sha256,created_at_ms,published_at_ms
+                    base_generation_id,projection_sha256,created_at_ms,published_at_ms,
+                    staged_by_client_id
              FROM curation_generations
              WHERE topic_id=?1 AND (?2 IS NULL OR status=?2)
              ORDER BY created_at_ms, id
@@ -3161,6 +3736,7 @@ impl StateStore {
         let mut stmt = db.prepare_cached(&format!(
             "SELECT {NODE_COLUMNS} FROM curated_nodes
              WHERE topic_id=?1 AND (?2 OR status='active')
+               AND EXISTS(SELECT 1 FROM topics t WHERE t.id=curated_nodes.topic_id AND t.lifecycle='active')
              ORDER BY canonical_key"
         ))?;
         let mut rows = stmt.query(params![topic_id, include_non_active])?;
@@ -3187,7 +3763,13 @@ impl StateStore {
             return Ok(Vec::new());
         }
         let mut stmt = db.prepare_cached(&format!(
-            "SELECT {REVISION_COLUMNS} FROM curated_node_revisions WHERE node_id=?1 ORDER BY rev"
+            "SELECT {REVISION_COLUMNS} FROM curated_node_revisions
+             WHERE node_id=?1
+               AND EXISTS(
+                 SELECT 1 FROM curated_nodes n JOIN topics t ON t.id=n.topic_id
+                 WHERE n.id=curated_node_revisions.node_id AND t.lifecycle='active'
+               )
+             ORDER BY rev"
         ))?;
         let raws = stmt
             .query_map([&node_id], raw_revision)?
@@ -3239,6 +3821,7 @@ impl StateStore {
                     e.asserted_by,e.model_id,e.confidence,e.created_at_ms,e.updated_at_ms,
                     f.canonical_key,t.canonical_key
              FROM curated_edges e
+             JOIN topics tp ON tp.id=e.topic_id AND tp.lifecycle='active'
              JOIN curated_nodes f ON f.id=e.from_node_id
              JOIN curated_nodes t ON t.id=e.to_node_id
              WHERE e.topic_id=?1 AND (?2 OR e.status='active')

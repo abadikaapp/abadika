@@ -7,7 +7,6 @@ import { JSDOM } from "jsdom";
 import type { Invoke } from "../src/reader.js";
 import { createI18nController } from "../src/ui2/i18n/index.js";
 import { UI2_DESTINATIONS } from "../src/ui2/ui-kit/index.js";
-import { isUi2ShellEnabled, setUi2ShellEnabled, UI2_SHELL_FEATURE_FLAG } from "../src/ui2/shell/feature-flag.js";
 import { fenceUi2EpochInvoke, mountUi2Shell } from "../src/ui2/shell/shell.js";
 import { readUi2Hash, resolveUi2Route, UI2_SHELL_DESTINATIONS, ui2HashForPath } from "../src/ui2/shell/routes.js";
 import { mountApplication } from "../src/app.js";
@@ -36,24 +35,6 @@ test("MP-UI2-04: seven routes are fixed, nested breadcrumbs rooted at Home, inva
   assert.equal(resolveUi2Route("/memory/detail").available, false);
 });
 
-test("MP-UI2-04: dev/owner feature flag defaults v1 and requires exact enable value", () => {
-  const map = new Map<string, string>();
-  const store = {
-    getItem: (key: string) => map.get(key) ?? null,
-    setItem: (key: string, value: string) => { map.set(key, value); },
-  };
-  assert.equal(isUi2ShellEnabled(store), false);
-  assert.equal(setUi2ShellEnabled(true, store), true);
-  assert.equal(map.get(UI2_SHELL_FEATURE_FLAG), "enabled");
-  assert.equal(isUi2ShellEnabled(store), true);
-  assert.equal(setUi2ShellEnabled(false, store), true);
-  assert.equal(isUi2ShellEnabled(store), false);
-  map.set(UI2_SHELL_FEATURE_FLAG, "true");
-  assert.equal(isUi2ShellEnabled(store), false);
-  assert.equal(isUi2ShellEnabled({ getItem: () => { throw new Error("denied"); }, setItem() {} }), false);
-  assert.equal(setUi2ShellEnabled(true, { getItem: () => null, setItem: () => { throw new Error("denied"); } }), false);
-});
-
 test("MP-UI2-04: navigation and clickable breadcrumbs, language switch, a11y keyboard and disposal", () => {
   const { dom, root } = fixture();
   const locale = createI18nController({ initialLocale: "en" });
@@ -62,7 +43,8 @@ test("MP-UI2-04: navigation and clickable breadcrumbs, language switch, a11y key
   const shell = mountUi2Shell(root, { i18n: locale, onLock: () => { lockCalls++; } });
   const doc = dom.window.document;
   assert.equal(doc.querySelectorAll(".ui2-shell-nav-button").length, 7);
-  assert.equal(doc.querySelector(".ui2-shell-brand")?.textContent, "m", "logo-only sidebar header");
+  assert.equal(doc.querySelector(".ui2-shell-brand")?.textContent, "Abadika", "logo plus name, no letter mark");
+  assert.ok(doc.querySelector(".ui2-shell-brand > svg.ui2-logo[aria-hidden='true']"), "sidebar header shows the logo");
   assert.match(doc.querySelector(".ui2-shell-placeholder")?.textContent ?? "", /not ready/i);
 
   const memory = doc.querySelector<HTMLButtonElement>('[data-ui2-route="/memory"]')!;
@@ -100,7 +82,7 @@ test("MP-UI2-04: navigation and clickable breadcrumbs, language switch, a11y key
   dom.window.close();
 });
 
-test("MP-UI2-04: Ctrl/Meta+K opens honest unavailable search, Escape restores focus", () => {
+test("MP-UI2-04 / MP-UI2-11: Ctrl/Meta+K opens Search with the field focused, Escape restores focus", () => {
   const { dom, root } = fixture();
   const shell = mountUi2Shell(root, { onLock() {} });
   const doc = dom.window.document;
@@ -109,7 +91,8 @@ test("MP-UI2-04: Ctrl/Meta+K opens honest unavailable search, Escape restores fo
   doc.dispatchEvent(new dom.window.KeyboardEvent("keydown", { key: "k", ctrlKey: true, bubbles: true, cancelable: true }));
   const dialog = doc.querySelector<HTMLElement>('[role="dialog"][aria-modal="true"]')!;
   assert.equal(dialog.hidden, false);
-  assert.match(dialog.textContent ?? "", /not ready/i);
+  assert.match(dialog.textContent ?? "", /Go to/, "without a search invoke only Go to is offered");
+  assert.equal(doc.activeElement?.getAttribute("data-ui2-control"), "search-query");
   dialog.dispatchEvent(new dom.window.KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
   assert.equal(doc.activeElement, open);
   shell.destroy();
@@ -161,9 +144,8 @@ test("MP-UI2-04: old-epoch async completions reject and cannot mutate new sessio
   assert.equal(calls, 1, "expired calls never reach native backend");
 });
 
-test("MP-UI2-04: locked startup never mounts preview; verified unlock selects preview, Lock returns gate", async () => {
+test("MP-UI2-04/12: locked startup never mounts UI2; verified unlock mounts UI2, Lock returns gate", async () => {
   const { dom, root } = fixture();
-  dom.window.localStorage.setItem(UI2_SHELL_FEATURE_FLAG, "enabled");
   // app.ts uses the runtime storage API, which is typically the active browser window.
   const originalStorage = Object.getOwnPropertyDescriptor(globalThis, "localStorage");
   Object.defineProperty(globalThis, "localStorage", { configurable: true, value: dom.window.localStorage });
@@ -185,13 +167,24 @@ test("MP-UI2-04: locked startup never mounts preview; verified unlock selects pr
       new dom.window.Event("submit", { bubbles: true, cancelable: true }),
     );
     await delay(50);
-    assert.ok(root.querySelector(".ui2-shell"), "preview mounts only after security unlock");
+    assert.ok(root.querySelector(".ui2-shell"), "UI2 mounts only after security unlock");
     root.querySelector<HTMLButtonElement>('[data-ui2-control="lock"]')!.click();
     await delay(10);
     assert.ok(root.querySelector("#security-form"), "after native lock confirmation the original gate is back");
     assert.equal(root.querySelector(".ui2-shell"), null);
-    assert.deepEqual(commands, ["get_security_status", "unlock_security", "lock_security", "get_security_status"]);
-    assert.equal(dom.window.localStorage.getItem(UI2_SHELL_FEATURE_FLAG), "enabled");
+    // The shell's sign-in watch asks once on mount; Lock destroys it with the shell.
+    // After unlock the UI2 Home loads its summary (MP-UI2-11), all through the fenced invoke.
+    assert.deepEqual(commands, [
+      // MP-R1-WP09: the watch hands the Windows notification its words first.
+      "get_security_status", "unlock_security", "set_sign_in_notice_text", "set_tray_text", "get_cloud_gateway_status",
+      "get_archive_index_stats", "list_curated_memories", "list_conversations", "list_document_roots",
+      "get_security_status", "get_setup", "get_local_mcp_status", "get_vault_state_migration_status",
+      // The shell repaints the watch once its language settles; the words are resent.
+      "set_sign_in_notice_text", "set_tray_text",
+      // MP-UI2-12: the derived index refresh starts once the first library read settles.
+      "refresh_archive_index",
+      "lock_security", "get_security_status",
+    ]);
   } finally {
     if (originalStorage) Object.defineProperty(globalThis, "localStorage", originalStorage);
     else delete (globalThis as { localStorage?: Storage }).localStorage;
@@ -199,43 +192,9 @@ test("MP-UI2-04: locked startup never mounts preview; verified unlock selects pr
   }
 });
 
-test("MP-UI2-04: one compiled app selects legacy v1 by default and v2 only after opt-in", async () => {
-  const globalStorage = Object.getOwnPropertyDescriptor(globalThis, "localStorage");
-  const previous = fixture();
-  const preview = fixture();
-  const originalGlobalStorage = globalStorage;
-  const invoke: Invoke = async <T>(command: string) => {
-    if (command === "get_security_status") {
-      return { configured: true, locked: false, epoch: 4, retry_after_ms: 0 } as T;
-    }
-    if (command === "list_conversations") return [] as T;
-    throw new Error("Unexpected test command " + command);
-  };
-  try {
-    Object.defineProperty(globalThis, "localStorage", { configurable: true, value: previous.dom.window.localStorage });
-    await mountApplication({ root: previous.root, invoke });
-    await delay(10);
-    assert.ok(previous.root.querySelector("#conversation-list"), "classic reader remains the default");
-    assert.equal(previous.root.querySelector(".ui2-shell"), null);
-
-    preview.dom.window.localStorage.setItem(UI2_SHELL_FEATURE_FLAG, "enabled");
-    Object.defineProperty(globalThis, "localStorage", { configurable: true, value: preview.dom.window.localStorage });
-    await mountApplication({ root: preview.root, invoke });
-    await delay(20);
-    assert.ok(preview.root.querySelector(".ui2-shell"), "same bundle selects flagged shell");
-    assert.equal(preview.root.querySelector("#conversation-list"), null, "preview never mounts classic reader simultaneously");
-  } finally {
-    if (originalGlobalStorage) Object.defineProperty(globalThis, "localStorage", originalGlobalStorage);
-    else delete (globalThis as { localStorage?: Storage }).localStorage;
-    previous.dom.window.close();
-    preview.dom.window.close();
-  }
-});
-
-test("MP-UI2-04: fresh install preserves classic first-run onboarding under v2 flag, then subsequent unlock mounts v2 with EN/ID and lock safety", async () => {
+test("MP-UI2-12: fresh install opens UI2 Home directly, then later unlocks keep EN/ID and lock safety", async () => {
   const { dom, root } = fixture();
   dom.window.document.documentElement.lang = "en";
-  dom.window.localStorage.setItem(UI2_SHELL_FEATURE_FLAG, "enabled");
   const originalStorage = Object.getOwnPropertyDescriptor(globalThis, "localStorage");
   const previousGlobals = { document: globalThis.document, Element: globalThis.Element };
   Object.defineProperty(globalThis, "localStorage", { configurable: true, value: dom.window.localStorage });
@@ -272,7 +231,7 @@ test("MP-UI2-04: fresh install preserves classic first-run onboarding under v2 f
         platform: "windows",
         archive_path: "fixture-archive",
         extension_path: "fixture-extension",
-        native_host_name: "com.mindplace.capture",
+        native_host_name: "com.abadika.capture",
         host_path: "fixture-host",
         extension_id: "fixture-id",
         registered_browsers: [],
@@ -304,27 +263,26 @@ test("MP-UI2-04: fresh install preserves classic first-run onboarding under v2 f
     root.querySelector<HTMLFormElement>("#security-form")!.dispatchEvent(
       new dom.window.Event("submit", { bubbles: true, cancelable: true }),
     );
-    for (let i = 0; i < 8; i++) await delay(5);
+    for (let i = 0; i < 10 && !root.querySelector(".ui2-shell"); i++) await delay(10);
 
-    assert.ok(root.querySelector(".onboarding-workspace"), "first-run onboarding wizard opens in classic flow even with v2 flag enabled");
-    assert.equal(root.querySelector(".ui2-shell"), null, "v2 shell must not bypass onboarding or mount simultaneously");
-    assert.equal(dom.window.localStorage.getItem(UI2_SHELL_FEATURE_FLAG), "enabled", "preview opt-in stays intact");
+    assert.ok(root.querySelector(".ui2-shell"), "first run opens UI2; Home carries the setup checklist");
+    assert.equal(root.querySelector(".onboarding-workspace"), null, "the classic wizard no longer exists");
 
-    // Lock from classic onboarding/reader and verify gate returns without leaking wizard or preview.
-    root.querySelector<HTMLButtonElement>("[data-action='lock']")!.click();
+    // Lock from first-run UI2 and verify the gate returns without leaking the shell.
+    root.querySelector<HTMLButtonElement>('[data-ui2-control="lock"]')!.click();
     await delay(20);
     assert.ok(root.querySelector("#security-form"), "gate returns after confirmed Lock");
     assert.equal(root.querySelector<HTMLElement>("#security-confirm-row")?.hidden, true, "configured profile now shows unlock, not setup");
     assert.equal(root.querySelector(".onboarding-workspace"), null);
     assert.equal(root.querySelector(".ui2-shell"), null);
 
-    // Subsequent unlock opens v2 Shell preview, switches EN -> ID, and restores lang on Lock.
+    // Subsequent unlock opens UI2, switches EN -> ID, and restores lang on Lock.
     root.querySelector<HTMLInputElement>("#security-secret")!.value = "correct horse battery";
     root.querySelector<HTMLFormElement>("#security-form")!.dispatchEvent(
       new dom.window.Event("submit", { bubbles: true, cancelable: true }),
     );
     await delay(50);
-    assert.ok(root.querySelector(".ui2-shell"), "subsequent unlock enters flagged v2 shell");
+    assert.ok(root.querySelector(".ui2-shell"), "subsequent unlock enters the UI2 shell");
     assert.equal(root.querySelector(".onboarding-workspace"), null);
 
     root.querySelector<HTMLButtonElement>('[data-ui2-route="/connections"]')!.click();
@@ -346,7 +304,9 @@ test("MP-UI2-04: fresh install preserves classic first-run onboarding under v2 f
     await delay(20);
     assert.ok(root.querySelector("#security-form"), "v2 Lock returns to native gate");
     assert.equal(root.querySelector(".ui2-shell"), null);
-    assert.equal(dom.window.document.documentElement.lang, "en", "Lock restores original gate document language");
+    // Since the UI2 security gate, the lock screen follows the saved language.
+    assert.equal(dom.window.document.documentElement.lang, "id", "gate keeps the saved language after Lock");
+    assert.equal(root.querySelector("#security-title")?.textContent, "Abadika terkunci");
 
     // Third unlock keeps persisted ID locale in v2 shell.
     root.querySelector<HTMLInputElement>("#security-secret")!.value = "correct horse battery";
@@ -409,4 +369,138 @@ test("MP-UI2-04: Ctrl+K shortcut uses approved high-contrast token >= 4.5:1 in b
       assert.ok(ratio >= 4.5, `${theme} ${fgToken} (${fg}) on ${bgToken} (${bg}) contrast ${ratio.toFixed(2)} < 4.5`);
     }
   }
+});
+
+test("MP-R1-WP08: a waiting remote sign-in shows one floating toast on every page and opens Connections", async () => {
+  const { dom, root } = fixture("#ui2=%2Fmemory");
+  const doc = dom.window.document;
+  let waiting: Array<{ id: string; client_name: string }> = [
+    { id: "request:v1:" + "a".repeat(16), client_name: "Work Gemini" },
+  ];
+  let running = true;
+  let fail = false;
+  let statusCalls = 0;
+  const invoke: Invoke = async <T>(command: string) => {
+    if (fail) throw new Error("MP_UI_SESSION_EXPIRED");
+    if (command === "get_cloud_gateway_status") {
+      statusCalls += 1;
+      return { running, address: null, waiting: waiting.length, changes: 1 } as T;
+    }
+    if (command === "list_cloud_sign_ins") return waiting as T;
+    throw new Error("Unexpected command " + command);
+  };
+  const locale = createI18nController({ initialLocale: "en" });
+  const tick = 20;
+  const settle = () => delay(tick * 5);
+  const shell = mountUi2Shell(root, { i18n: locale, onLock: () => {}, watchSignIns: invoke, signInWatchMs: tick });
+  await delay(5);
+  const toast = () => doc.querySelector<HTMLButtonElement>('[data-ui2-toast="sign-in"]')!;
+  assert.equal(toast().hidden, false);
+  assert.ok(toast().classList.contains("ui2-toast-floating"));
+  assert.equal(toast().textContent, "Work Gemini is waiting for you to allow it · Review", "copy matches the ledger");
+  assert.ok(!doc.body.innerHTML.includes("request:v1:"), "no request id in the page");
+  assert.match(doc.querySelector('.ui2-shell > [role="status"][aria-live="polite"]')?.textContent ?? "", /Work Gemini/);
+
+  locale.setLocale("id");
+  assert.equal(toast().textContent, "Work Gemini menunggu izinmu · Tinjau", "repainted after a language change");
+  locale.setLocale("en");
+
+  waiting = [...waiting, { id: "request:v1:" + "b".repeat(16), client_name: "My Claude" }];
+  shell.navigate("/archive");
+  await settle();
+  assert.equal(toast().textContent, "2 sign-ins are waiting for you · Review", "still there on another page");
+
+  // An open search dialog closes when the toast is used.
+  doc.dispatchEvent(new dom.window.KeyboardEvent("keydown", { key: "k", ctrlKey: true, bubbles: true }));
+  const openBackdrops = () => [...doc.querySelectorAll<HTMLElement>(".ui2-backdrop")].filter((b) => !b.hidden).length;
+  assert.equal(openBackdrops(), 1, "search opened");
+  toast().click();
+  assert.equal(shell.getRoute().destination, "connections");
+  assert.equal(openBackdrops(), 0, "no search dialog over Connections");
+
+  // On Connections the page polls for itself: the toast hides and stops asking.
+  assert.equal(toast().hidden, true, "hidden on Connections");
+  const before = statusCalls;
+  await settle();
+  assert.equal(statusCalls, before, "no shell polling while on Connections");
+
+  shell.navigate("/archive");
+  await settle();
+  assert.equal(toast().hidden, false, "back on another page, the toast returns");
+
+  running = false;
+  await settle();
+  assert.equal(toast().hidden, true, "stopped gateway: nothing announced");
+  running = true;
+  fail = true;
+  await settle();
+  assert.equal(toast().hidden, true, "a fenced call after Lock announces nothing");
+
+  shell.destroy();
+  assert.equal(doc.querySelector('[data-ui2-toast="sign-in"]'), null);
+  const afterDestroy = statusCalls;
+  await settle();
+  assert.equal(statusCalls, afterDestroy, "destroy stops the watch");
+  dom.window.close();
+});
+
+test("MP-R1-WP08: without a sign-in watch the shell makes no gateway calls and shows no toast", () => {
+  const { dom, root } = fixture();
+  const shell = mountUi2Shell(root, { i18n: createI18nController({ initialLocale: "en" }), onLock: () => {} });
+  assert.equal(dom.window.document.querySelector('[data-ui2-toast="sign-in"]'), null);
+  shell.destroy();
+  dom.window.close();
+});
+
+test("MP-UI2-12: Ctrl+R while unlocked re-locks natively, the correct secret unlocks, and default UI2 mounts", async () => {
+  const { dom, root } = fixture();
+  const originalStorage = Object.getOwnPropertyDescriptor(globalThis, "localStorage");
+  Object.defineProperty(globalThis, "localStorage", { configurable: true, value: dom.window.localStorage });
+  const secret = "synthetic-reload-password";
+  // Backend state survives the WebView reload: unlocked, with a live vault session.
+  const native = { locked: false, epoch: 9, sessionPresent: true };
+  const commands: string[] = [];
+  const invoke: Invoke = async <T>(command: string, args?: Record<string, unknown>) => {
+    commands.push(command);
+    const status = () => ({ configured: true, locked: native.locked, epoch: native.epoch, retry_after_ms: 0 });
+    if (command === "get_security_status") return { ...status(), vault_mode: "encrypted" } as T;
+    if (command === "resume_vault_setup") throw new Error("MP_VAULT_SETUP_NOT_PENDING");
+    if (command === "lock_security") {
+      native.locked = true; native.epoch += 1; native.sessionPresent = false;
+      return status() as T;
+    }
+    if (command === "unlock_security") {
+      if (args?.secret !== secret) throw new Error("MP_SECURITY_INVALID_CREDENTIALS");
+      native.locked = false; native.epoch += 1;
+      if (native.sessionPresent) throw new Error("MP_VAULT_IPC_SESSION_ALREADY_PRESENT");
+      native.sessionPresent = true;
+      return status() as T;
+    }
+    throw new Error("Unexpected command " + command);
+  };
+  try {
+    await mountApplication({ root, invoke });
+    assert.deepEqual(commands, ["get_security_status", "resume_vault_setup", "lock_security"]);
+    assert.ok(root.querySelector("#security-form"), "reload shows the gate over a confirmed native lock");
+    assert.equal(root.querySelector(".ui2-shell"), null, "reload never reopens UI2 without the secret");
+    root.querySelector<HTMLInputElement>("#security-secret")!.value = secret;
+    root.querySelector<HTMLFormElement>("#security-form")!.dispatchEvent(
+      new dom.window.Event("submit", { bubbles: true, cancelable: true }),
+    );
+    await delay(50);
+    assert.equal(root.querySelector("#security-error")?.textContent ?? "", "", "the correct secret is accepted");
+    assert.ok(root.querySelector(".ui2-shell"), "UI2 is the default shell after unlock");
+    assert.equal(commands.filter(command => command === "unlock_security").length, 1);
+  } finally {
+    if (originalStorage) Object.defineProperty(globalThis, "localStorage", originalStorage);
+    else delete (globalThis as { localStorage?: Storage }).localStorage;
+    dom.window.close();
+  }
+});
+
+test("Abadika brand: collapsing hides the name on wide screens and keeps it in the drawer", () => {
+  const css = fs.readFileSync(path.join(process.cwd(), "src/ui2/shell/shell.css"), "utf8");
+  const [wide, drawer] = css.split("@media (max-width: 780px)");
+  assert.match(wide!, /\[data-collapsed="true"\] \.ui2-shell-brand-name \{\s*display: none;/);
+  assert.match(drawer!, /\[data-collapsed="true"\] \.ui2-shell-brand-name \{\s*display: inline;/);
 });

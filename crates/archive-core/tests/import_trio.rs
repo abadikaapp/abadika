@@ -3,16 +3,16 @@
 //! **sanitized** fixtures (structure of a synthetic export, no private text). No real export is
 //! read here; real exports are the owner's local runbook (`docs/qualification/MP-R1-WP01-import-trio-local-runbook.md`).
 
-use mind_place_archive::historical::{
+use abadika_archive::historical::{
     entry_matches_provider_layout, ImportJobLimits, ImportJobReceipt, ImportMember, ManifestLimits,
     MemberKind, NoProgress, SourceImportRequest, SourceManifest,
 };
-use mind_place_archive::importers::{
+use abadika_archive::importers::{
     chatgpt_export::ChatGptExportParser, claude_export::ClaudeExportParser,
     gemini_takeout::GeminiTakeoutParser, ReconciledItem,
 };
-use mind_place_archive::ArchiveStore;
-use mind_place_security::SecurityGate;
+use abadika_archive::ArchiveStore;
+use abadika_security::SecurityGate;
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::time::Duration;

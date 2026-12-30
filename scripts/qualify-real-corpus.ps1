@@ -84,7 +84,7 @@ Push-Location $root
 try {
     $processInfo = New-Object System.Diagnostics.ProcessStartInfo
     $processInfo.FileName = (Get-Command cargo -ErrorAction Stop).Source
-    $processInfo.Arguments = $(if ($Release) { 'run --locked --release -p mind-place-index --example qualify_real_corpus' } else { 'run --locked -p mind-place-index --example qualify_real_corpus' })
+    $processInfo.Arguments = $(if ($Release) { 'run --locked --release -p abadika-index --example qualify_real_corpus' } else { 'run --locked -p abadika-index --example qualify_real_corpus' })
     $processInfo.WorkingDirectory = $root
     $processInfo.UseShellExecute = $false
     $processInfo.RedirectStandardOutput = $true

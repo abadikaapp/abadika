@@ -1,4 +1,4 @@
-use mind_place_archive::{
+use abadika_archive::{
     validate_capture, validate_historical_capture, validate_live_capture, validate_stored_capture,
     Capture, Message,
 };
@@ -187,7 +187,7 @@ fn test_validate_capture_wrapper_routes_correctly() {
 #[test]
 fn test_ordinary_save_rejects_historical_import_methods() {
     let d = tempfile::tempdir().unwrap();
-    let store = mind_place_archive::ArchiveStore::open(d.path().join("archive")).unwrap();
+    let store = abadika_archive::ArchiveStore::open(d.path().join("archive")).unwrap();
 
     let mut cap_export = base_chatgpt_capture();
     cap_export.capture_method = "export-import".into();
@@ -300,9 +300,57 @@ fn claude_export_captures_are_validated_as_their_own_provider() {
 #[test]
 fn ordinary_save_refuses_a_claude_export_capture() {
     let d = tempfile::tempdir().unwrap();
-    let store = mind_place_archive::ArchiveStore::open(d.path().join("archive")).unwrap();
+    let store = abadika_archive::ArchiveStore::open(d.path().join("archive")).unwrap();
     assert!(store.save(base_claude_export_capture()).is_err());
-    let mut live_shaped = base_claude_export_capture();
-    live_shaped.capture_method = "automatic-dom".into();
-    assert!(validate_live_capture(&mut live_shaped).is_err());
+    // An export-import capture stays refused by the live writer.
+    assert!(validate_live_capture(&mut base_claude_export_capture()).is_err());
+}
+
+/// MP-ADR-019 D5: Claude and Gemini admit live `automatic-dom` exactly like ChatGPT,
+/// still partial-only, origin-bound and refused for generic or historical shapes.
+#[test]
+fn claude_and_gemini_admit_automatic_dom_but_refuse_spoofed_shapes() {
+    let claude = || {
+        let mut cap = base_claude_export_capture();
+        cap.capture_method = "automatic-dom".into();
+        cap
+    };
+    let gemini = || {
+        let mut cap = base_gemini_capture();
+        cap.capture_method = "automatic-dom".into();
+        cap
+    };
+    for make in [&claude as &dyn Fn() -> Capture, &gemini] {
+        let mut ok = make();
+        validate_live_capture(&mut ok).unwrap();
+        assert!(validate_stored_capture(&ok).is_ok());
+        assert!(validate_capture(&mut make()).is_ok());
+
+        let mut complete = make();
+        complete.completeness = "complete".into();
+        assert!(validate_live_capture(&mut complete).is_err());
+
+        let mut historical = make();
+        assert!(validate_historical_capture(&mut historical, "claude").is_err());
+        assert!(validate_historical_capture(&mut make(), "chatgpt").is_err());
+
+        let mut unknown = make();
+        unknown.capture_method = "background-dom".into();
+        assert!(validate_live_capture(&mut unknown).is_err());
+    }
+    // Wrong origin for each provider (cross-provider spoofing).
+    let mut spoof = claude();
+    spoof.source_url = "https://gemini.google.com/app/c_1234567890ab".into();
+    assert!(validate_live_capture(&mut spoof).is_err());
+    let mut spoof = gemini();
+    spoof.source_url = "https://claude.ai/chat/1b2c3d4e-0000-4000-8000-00000000c001".into();
+    assert!(validate_live_capture(&mut spoof).is_err());
+    let mut spoof = claude();
+    spoof.source_url =
+        "https://claude.ai.example.com/chat/1b2c3d4e-0000-4000-8000-00000000c001".into();
+    assert!(validate_live_capture(&mut spoof).is_err());
+    // Generic never accepts a DOM method.
+    let mut generic = claude();
+    generic.provider = "generic".into();
+    assert!(validate_live_capture(&mut generic).is_err());
 }

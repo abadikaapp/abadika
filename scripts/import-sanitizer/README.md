@@ -97,7 +97,7 @@ anyone holding it can test candidate identifiers.
 
 Limits worth knowing: strings shorter than 8 characters are below the leak threshold by design (they are
 still replaced, just not tracked); the checks cover what the tool can parse, and a member it cannot parse
-becomes an empty stand-in and is reported, never copied; free text is replaced, so Mind Place
+becomes an empty stand-in and is reported, never copied; free text is replaced, so Abadika
 **deduplication and search behaviour on the sanitized copy is not representative**, only structure is.
 
 ## Inventory
@@ -220,7 +220,7 @@ you create (for example by running the test fixture builders), and confirm every
 
 ```bash
 node --import tsx --test test/import-sanitizer.test.mjs
-cargo test --locked -p mind-place-archive --test import_sanitizer_compat
+cargo test --locked -p abadika-archive --test import_sanitizer_compat
 node test/fixtures/import-sanitizer/generate-parser-compat.mjs   # regenerate the committed fixtures
 ```
 

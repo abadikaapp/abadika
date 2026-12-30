@@ -8,11 +8,11 @@
 //!
 //! Synthetic fixtures only.
 
-use mind_place_archive::{
+use abadika_archive::{
     importers::chatgpt_export::ChatGptExportParser, ArchiveStore, Capture,
     HistoricalImportAuthorization, ImportSourceInventory, Message,
 };
-use mind_place_security::{ImportAuthorizationCapability, SecurityGate, UnlockLease};
+use abadika_security::{ImportAuthorizationCapability, SecurityGate, UnlockLease};
 use sha2::{Digest, Sha256};
 use std::path::{Path, PathBuf};
 use std::time::Duration;

@@ -1,4 +1,4 @@
-use mind_place_index::{
+use abadika_index::{
     GraphDirection, GraphEdge, GraphEvidence, GraphKind, GraphNeighborhoodRequest, GraphNode,
     GraphNodeRef, GraphProjection, GraphRelation, IndexError, IndexStore,
 };
@@ -15,7 +15,7 @@ fn edge(a: &GraphNode, b: &GraphNode) -> GraphEdge {
         from: a.identity.clone(),
         to: b.identity.clone(),
         relation: GraphRelation::References,
-        origin: mind_place_index::GraphOrigin::Deterministic,
+        origin: abadika_index::GraphOrigin::Deterministic,
         evidence: GraphEvidence {
             source_ref: "fixture:source".into(),
             source_revision: "revision:1".into(),

@@ -1,4 +1,4 @@
-use mind_place_index::{
+use abadika_index::{
     GraphEdge, GraphEvidence, GraphInputHashes, GraphKind, GraphNode, GraphNodeRef,
     GraphProjection, GraphRelation, IndexError, IndexStore,
 };
@@ -29,7 +29,7 @@ fn graph() -> GraphProjection {
             from: a.identity,
             to: b.identity,
             relation: GraphRelation::Contains,
-            origin: mind_place_index::GraphOrigin::Deterministic,
+            origin: abadika_index::GraphOrigin::Deterministic,
             evidence: GraphEvidence {
                 source_ref: "file:verified".into(),
                 source_revision: "rev:1".into(),

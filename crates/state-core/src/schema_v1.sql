@@ -1,4 +1,4 @@
--- Mind Place state authority v1. The raw archive and derived search index are separate.
+-- Abadika state authority v1. The raw archive and derived search index are separate.
 CREATE TABLE schema_migrations (
   version INTEGER PRIMARY KEY,
   checksum TEXT NOT NULL,

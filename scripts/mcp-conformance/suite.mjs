@@ -1,5 +1,5 @@
 /**
- * Provider-neutral conformance claims C1..C9 against a live Mind Place listener,
+ * Provider-neutral conformance claims C1..C9 against a live Abadika listener,
  * executed by the SYNTHETIC HTTP client (wire.mjs). Nothing here knows a
  * provider's name. Real provider clients run their own scenarios (real.mjs) and
  * are judged on what the recording proxy saw; this suite is the server-side
@@ -123,7 +123,7 @@ export async function runSyntheticSuite(ctx) {
       const hs = await wire.handshake(A.credential, era);
       c.check(`initialize ${era} negotiates that revision`, hs.init.status === 200 && hs.init.json?.result?.protocolVersion === era, outcome(hs.init));
       c.check(`initialized notification ${era} is accepted`, hs.initialized.status === 202, hs.initialized.status);
-      c.check(`serverInfo names the product (${era})`, hs.init.json?.result?.serverInfo?.name === 'mind-place', JSON.stringify(hs.init.json?.result?.serverInfo));
+      c.check(`serverInfo names the product (${era})`, hs.init.json?.result?.serverInfo?.name === 'abadika', JSON.stringify(hs.init.json?.result?.serverInfo));
     }
     const modern = await wire.handshake(A.credential, MODERN);
     c.check('modern discovery lists its revision', modern.discover.status === 200 && modern.discover.json?.result?.supportedVersions?.includes(MODERN), outcome(modern.discover));

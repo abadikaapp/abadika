@@ -4,8 +4,6 @@ on:
     paths:
       - 'src/**'
       - 'test/**'
-      - 'scripts/mp8f-visual-smoke.mjs'
-      - 'scripts/mp-ui09-visual.mjs'
       - 'scripts/ui2-shell-visual.mjs'
       - 'docs/ui/evidence/mp-ui-09/reference.html'
       - '.github/workflows/mp8f-visual.yml'
@@ -19,34 +17,22 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 24
           cache: npm
       - run: npm ci
       - run: npx playwright install --with-deps chromium
-      - name: Synthetic desktop and narrow-screen screenshot/keyboard qualification
-        run: node scripts/mp8f-visual-smoke.mjs
-      - name: Integrated UI-09 original versus candidate comparisons
-        run: node scripts/mp-ui09-visual.mjs
       - name: UI2 shell responsive, locale, keyboard and screenshot qualification
         run: node scripts/ui2-shell-visual.mjs
       - name: Save UI2 shell screenshot evidence
         if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ui2-shell-visual-${{ github.sha }}
           path: docs/ui/evidence/mp-ui2/shell/
-          if-no-files-found: warn
-          retention-days: 14
-      - name: Save synthetic screenshot evidence
-        if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-        with:
-          name: mp8f-visual-${{ github.sha }}
-          path: artifacts/mp8f-visual/
           if-no-files-found: warn
           retention-days: 14

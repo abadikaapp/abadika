@@ -1,14 +1,14 @@
-use mind_place_archive::native_host_manifest;
+use abadika_archive::native_host_manifest;
 use std::fs;
 use tempfile::tempdir;
 
 #[test]
 fn manifest_grants_only_the_dedicated_extension_and_the_exact_installed_host() {
     let dir = tempdir().unwrap();
-    let host = dir.path().join("mind-place-capture-host.exe");
+    let host = dir.path().join("abadika-capture-host.exe");
     fs::write(&host, b"test executable").unwrap();
     let value = native_host_manifest(&host).unwrap();
-    assert_eq!(value["name"], "com.mindplace.capture");
+    assert_eq!(value["name"], "com.abadika.capture");
     assert_eq!(value["type"], "stdio");
     assert_eq!(value["path"], host.display().to_string());
     assert_eq!(

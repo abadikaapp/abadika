@@ -1,8 +1,8 @@
 #![cfg(feature = "sqlcipher-preview")]
 //! Synthetic cloud qualification of a WAL-aware, keyed SQLCipher online snapshot.
 //! The companion higher-level vault generation/objects coordinator is separate.
-use mind_place_security::SecurityGate;
-use mind_place_state::{SourceDescriptor, SourceKey, StateStore};
+use abadika_security::SecurityGate;
+use abadika_state::{SourceDescriptor, SourceKey, StateStore};
 use std::fs;
 
 #[test]

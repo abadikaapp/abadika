@@ -6,7 +6,7 @@ use crate::{
     documents::DocumentIndex, vault_archive::VaultCaptureStore,
     vault_legacy_objects::RawLegacyInventory, IndexError, IndexStore, Result,
 };
-use mind_place_security::{
+use abadika_security::{
     vault::{CryptoVault, VaultManifest},
     vault_backup::{BackupMetadata, PortableBackup},
     vault_fence::VaultWriterFence,
@@ -14,7 +14,7 @@ use mind_place_security::{
     vault_storage::{ImmutableVaultStorage, IMPORT_EVIDENCE_DIR, IMPORT_RAW_DIR},
     SecurityGate, UnlockLease,
 };
-use mind_place_state::{CipherKey, StateStore};
+use abadika_state::{CipherKey, StateStore};
 use rusqlite::{backup::Backup, Connection, OpenFlags};
 use sha2::{Digest, Sha256};
 use std::{
@@ -152,7 +152,7 @@ impl VaultOnlineBackup {
     ) -> Result<BackupMetadata> {
         gate.validate_lease(lease)
             .map_err(|_| IndexError::Revoked)?;
-        let resolved = mind_place_security::vault_fs::checked_new_destination(source, destination)
+        let resolved = abadika_security::vault_fs::checked_new_destination(source, destination)
             .map_err(|_| IndexError::UnsafePath)?;
         let destination = resolved.as_path();
         if destination.starts_with(source)
@@ -173,15 +173,15 @@ impl VaultOnlineBackup {
         }
         // MP-R1-WP01 phase 2 (§8, reviewer decision 6): refuse while a vault
         // import job runs, and hold its lock so none starts during the backup.
-        let _no_import = match mind_place_security::vault_backup::import_job_idle(source) {
+        let _no_import = match abadika_security::vault_backup::import_job_idle(source) {
             Ok(lock) => lock,
-            Err(mind_place_security::SecurityError::Io(error))
+            Err(abadika_security::SecurityError::Io(error))
                 if error.kind() == std::io::ErrorKind::WouldBlock =>
             {
                 return Err(IndexError::Archive(
-                    mind_place_archive::historical::historical_error(
+                    abadika_archive::historical::historical_error(
                         "E_IMPORT_IN_PROGRESS",
-                        mind_place_security::vault_backup::IMPORT_IN_PROGRESS,
+                        abadika_security::vault_backup::IMPORT_IN_PROGRESS,
                     ),
                 ))
             }
@@ -199,6 +199,7 @@ impl VaultOnlineBackup {
         let result = (|| -> Result<BackupMetadata> {
             let scratch = scratch_parent_path.join("vault");
             manifest
+                .portable()
                 .persist_new(&scratch)
                 .map_err(|_| IndexError::InvalidEvidence)?;
             checkpoint(OnlineCheckpoint::SnapshotStagingCreated)?;
@@ -298,7 +299,7 @@ impl VaultOnlineBackup {
         lease: UnlockLease,
         backup_root: &Path,
         destination: &Path,
-        recovery: &mind_place_security::vault::RecoverySecret,
+        recovery: &abadika_security::vault::RecoverySecret,
     ) -> Result<BackupMetadata> {
         Self::restore_with_checkpoint(gate, lease, backup_root, destination, recovery, |_| Ok(()))
     }
@@ -308,13 +309,13 @@ impl VaultOnlineBackup {
         lease: UnlockLease,
         backup_root: &Path,
         destination: &Path,
-        recovery: &mind_place_security::vault::RecoverySecret,
+        recovery: &abadika_security::vault::RecoverySecret,
         mut checkpoint: impl FnMut(OnlineCheckpoint) -> Result<()>,
     ) -> Result<BackupMetadata> {
         gate.validate_lease(lease)
             .map_err(|_| IndexError::Revoked)?;
         let resolved =
-            mind_place_security::vault_fs::checked_new_destination(backup_root, destination)
+            abadika_security::vault_fs::checked_new_destination(backup_root, destination)
                 .map_err(|_| IndexError::UnsafePath)?;
         let destination = resolved.as_path();
         if destination.exists()
@@ -387,11 +388,11 @@ impl VaultOnlineBackup {
         // with respect to Lock; verification above stays outside the fence.
         gate.publish_under_lease(lease, || {
             checkpoint(OnlineCheckpoint::InsideRestorePublicationFence)
-                .map_err(|_| mind_place_security::SecurityError::InvalidConfig)?;
-            mind_place_security::vault_fs::publish_new_directory(&staged, destination)
+                .map_err(|_| abadika_security::SecurityError::InvalidConfig)?;
+            abadika_security::vault_fs::publish_new_directory(&staged, destination)
         })
         .map_err(|error| match error {
-            mind_place_security::SecurityError::Locked => IndexError::Revoked,
+            abadika_security::SecurityError::Locked => IndexError::Revoked,
             _ => IndexError::InvalidEvidence,
         })?;
         checkpoint(OnlineCheckpoint::RestorePublished)?;
@@ -536,7 +537,7 @@ fn verify_coherent_snapshot(
                     .read(
                         gate,
                         lease,
-                        mind_place_security::vault::ContentKind::DocumentObject,
+                        abadika_security::vault::ContentKind::DocumentObject,
                         identity.as_bytes(),
                     )
                     .map_err(|_| IndexError::InvalidEvidence)?;
@@ -548,7 +549,7 @@ fn verify_coherent_snapshot(
                         .storage_name(
                             gate,
                             lease,
-                            mind_place_security::vault::ContentKind::DocumentObject,
+                            abadika_security::vault::ContentKind::DocumentObject,
                             identity.as_bytes(),
                         )
                         .map_err(|_| IndexError::InvalidEvidence)?,
@@ -578,7 +579,7 @@ fn verify_coherent_snapshot(
                 .storage_name(
                     gate,
                     lease,
-                    mind_place_security::vault::ContentKind::Archive,
+                    abadika_security::vault::ContentKind::Archive,
                     crate::vault_legacy_objects::RAW_MAP_ID,
                 )
                 .map_err(|_| IndexError::InvalidEvidence)?,
@@ -776,8 +777,8 @@ fn guarded(path: &Path) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use mind_place_archive::Capture;
-    use mind_place_security::vault::RecoverySecret;
+    use abadika_archive::Capture;
+    use abadika_security::vault::RecoverySecret;
     use std::process::{Command, Stdio};
 
     const PASSWORD: &[u8] = b"synthetic-online-process-exit-only";

@@ -1,4 +1,4 @@
-use mind_place_state::{
+use abadika_state::{
     ClaimEvidence, ClientCapability as Cap, MemoryClaim, MemoryWrite, RankingMode, RankingPolicy,
     SourceDescriptor, SourceKey, StateError, StateStore,
 };
