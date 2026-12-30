@@ -45,7 +45,7 @@ pub(crate) struct NoticeText {
 
 static NOTICE_TEXT: Mutex<Option<NoticeText>> = Mutex::new(None);
 
-fn plain(text: &str) -> bool {
+pub(crate) fn plain(text: &str) -> bool {
     !text.trim().is_empty()
         && text.chars().count() <= MAX_TEXT_CHARS
         && !text.chars().any(char::is_control)
@@ -74,7 +74,7 @@ pub(super) fn set_sign_in_notice_text(text: NoticeText) -> Result<(), String> {
     Ok(())
 }
 
-fn xml_escape(text: &str) -> String {
+pub(crate) fn xml_escape(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
     for c in text.chars() {
         match c {
@@ -224,6 +224,11 @@ fn announce(
             .await;
         });
     })
+}
+
+/// Show a notification that offers no action.
+pub(crate) fn show_plain(xml: &str) {
+    let _ = platform::show(xml, |_| {});
 }
 
 #[cfg(windows)]

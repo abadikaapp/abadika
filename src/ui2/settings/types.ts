@@ -54,6 +54,11 @@ export function asLockWithWindows(value: unknown): boolean | null {
   return typeof flag === "boolean" ? flag : null;
 }
 
+export function asAutostart(value: unknown): boolean | null {
+  const flag = record(value)?.enabled;
+  return typeof flag === "boolean" ? flag : null;
+}
+
 export function asListenerStatus(value: unknown): ListenerStatus | null {
   const running = record(value)?.running;
   return typeof running === "boolean" ? { running } : null;

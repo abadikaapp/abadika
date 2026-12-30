@@ -176,11 +176,11 @@ test("MP-UI2-04/12: locked startup never mounts UI2; verified unlock mounts UI2,
     // After unlock the UI2 Home loads its summary (MP-UI2-11), all through the fenced invoke.
     assert.deepEqual(commands, [
       // MP-R1-WP09: the watch hands the Windows notification its words first.
-      "get_security_status", "unlock_security", "set_sign_in_notice_text", "get_cloud_gateway_status",
+      "get_security_status", "unlock_security", "set_sign_in_notice_text", "set_tray_text", "get_cloud_gateway_status",
       "get_archive_index_stats", "list_curated_memories", "list_conversations", "list_document_roots",
       "get_security_status", "get_setup", "get_local_mcp_status", "get_vault_state_migration_status",
       // The shell repaints the watch once its language settles; the words are resent.
-      "set_sign_in_notice_text",
+      "set_sign_in_notice_text", "set_tray_text",
       // MP-UI2-12: the derived index refresh starts once the first library read settles.
       "refresh_archive_index",
       "lock_security", "get_security_status",

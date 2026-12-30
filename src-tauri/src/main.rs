@@ -2,6 +2,7 @@
 
 mod app_log;
 mod auto_lock;
+mod autostart;
 #[cfg(windows)]
 mod browser_registration;
 mod cloud_gateway;
@@ -18,6 +19,7 @@ mod sign_in_notice;
 mod startup;
 mod state_migration_commands;
 mod storage_use;
+mod tray;
 mod vault_commands;
 
 use document_refresh::DocumentRefreshRegistry;
@@ -1961,6 +1963,9 @@ fn open_window(app: &mut tauri::App, profile: Profile) -> Result<(), Box<dyn std
         })
         .build()?;
     auto_lock::start(app.handle());
+    tray::start(app.handle());
+    // Also after a start at sign-in: the person types the password right away.
+    bring_to_front(app.handle());
     Ok(())
 }
 
@@ -2000,12 +2005,23 @@ fn main() {
             std::mem::forget(instance);
             Ok(())
         })
-        // CloseRequested is handled while AppState and its native receiver are
-        // still alive. A plain window close must revoke the unlock epoch and
-        // retire the exact owned capture descriptor just like explicit Lock.
+        // Closing the window only hides it: the app stays in the tray, unlocked
+        // if it was, until Quit or an automatic lock. Without a tray (or while
+        // quitting) the close revokes the unlock epoch and retires the owned
+        // capture descriptor while AppState and the receiver are still alive.
         .on_window_event(|window, event| {
-            if matches!(event, tauri::WindowEvent::CloseRequested { .. }) {
-                shutdown_owner_session(&window.state::<AppState>());
+            if let tauri::WindowEvent::CloseRequested { api, .. } = event {
+                let app = window.app_handle();
+                let state = window.state::<AppState>();
+                let quitting = state.shutdown_requested.load(Ordering::Acquire);
+                match tray::close_action(tray::available(app), quitting) {
+                    tray::CloseAction::Hide => {
+                        api.prevent_close();
+                        let _ = window.hide();
+                        tray::notify_hidden_once(app);
+                    }
+                    tray::CloseAction::Shutdown => shutdown_owner_session(&state),
+                }
             }
         })
         .invoke_handler(tauri::generate_handler![
@@ -2050,6 +2066,9 @@ fn main() {
             auto_lock::note_user_activity,
             auto_lock::get_auto_lock_settings,
             auto_lock::set_lock_with_windows,
+            autostart::get_autostart,
+            autostart::set_autostart,
+            tray::set_tray_text,
             vault_commands::create_vault_online_backup,
             state_migration_commands::get_vault_state_migration_status,
             state_migration_commands::migrate_vault_state_with_backup,
@@ -2117,7 +2136,7 @@ fn main() {
         .unwrap_or_else(|_| window_failure())
         .run(|app, event| {
             // Also cover application-level exits that do not originate from a
-            // webview window close. This is idempotent after CloseRequested.
+            // webview window close (Quit, Windows sign-out). Idempotent.
             if matches!(event, tauri::RunEvent::Exit) {
                 shutdown_owner_session(&app.state::<AppState>());
             }
@@ -2643,6 +2662,25 @@ pub(crate) mod shutdown_race_regression_tests {
             std::fs::read(fixture.descriptor_path()).unwrap(),
             descriptor
         );
+        shutdown_owner_session(&fixture.state);
+        fixture.assert_closed();
+    }
+
+    #[test]
+    fn lock_from_the_tray_retires_the_session_then_tells_the_page() {
+        let fixture = Fixture::new();
+        fixture.publish().unwrap();
+        let mut told = false;
+        tray::lock_and_tell(&fixture.state, || {
+            assert!(fixture.state.security.status().locked);
+            assert!(fixture.state.vault.lock().unwrap().is_none());
+            told = true;
+        });
+        assert!(told);
+        assert!(fixture.state.native_capture.lock().unwrap().is_none());
+        assert!(!fixture.descriptor_path().exists());
+        // A lock, not an exit: the same process can be unlocked again.
+        assert!(!fixture.state.shutdown_requested.load(Ordering::Acquire));
         shutdown_owner_session(&fixture.state);
         fixture.assert_closed();
     }

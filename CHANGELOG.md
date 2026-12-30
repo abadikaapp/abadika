@@ -22,6 +22,8 @@ Release 1 is accepted only after the owner's Gate L, the 100K qualification and 
 
 ### Added
 
+- **Keeps running in the tray.** Closing the window now hides it: saving from the browser and AI access keep working, and every automatic lock still applies. Quit from the tray icon stops Abadika. The tray menu also opens the window and locks now.
+- **Start with Windows** (Settings, off by default): Abadika opens when you sign in to Windows and asks for your password.
 - **Save from ChatGPT, Claude and Gemini.** Manual saving loads older messages within limits and says when it stopped early. Automatic saving is off by default, is turned on per service and never scrolls.
 - **Import** ChatGPT, Claude and Gemini (Google Takeout) exports into the encrypted archive.
 - **Curated memory by topic.** An AI app on this computer can draft notes about a topic, with quotes from your chats. Nothing is published until you publish it. Constellation shows the notes and their links.

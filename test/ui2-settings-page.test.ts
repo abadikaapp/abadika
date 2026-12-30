@@ -76,6 +76,10 @@ function rig(options: RigOptions = {}) {
         return { lock_with_windows: true } as T;
       case "set_lock_with_windows":
         return { lock_with_windows: args.enabled } as T;
+      case "get_autostart":
+        return { enabled: false } as T;
+      case "set_autostart":
+        return { enabled: args.enabled } as T;
       case "change_password":
         return undefined as T;
       case "get_local_mcp_status":
@@ -175,6 +179,44 @@ test("Lock with Windows is on by default, says what off means, and saves at once
   assert.equal(r.control("lock-windows")!.getAttribute("aria-checked"), "false");
   assert.match(r.rowText("Lock with Windows"), /anyone who gets into your Windows session finds the archive open/);
   r.page.destroy();
+});
+
+test("Start with Windows is off by default, turns on at once and says when it was not saved (EN and ID)", async () => {
+  const r = rig();
+  await r.settle();
+  assert.equal(r.control("autostart")!.getAttribute("aria-checked"), "false");
+  assert.match(r.rowText("Start with Windows"), /Off\. When on, Abadika opens when you sign in to Windows and asks for your password\./);
+  r.control("autostart")!.click();
+  await r.settle();
+  assert.deepEqual(r.calls.at(-1), { command: "set_autostart", args: { enabled: true } });
+  assert.equal(r.control("autostart")!.getAttribute("aria-checked"), "true");
+  assert.equal(r.doc.activeElement, r.control("autostart"), "focus stays on the switch");
+  r.i18n.setLocale("id");
+  assert.match(r.rowText("Buka saat Windows menyala"), /Abadika terbuka saat kamu masuk ke Windows dan meminta kata sandimu\./);
+  const security = [...r.page.element.querySelectorAll(".ui2-settings-card")][1]!;
+  assert.equal(security.querySelectorAll(".ui2-settings-row").length, 7, "seven rows is the limit of a card");
+  r.page.destroy();
+
+  for (const [locale, title, sentence] of [
+    ["en", "Start with Windows", /That setting was not saved\./],
+    ["id", "Buka saat Windows menyala", /Pengaturan itu tidak tersimpan\./],
+  ] as const) {
+    const failed = rig({ locale, fail: ["set_autostart"] });
+    await failed.settle();
+    failed.control("autostart")!.click();
+    await failed.settle();
+    assert.equal(failed.control("autostart")!.getAttribute("aria-checked"), "false", "shows what Windows still has");
+    assert.match(failed.page.element.textContent ?? "", sentence);
+    assert.ok(failed.rowText(title));
+    assertNoRaw(defaultView(failed.page.element));
+    failed.page.destroy();
+  }
+
+  const unknown = rig({ fail: ["get_autostart"] });
+  await unknown.settle();
+  assert.match(unknown.rowText("Start with Windows"), /Could not check this right now\..*Unknown/);
+  assert.equal(unknown.control("autostart"), null, "no switch that would guess");
+  unknown.page.destroy();
 });
 
 test("changing the password needs 12 characters twice and clears the fields", async () => {
@@ -493,12 +535,12 @@ test("every call goes through the injected, epoch-fenced invoke; a lock stops la
   let current = true;
   const r = rig({ invokeWrap: (invoke) => fenceUi2EpochInvoke(invoke, () => current) });
   await r.settle();
-  assert.equal(r.calls.length, 7);
+  assert.equal(r.calls.length, 8);
   current = false; // the owner locks
   r.control("rebuild")!.click();
   [...r.page.element.querySelectorAll<HTMLButtonElement>(".ui2-inline-confirm-box button")].find((b) => b.textContent?.trim() === "Rebuild")!.click();
   await r.settle();
-  assert.equal(r.calls.length, 7, "nothing reaches the backend after the lock");
+  assert.equal(r.calls.length, 8, "nothing reaches the backend after the lock");
   assert.match(r.page.element.textContent ?? "", /Could not rebuild search/);
   assertNoRaw(defaultView(r.page.element));
   r.page.destroy();
@@ -547,7 +589,7 @@ test("the shell mounts /settings, uses the chosen map name and passes its lock",
   await new Promise((resolve) => setTimeout(resolve, 0));
   assert.equal(doc.documentElement.hasAttribute("data-theme"), false, "System preference applied while the shell lives");
   assert.ok(doc.querySelector('[data-ui2-page="settings"]'));
-  assert.deepEqual([...seen].sort(), ["get_archive_index_stats", "get_auto_lock_settings", "get_hosted_tunnel_status", "get_local_mcp_status", "get_security_status", "get_storage_use", "get_vault_state_migration_status"]);
+  assert.deepEqual([...seen].sort(), ["get_archive_index_stats", "get_auto_lock_settings", "get_autostart", "get_hosted_tunnel_status", "get_local_mcp_status", "get_security_status", "get_storage_use", "get_vault_state_migration_status"]);
   preferences.set({ mapName: "Synapse" });
   assert.match(doc.querySelector(".ui2-shell-nav")?.textContent ?? doc.body.textContent ?? "", /Synapse/);
   assert.doesNotMatch(doc.querySelector(".ui2-shell-nav")?.textContent ?? "", /Constellation/);
