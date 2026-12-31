@@ -410,6 +410,28 @@ pub(crate) fn refresh_archive_graph(tx: &Transaction<'_>) -> Result<()> {
 /// An archive scope that does not fit the indexed copies (for example after a
 /// schema upgrade that created the graph empty) is refreshed in full.
 pub(crate) fn update_archive_graph(tx: &Transaction<'_>, changed: &BTreeSet<String>) -> Result<()> {
+    apply_archive_graph_changes(tx, changed)?;
+    let complete: bool = tx.query_row(
+        "SELECT (SELECT COUNT(*) FROM graph_edges WHERE scope=?1)
+                =2*(SELECT COUNT(*) FROM revisions)
+            AND (SELECT COUNT(*) FROM graph_scope_nodes WHERE scope=?1)
+                =(SELECT COUNT(*)+COUNT(DISTINCT source_id)+COUNT(DISTINCT archive_id)
+                  FROM revisions)",
+        [ARCHIVE_SCOPE],
+        |row| row.get(0),
+    )?;
+    if !complete {
+        refresh_archive_graph(tx)?;
+    }
+    Ok(())
+}
+
+/// Replace the graph of the changed sources, without the whole-archive check
+/// that `update_archive_graph` ends with.
+pub(crate) fn apply_archive_graph_changes(
+    tx: &Transaction<'_>,
+    changed: &BTreeSet<String>,
+) -> Result<()> {
     if !changed.is_empty() {
         let mut released = BTreeSet::new();
         for source_id in changed {
@@ -452,18 +474,6 @@ pub(crate) fn update_archive_graph(tx: &Transaction<'_>, changed: &BTreeSet<Stri
             .execute([node.as_str()])?;
         }
     }
-    let complete: bool = tx.query_row(
-        "SELECT (SELECT COUNT(*) FROM graph_edges WHERE scope=?1)
-                =2*(SELECT COUNT(*) FROM revisions)
-            AND (SELECT COUNT(*) FROM graph_scope_nodes WHERE scope=?1)
-                =(SELECT COUNT(*)+COUNT(DISTINCT source_id)+COUNT(DISTINCT archive_id)
-                  FROM revisions)",
-        [ARCHIVE_SCOPE],
-        |row| row.get(0),
-    )?;
-    if !complete {
-        refresh_archive_graph(tx)?;
-    }
     Ok(())
 }
 
@@ -475,12 +485,18 @@ fn archive_projection(
         .map(serde_json::to_string)
         .transpose()
         .map_err(|_| IndexError::InvalidQuery)?;
-    let mut stmt = tx.prepare(
+    // Two statements: `?1 IS NULL OR ...` would scan every revision.
+    let filter = if only.is_some() {
+        "source_id IN (SELECT value FROM json_each(?1))"
+    } else {
+        "?1 IS NULL"
+    };
+    let mut stmt = tx.prepare(&format!(
         "SELECT source_id,archive_id,snapshot_id,title
          FROM revisions
-         WHERE ?1 IS NULL OR source_id IN (SELECT value FROM json_each(?1))
-         ORDER BY source_id,is_current DESC,snapshot_id",
-    )?;
+         WHERE {filter}
+         ORDER BY source_id,is_current DESC,snapshot_id"
+    ))?;
     let mut rows = stmt.query([only])?;
     let mut nodes = BTreeMap::<GraphNodeRef, GraphNode>::new();
     let mut edges = Vec::new();

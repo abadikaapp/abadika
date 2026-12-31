@@ -764,6 +764,21 @@ impl StateStore {
             .collect::<std::result::Result<_, _>>()?;
         Ok(ids)
     }
+    /// Which of `ids` are registered: for work on a few sources at a time.
+    pub fn registered_source_ids_among(
+        &self,
+        ids: &[String],
+    ) -> Result<std::collections::HashSet<String>> {
+        let wanted = serde_json::to_string(ids).map_err(|_| StateError::Corrupt)?;
+        let db = self.read_connection()?;
+        let mut statement = db.prepare(
+            "SELECT id FROM source_identities WHERE id IN (SELECT value FROM json_each(?1))",
+        )?;
+        let found = statement
+            .query_map([wanted], |row| row.get(0))?
+            .collect::<std::result::Result<_, _>>()?;
+        Ok(found)
+    }
     /// Idempotent, durable registration; no derived/index identifier is an input.
     pub fn register_source(&self, source: &SourceDescriptor<'_>) -> Result<String> {
         let id = canonical_source_id(source)?;

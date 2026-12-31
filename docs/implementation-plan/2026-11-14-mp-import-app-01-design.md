@@ -1,5 +1,7 @@
 # MP-IMPORT-APP-01 — design note: zip sources and Tauri import commands
 
+> **Threat model:** the current one for Abadika 1.0.0 is [docs/security/THREAT-MODEL.md](../security/THREAT-MODEL.md). This document's decisions and status are unchanged.
+
 Status: design for the claimed card. Synthetic fixtures only. Not an acceptance claim.
 
 ## Owner decisions (2026-11-14, in chat)

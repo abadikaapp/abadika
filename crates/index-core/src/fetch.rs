@@ -350,6 +350,7 @@ impl IndexStore {
         mut check: impl FnMut() -> Result<()>,
         view: Option<TextView<'_>>,
     ) -> Result<FetchResponse> {
+        let _interactive = crate::jobs::interactive();
         let started = Instant::now();
         let cap = request.budget.text_cap()?;
         if request.before > MAX_WINDOW

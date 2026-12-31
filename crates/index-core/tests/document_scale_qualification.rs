@@ -107,16 +107,78 @@ fn step_ms(refreshes: &[DocumentRefreshTimings]) -> serde_json::Value {
         "index_commit": ms(|t| t.commit_ns),
     })
 }
-fn median_us(mut f: impl FnMut()) -> u128 {
+const MIN_P95_GATE_ROUNDS: usize = 40;
+const MIN_P99_GATE_ROUNDS: usize = 200;
+const LATENCY_ROUNDS: usize = 40;
+// Measured on Windows release (40 rounds, 100 files): median 92.0 ms, p95 97.7 ms,
+// p99 101.2 ms. 500 ms matches storage_qualification's guardrail ceiling (~5x headroom).
+const EVIDENCE_SEARCH_P95_GATE_US: u128 = 500_000;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct LatencySummary {
+    rounds: usize,
+    median_us: u128,
+    p95_us: u128,
+    p99_us: u128,
+    p99_gated: bool,
+}
+
+fn percentile_us(sorted: &[u128], percentile: usize) -> u128 {
+    assert!(!sorted.is_empty(), "latency sample set cannot be empty");
+    assert!(
+        (1..=100).contains(&percentile),
+        "percentile must be within 1..=100"
+    );
+    let rank = (sorted.len() * percentile).div_ceil(100);
+    sorted[rank.saturating_sub(1).min(sorted.len() - 1)]
+}
+
+fn summarize_latency_us(mut samples: Vec<u128>) -> LatencySummary {
+    assert!(
+        samples.len() >= MIN_P95_GATE_ROUNDS,
+        "p95 latency gate requires at least {MIN_P95_GATE_ROUNDS} measured rounds, got {}",
+        samples.len()
+    );
+    samples.sort_unstable();
+    let rounds = samples.len();
+    LatencySummary {
+        rounds,
+        median_us: percentile_us(&samples, 50),
+        p95_us: percentile_us(&samples, 95),
+        p99_us: percentile_us(&samples, 99),
+        p99_gated: rounds >= MIN_P99_GATE_ROUNDS,
+    }
+}
+
+fn check_p95_gate(summary: LatencySummary, limit_us: u128) -> Result<(), String> {
+    if summary.rounds < MIN_P95_GATE_ROUNDS {
+        return Err(format!(
+            "p95 latency gate requires at least {MIN_P95_GATE_ROUNDS} measured rounds, got {}",
+            summary.rounds
+        ));
+    }
+    if summary.p95_us > limit_us {
+        return Err(format!(
+            "p95={}us > gate={}us (median={}us, p99={}us, rounds={})",
+            summary.p95_us, limit_us, summary.median_us, summary.p99_us, summary.rounds
+        ));
+    }
+    Ok(())
+}
+
+fn measure_latency_us(rounds: usize, mut f: impl FnMut()) -> LatencySummary {
+    assert!(
+        rounds >= MIN_P95_GATE_ROUNDS,
+        "p95 latency gate requires at least {MIN_P95_GATE_ROUNDS} measured rounds, got {rounds}"
+    );
     f();
-    let mut samples = Vec::new();
-    for _ in 0..7 {
+    let mut samples = Vec::with_capacity(rounds);
+    for _ in 0..rounds {
         let begin = Instant::now();
         f();
         samples.push(begin.elapsed().as_micros());
     }
-    samples.sort_unstable();
-    samples[3]
+    summarize_latency_us(samples)
 }
 
 #[test]
@@ -206,13 +268,16 @@ fn qualifies_document_scale() {
     assert_eq!(first.len(), 1);
     assert_eq!(last.len(), 1);
     assert_ne!(first[0].uri, last[0].uri);
-    let query_median_us = median_us(|| {
+    let query_latency = measure_latency_us(LATENCY_ROUNDS, || {
         assert_eq!(
             index
                 .search(&state, "mp10cfirstneedle", 5, || Ok(()))
                 .unwrap(),
             first
         );
+    });
+    check_p95_gate(query_latency, EVIDENCE_SEARCH_P95_GATE_US).unwrap_or_else(|detail| {
+        panic!("document evidence search p95 latency regression: {detail}")
     });
     let started = Instant::now();
     let (again, again_steps) = index
@@ -262,7 +327,14 @@ fn qualifies_document_scale() {
         "reconciliation_first_root_ms": reconciliation_first_root_ms,
         "initial_index_step_ms": step_ms(&index_steps),
         "reconciliation_step_ms": step_ms(&[again_steps]),
-        "evidence_search_median_us": query_median_us, "state_and_fts_reopen_ms": reopen_ms,
+        "evidence_search_rounds": query_latency.rounds,
+        "evidence_search_gate_metric": "p95_us",
+        "evidence_search_p95_guardrail_us": EVIDENCE_SEARCH_P95_GATE_US,
+        "evidence_search_p99_policy": if query_latency.p99_gated { "gated" } else { "report_only" },
+        "evidence_search_median_us": query_latency.median_us,
+        "evidence_search_p95_us": query_latency.p95_us,
+        "evidence_search_p99_us": query_latency.p99_us,
+        "state_and_fts_reopen_ms": reopen_ms,
         "peak_process_working_set_bytes": peak_rss(),
         "index_disk_bytes": db_bytes(&index_path), "state_disk_bytes": db_bytes(&state_path),
         "fixture_sha256": raw_hash, "raw_bytes_unchanged": true, "sqlite_and_fts_integrity": "pass",
@@ -352,4 +424,36 @@ fn reports_encrypted_document_scale() {
             "peak_process_working_set_bytes": peak_rss(), "raw_bytes_unchanged": true
         }),
     );
+}
+
+#[test]
+fn document_latency_gate_uses_p95_and_keeps_p99_report_only_below_200_rounds() {
+    let mut samples = vec![90_000u128; 37];
+    samples.push(120_000);
+    samples.extend([600_000, 650_000]);
+    let summary = summarize_latency_us(samples);
+    assert_eq!(summary.rounds, 40);
+    assert_eq!(summary.median_us, 90_000);
+    assert_eq!(summary.p95_us, 120_000);
+    assert_eq!(summary.p99_us, 650_000);
+    assert!(!summary.p99_gated);
+    assert!(check_p95_gate(summary, EVIDENCE_SEARCH_P95_GATE_US).is_ok());
+
+    let mut regressed = vec![90_000u128; 35];
+    regressed.extend([550_000; 5]);
+    let regressed_summary = summarize_latency_us(regressed);
+    assert_eq!(regressed_summary.median_us, 90_000);
+    assert_eq!(regressed_summary.p95_us, 550_000);
+    assert!(check_p95_gate(regressed_summary, EVIDENCE_SEARCH_P95_GATE_US).is_err());
+
+    let samples_200: Vec<u128> = (1..=200).collect();
+    let summary_200 = summarize_latency_us(samples_200);
+    assert_eq!(summary_200.p99_us, 198);
+    assert!(summary_200.p99_gated);
+}
+
+#[test]
+#[should_panic(expected = "at least 40 measured rounds")]
+fn document_latency_gate_rejects_fewer_than_40_rounds() {
+    let _ = summarize_latency_us(vec![90_000u128; 39]);
 }

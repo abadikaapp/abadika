@@ -668,6 +668,21 @@ impl VaultCaptureStore {
         )
     }
 
+    /// Whether a job was ever recorded here. Asking does not create the file.
+    pub fn has_job_file(&self) -> bool {
+        self.root.join(crate::jobs::JOBS_FILE).is_file()
+    }
+
+    /// The background jobs' own encrypted file (MP-JOB-01). Disposable.
+    pub fn open_job_store(&self) -> Result<crate::jobs::JobStore> {
+        crate::jobs::JobStore::open_encrypted(
+            self.root.join(crate::jobs::JOBS_FILE),
+            self.derived_sqlcipher_key(b"jobs/sqlcipher/v1")?,
+            &self.gate,
+            self.lease,
+        )
+    }
+
     pub fn open_document_index(&self) -> Result<DocumentIndex> {
         DocumentIndex::open_encrypted_with_objects(
             self.root.join("document-index.sqlite3"),
@@ -1343,20 +1358,29 @@ impl VaultCaptureStore {
     /// Title history of every chat, or only of `only`, from the catalog alone.
     fn title_histories(
         db: &Connection,
-        only: Option<&str>,
+        only: Option<&[String]>,
     ) -> Result<HashMap<String, TitleHistory>> {
-        let filter = if only.is_some() {
-            "WHERE c.archive_id=?1"
+        // With a list, the chats are found by their keys and nothing else is
+        // read: `+` keeps SQLite from walking the whole counter index instead.
+        let (filter, order) = if only.is_some() {
+            (
+                "WHERE c.archive_id IN (SELECT value FROM json_each(?1))",
+                "+o.publication_counter",
+            )
         } else {
-            "WHERE ?1 IS NULL"
+            ("WHERE ?1 IS NULL", "o.publication_counter")
         };
+        let only = only
+            .map(serde_json::to_string)
+            .transpose()
+            .map_err(|_| IndexError::InvalidQuery)?;
         let mut statement = db.prepare(&format!(
             "SELECT c.archive_id,c.provider,c.conversation_id,c.title,o.origin
              FROM vault_captures c
              JOIN vault_capture_origin o
                ON o.archive_id=c.archive_id AND o.snapshot_id=c.snapshot_id
              {filter}
-             ORDER BY o.publication_counter"
+             ORDER BY {order}"
         ))?;
         let mut rows = statement.query([only])?;
         let mut out: HashMap<String, TitleHistory> = HashMap::new();
@@ -1386,7 +1410,7 @@ impl VaultCaptureStore {
         conversation_id: &str,
         own: &str,
     ) -> Result<String> {
-        Ok(Self::title_histories(db, Some(archive_id))?
+        Ok(Self::title_histories(db, Some(&[archive_id.to_owned()]))?
             .get(archive_id)
             .map_or_else(
                 || own.to_owned(),
@@ -1497,6 +1521,7 @@ impl VaultCaptureStore {
 
     pub fn read(&self, archive_id: &str, revision: Option<&str>) -> Result<Conversation> {
         crate::vault_import::refuse_reentrant_call()?;
+        let _interactive = crate::jobs::interactive();
         self.read_with_checkpoint(archive_id, revision, || {})
     }
 
@@ -1806,6 +1831,7 @@ impl VaultCaptureStore {
     /// Sidebar search remains capped; the FTS reindexer instead requests a
     /// complete cursor-paged inventory from one stable SQLCipher read snapshot.
     pub fn list(&self, query: &str) -> Result<Vec<ConversationSummary>> {
+        let _interactive = crate::jobs::interactive();
         self.list_catalog(query, false)
     }
 
@@ -2017,24 +2043,87 @@ impl VaultCaptureStore {
         &self,
         only: Option<&str>,
     ) -> Result<Vec<crate::ArchiveInventory>> {
+        match only {
+            Some(archive_id) => self.inventory_of(Some(&[archive_id.to_owned()])),
+            None => self.inventory_of(None),
+        }
+    }
+
+    /// The next `limit` chats after `after` in archive id order, for one batch
+    /// of a rebuild (MP-JOB-01): every id of the page, and what the index needs
+    /// for the visible ones. Only their rows are read.
+    pub(crate) fn inventory_page(
+        &self,
+        after: &str,
+        limit: usize,
+    ) -> Result<(Vec<String>, Vec<crate::ArchiveInventory>)> {
+        crate::vault_import::refuse_reentrant_call()?;
+        let _privacy = VaultWriterFence::privacy_reader(&self.root)
+            .map_err(|_| IndexError::InvalidEvidence)?;
+        let ids = {
+            let db = self.connection()?;
+            let mut statement = db.prepare(
+                "SELECT archive_id FROM vault_current_snapshots current
+                 WHERE archive_id>?1
+                   AND NOT EXISTS (
+                       SELECT 1 FROM import_superseded s WHERE s.archive_id=current.archive_id)
+                 ORDER BY archive_id LIMIT ?2",
+            )?;
+            let ids = statement
+                .query_map(params![after, limit as i64], |row| row.get(0))?
+                .collect::<rusqlite::Result<Vec<String>>>()?;
+            ids
+        };
+        let chats = if ids.is_empty() {
+            Vec::new()
+        } else {
+            self.inventory_of(Some(&ids))?
+        };
+        Ok((ids, chats))
+    }
+
+    /// How many chats a rebuild goes through, for its progress.
+    pub(crate) fn inventory_len(&self) -> Result<u64> {
+        crate::vault_import::refuse_reentrant_call()?;
+        let db = self.connection()?;
+        let count: i64 = db.query_row(
+            "SELECT count(*) FROM vault_current_snapshots current
+             WHERE NOT EXISTS (
+                 SELECT 1 FROM import_superseded s WHERE s.archive_id=current.archive_id)",
+            [],
+            |row| row.get(0),
+        )?;
+        Ok(u64::try_from(count).unwrap_or(0))
+    }
+
+    fn inventory_of(&self, only: Option<&[String]>) -> Result<Vec<crate::ArchiveInventory>> {
         crate::vault_import::refuse_reentrant_call()?;
         let _privacy = VaultWriterFence::privacy_reader(&self.root)
             .map_err(|_| IndexError::InvalidEvidence)?;
         let authority = self.open_state_store()?;
         let redacted = Self::redacted_sources(&authority)?;
         let db = self.connection()?;
-        let mut statement = db.prepare(
+        let filter = if only.is_some() {
+            "c.archive_id IN (SELECT value FROM json_each(?1))"
+        } else {
+            "?1 IS NULL"
+        };
+        let mut statement = db.prepare(&format!(
             "SELECT c.archive_id,c.provider,c.conversation_id,current.snapshot_id,c.snapshot_id,
                     c.title
              FROM vault_captures c
              JOIN vault_current_snapshots current ON current.archive_id=c.archive_id
-             WHERE (?1 IS NULL OR c.archive_id=?1)
+             WHERE {filter}
                AND NOT EXISTS (
                    SELECT 1 FROM import_superseded s WHERE s.archive_id=c.archive_id)
-             ORDER BY c.archive_id",
-        )?;
+             ORDER BY c.archive_id"
+        ))?;
         let histories = Self::title_histories(&db, only)?;
-        let mut rows = statement.query([only])?;
+        let wanted = only
+            .map(serde_json::to_string)
+            .transpose()
+            .map_err(|_| IndexError::InvalidQuery)?;
+        let mut rows = statement.query([wanted])?;
         let mut out: Vec<crate::ArchiveInventory> = Vec::new();
         while let Some(row) = rows.next()? {
             let archive_id: String = row.get(0)?;

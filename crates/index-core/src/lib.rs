@@ -60,6 +60,7 @@ pub mod graph_maintenance;
 pub mod graph_query;
 pub mod graphify;
 pub mod inspection;
+pub mod jobs;
 #[cfg(feature = "sqlcipher-preview")]
 pub mod vault_archive;
 #[cfg(feature = "sqlcipher-preview")]
@@ -130,6 +131,8 @@ pub enum IndexError {
     InvalidQuery,
     #[error("stale derived graph generation; retry against the current fence")]
     StaleGeneration,
+    #[error("invalid background job or job transition")]
+    InvalidJob,
 }
 
 impl From<rusqlite::Error> for IndexError {
@@ -156,6 +159,7 @@ impl IndexError {
             Self::Revoked => "MP_INDEX_REVOKED",
             Self::InvalidQuery => "MP_INDEX_INVALID_QUERY",
             Self::StaleGeneration => "MP_INDEX_STALE_GENERATION",
+            Self::InvalidJob => "MP_JOB_INVALID",
         }
     }
 }
@@ -221,6 +225,11 @@ enum IndexPass<'a> {
     One(&'a str),
     /// Start again from the archive.
     Rebuild,
+    /// One batch of a rebuild: read these chats again, leave the others.
+    Batch(&'a [ArchiveInventory]),
+    /// The last step of a rebuild in batches: what `Changed` does, and the
+    /// whole graph again.
+    FinishRebuild,
 }
 
 /// MP-9C: current source authority for index-derived disclosure. The derived
@@ -759,6 +768,72 @@ impl IndexStore {
         self.index(archive, authority, IndexPass::Rebuild, &mut check)
     }
 
+    /// What a rebuild job is about: this index as it is now, the chats the
+    /// archive holds, and how many jobs were recorded before. A new request
+    /// after a finished rebuild is therefore a new input, also when the index
+    /// file was made again and counts its generations from the start.
+    #[cfg(feature = "sqlcipher-preview")]
+    pub fn rebuild_input_hash(
+        &self,
+        archive: &vault_archive::VaultCaptureStore,
+        earlier_jobs: usize,
+    ) -> Result<String> {
+        let generation = self.stats()?.generation;
+        let mut hash = Sha256::new();
+        hash.update(b"index_rebuild/v1");
+        hash.update(generation.to_be_bytes());
+        hash.update((earlier_jobs as u64).to_be_bytes());
+        let mut chats = CaptureArchiveReader::inventory(archive, None)?;
+        chats.sort_by(|a, b| a.archive_id.cmp(&b.archive_id));
+        for chat in chats {
+            hash.update(chat.archive_id.as_bytes());
+            hash.update(chat.current.as_bytes());
+            for snapshot in chat.snapshots {
+                hash.update(snapshot.as_bytes());
+            }
+        }
+        Ok(format!("{:x}", hash.finalize()))
+    }
+
+    /// One step of a rebuild: at most `limit` chats after `checkpoint` (in
+    /// archive id order) are read again and published in one transaction. Its
+    /// cost follows those chats, not the archive. When no chat is left, the
+    /// finishing pass runs over the whole archive and the step says it is done.
+    /// The index is complete between steps, so search goes on meanwhile.
+    ///
+    /// A batch step reports only what it inserted; the counts of the whole
+    /// index come with the finishing step.
+    #[cfg(feature = "sqlcipher-preview")]
+    pub fn rebuild_vault_batch(
+        &self,
+        archive: &vault_archive::VaultCaptureStore,
+        authority: &StateStore,
+        checkpoint: &str,
+        limit: usize,
+        mut check: impl FnMut() -> Result<()>,
+    ) -> Result<(jobs::Step, IndexStats)> {
+        check()?;
+        // Counted once, by the first batch of a job.
+        let total = match checkpoint {
+            "" => Some(archive.inventory_len()?),
+            _ => None,
+        };
+        let (listed, chats) = archive.inventory_page(checkpoint, limit.max(1))?;
+        let pass = if listed.is_empty() {
+            IndexPass::FinishRebuild
+        } else {
+            IndexPass::Batch(&chats)
+        };
+        let stats = self.index(archive, authority, pass, &mut check)?;
+        let step = jobs::Step {
+            checkpoint: listed.last().cloned().unwrap_or_default(),
+            processed: listed.len() as u64,
+            total,
+            done: listed.is_empty(),
+        };
+        Ok((step, stats))
+    }
+
     pub fn rebuild(&self, archive: &ArchiveStore, authority: &StateStore) -> Result<IndexStats> {
         self.rebuild_with_check(archive, authority, || Ok(()))
     }
@@ -782,11 +857,23 @@ impl IndexStore {
         check()?;
         let only = match pass {
             IndexPass::One(archive_id) => Some(archive_id),
-            IndexPass::Changed | IndexPass::Rebuild => None,
+            IndexPass::Changed
+            | IndexPass::Rebuild
+            | IndexPass::Batch(_)
+            | IndexPass::FinishRebuild => None,
         };
         // Acquire/validate the full conversation list before starting a mutation.
-        let inventory = archive.inventory(only)?;
-        let registered = authority.registered_source_ids()?;
+        let inventory = match pass {
+            IndexPass::Batch(chats) => chats.to_vec(),
+            _ => archive.inventory(only)?,
+        };
+        // A batch asks about its own chats only.
+        let registered = match pass {
+            IndexPass::Batch(chats) => {
+                authority.registered_source_ids_among(&source_ids(chats)?)?
+            }
+            _ => authority.registered_source_ids()?,
+        };
         let mut db = self.connection()?;
         let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
         if matches!(pass, IndexPass::Rebuild) {
@@ -801,7 +888,8 @@ impl IndexStore {
         // What is indexed now: (chat, copy) -> shown. Compared with the archive
         // BEFORE anything is decrypted, so an unchanged chat costs no read.
         let mut indexed = BTreeMap::<String, BTreeMap<String, (bool, String)>>::new();
-        {
+        // A batch replaces its own chats' rows below and may prune no other.
+        if !matches!(pass, IndexPass::Batch(_)) {
             let mut statement = tx.prepare(
                 "SELECT source_id,snapshot_id,is_current,title FROM revisions
                  WHERE ?1 IS NULL OR archive_id=?1",
@@ -836,6 +924,12 @@ impl IndexStore {
             let source_id = abadika_state::canonical_source_id(&source)?;
             if !registered.contains(&source_id) {
                 authority.register_source(&source)?;
+            }
+            // Its old rows go and its new rows arrive in this same
+            // transaction, so a search always sees the chat as a whole.
+            if matches!(pass, IndexPass::Batch(_)) {
+                tx.execute("DELETE FROM revisions WHERE source_id=?1", [&source_id])?;
+                changed.insert(source_id.clone());
             }
             let mut known = indexed.remove(&source_id).unwrap_or_default();
             for snapshot_id in &chat.snapshots {
@@ -923,10 +1017,11 @@ impl IndexStore {
                 changed.insert(source_id);
             }
         }
-        if matches!(pass, IndexPass::Rebuild) {
-            graph::refresh_archive_graph(&tx)?;
-        } else {
-            graph::update_archive_graph(&tx, &changed)?;
+        match pass {
+            IndexPass::Rebuild | IndexPass::FinishRebuild => graph::refresh_archive_graph(&tx)?,
+            // Counting the whole graph is left to the finishing pass.
+            IndexPass::Batch(_) => graph::apply_archive_graph_changes(&tx, &changed)?,
+            IndexPass::Changed | IndexPass::One(_) => graph::update_archive_graph(&tx, &changed)?,
         }
         tx.execute(
             "UPDATE index_meta SET value=?1 WHERE key='generation'",
@@ -934,6 +1029,16 @@ impl IndexStore {
         )?;
         check()?;
         tx.commit()?;
+        if matches!(pass, IndexPass::Batch(_)) {
+            // Counting the whole index is not a batch's work.
+            return Ok(IndexStats {
+                sources: 0,
+                revisions: 0,
+                chunks: 0,
+                generation,
+                inserted_revisions: inserted,
+            });
+        }
         stats(&db, inserted)
     }
 
@@ -961,6 +1066,7 @@ impl IndexStore {
         if query.trim().is_empty() || query.len() > 1024 || limit == 0 || limit > 100 {
             return Err(IndexError::InvalidQuery);
         }
+        let _interactive = jobs::interactive();
         let db = self.connection()?;
         assert_projection_current(&db, visible)?;
         let mut statement = db.prepare(
@@ -1047,6 +1153,23 @@ impl IndexStore {
         }
         Ok(out)
     }
+}
+
+/// The source ids of these chats, as `index` registers them.
+fn source_ids(chats: &[ArchiveInventory]) -> Result<Vec<String>> {
+    chats
+        .iter()
+        .map(|chat| {
+            let namespace =
+                namespace_for_provider(&chat.provider).ok_or(IndexError::InvalidEvidence)?;
+            Ok(abadika_state::canonical_source_id(&SourceDescriptor {
+                provider: &chat.provider,
+                source_namespace: namespace,
+                source_kind: "conversation",
+                key: SourceKey::External(&chat.conversation_id),
+            })?)
+        })
+        .collect()
 }
 
 fn stats(db: &Connection, inserted_revisions: i64) -> Result<IndexStats> {

@@ -1,5 +1,7 @@
 # Amendment A — Local clients read every chat, propose topics and curate without grants (owner decisions Y, Z and T)
 
+> **Threat model:** the current one for Abadika 1.0.0 is [docs/security/THREAT-MODEL.md](THREAT-MODEL.md). This document's decisions and status are unchanged.
+
 **Status: ACCEPTED** by the owner on 2026-12-10 (revision 3 at `7005c37`, answer "Ya, terima"). Date: 2026-12-09, revised 2026-12-10 (revision 2 adds decision Z, local read of all chats;
 revision 3 adds decision T, agent-proposed topics and chat lists, and records the owner's answers to Q1, Q2, Q3, Q7 and
 the MP-ADR-006 change). Acceptance and review record: §14. Locks: `mcp-write-authority`, the
