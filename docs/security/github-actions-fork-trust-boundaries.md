@@ -1,6 +1,6 @@
 # MP-GOV-02 — GitHub Actions fork trust-boundary audit
 
-> **Superseded threat model:** For Abadika 1.0.0 as implemented today, see [THREAT-MODEL.md](THREAT-MODEL.md).
+> **Threat model:** the current one for Abadika 1.0.0 is [docs/security/THREAT-MODEL.md](THREAT-MODEL.md). This document's decisions and status are unchanged.
 
 **Audit baseline:** `main` at `efe91155d37d8b1ca0608fe3bd862be311fed004`  
 **Date:** 2026-10-31  

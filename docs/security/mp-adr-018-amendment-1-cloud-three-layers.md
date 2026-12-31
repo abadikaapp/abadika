@@ -1,6 +1,6 @@
 # MP-ADR-018 Amendment 1: the cloud tier reads in three layers
 
-> **Superseded threat model:** For Abadika 1.0.0 as implemented today, see [THREAT-MODEL.md](THREAT-MODEL.md).
+> **Threat model:** the current one for Abadika 1.0.0 is [docs/security/THREAT-MODEL.md](THREAT-MODEL.md). This document's decisions and status are unchanged.
 
 **Status: ACCEPTED by the owner on 2026-12-09** (at the MP-R1-WP09 Gate L run on `61a87fe`, items A1 to A6 included; adopted by the planner, Opus 5.5, on 2026-12-07). Owner direction 2026-12-07. Work package: `MP-R1-WP09` (realign). Lock: `hosted-account`.
 

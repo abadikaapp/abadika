@@ -1,6 +1,6 @@
 # MP-7MCP-01 — Scoped MCP write-authority contract (v3.1)
 
-> **Superseded threat model:** For Abadika 1.0.0 as implemented today, see [THREAT-MODEL.md](THREAT-MODEL.md).
+> **Threat model:** the current one for Abadika 1.0.0 is [docs/security/THREAT-MODEL.md](THREAT-MODEL.md). This document's decisions and status are unchanged.
 
 **Status: PROPOSED; NOT APPROVED; production MCP stays READ-ONLY.**
 Task: MP-7MCP-01 | Lock: mcp-write-authority | Contract v3, 2026-11-08 (v2 earlier the same day; v1: 2026-11-06, baseline main `24648c74f3f59e176974d3878049b882478db69b`).

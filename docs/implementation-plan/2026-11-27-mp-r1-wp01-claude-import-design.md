@@ -1,6 +1,6 @@
 # MP-R1-WP01 — design note: Claude.ai export importer (import trio)
 
-> **Superseded threat model:** For Abadika 1.0.0 as implemented today, see [docs/security/THREAT-MODEL.md](../security/THREAT-MODEL.md).
+> **Threat model:** the current one for Abadika 1.0.0 is [docs/security/THREAT-MODEL.md](../security/THREAT-MODEL.md). This document's decisions and status are unchanged.
 
 Status: design for the claimed work package. Synthetic fixtures only. Not an acceptance claim; only the owner merges.
 

@@ -1,6 +1,6 @@
 # MP-ADR-018 Amendment 2: web apps read every chat except the private ones
 
-> **Superseded threat model:** For Abadika 1.0.0 as implemented today, see [THREAT-MODEL.md](THREAT-MODEL.md).
+> **Threat model:** the current one for Abadika 1.0.0 is [docs/security/THREAT-MODEL.md](THREAT-MODEL.md). This document's decisions and status are unchanged.
 
 **Status: ACCEPTED by the owner on 2026-12-22** (answer "Setuju" to a plain-language summary of the rule and its main risks). Written 2026-12-22 by a planner-class model (Claude Opus 5.6) from the owner's direction of the same day. Work package: `MP-R1-WP09.9`. Lock: `remote-gateway`. It changes no code or live setting by itself.
 

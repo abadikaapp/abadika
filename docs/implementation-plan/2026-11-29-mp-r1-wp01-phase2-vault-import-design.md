@@ -1,6 +1,6 @@
 # MP-R1-WP01 phase 2 — design note: in-app import into the encrypted vault
 
-> **Superseded threat model:** For Abadika 1.0.0 as implemented today, see [docs/security/THREAT-MODEL.md](../security/THREAT-MODEL.md).
+> **Threat model:** the current one for Abadika 1.0.0 is [docs/security/THREAT-MODEL.md](../security/THREAT-MODEL.md). This document's decisions and status are unchanged.
 
 Status: **DESIGN, revision 3** (consolidates two independent reviews; see the review log in §18). Implementation starts from this text. Not acceptance; the owner merges.
 

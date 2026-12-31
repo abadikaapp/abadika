@@ -1,6 +1,6 @@
 # MP-9B cloud implementation checkpoint — 2026-10-25
 
-> **Superseded threat model:** For Abadika 1.0.0 as implemented today, see [docs/security/THREAT-MODEL.md](../security/THREAT-MODEL.md).
+> **Threat model:** the current one for Abadika 1.0.0 is [docs/security/THREAT-MODEL.md](../security/THREAT-MODEL.md). This document's decisions and status are unchanged.
 
 Issue: https://github.com/KaisAbiyyi/mind-place/issues/126
 Draft PR: https://github.com/KaisAbiyyi/mind-place/pull/127

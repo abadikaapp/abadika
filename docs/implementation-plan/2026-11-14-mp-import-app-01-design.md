@@ -1,6 +1,6 @@
 # MP-IMPORT-APP-01 — design note: zip sources and Tauri import commands
 
-> **Superseded threat model:** For Abadika 1.0.0 as implemented today, see [docs/security/THREAT-MODEL.md](../security/THREAT-MODEL.md).
+> **Threat model:** the current one for Abadika 1.0.0 is [docs/security/THREAT-MODEL.md](../security/THREAT-MODEL.md). This document's decisions and status are unchanged.
 
 Status: design for the claimed card. Synthetic fixtures only. Not an acceptance claim.
 
