@@ -13,7 +13,7 @@ const outDir = process.argv[2]
   : path.join(rootDir, "docs", "ui", "evidence", "wp12");
 
 const PAGE_HTML = `<!DOCTYPE html>
-<html lang="en" data-theme="light" data-density="comfortable">
+<html lang="en" data-density="comfortable">
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
@@ -22,6 +22,7 @@ const PAGE_HTML = `<!DOCTYPE html>
   <link rel="stylesheet" href="/src/ui2/ui-kit/primitives.css" />
   <link rel="stylesheet" href="/src/ui2/shell/shell.css" />
   <link rel="stylesheet" href="/src/ui2/connections/connections.css" />
+  <style>body { margin: 0; }</style>
 </head>
 <body>
   <div id="root"></div>
@@ -31,7 +32,6 @@ const PAGE_HTML = `<!DOCTYPE html>
     import { createUi2Pages } from "/src/ui2/shell/pages.ts";
 
     const params = new URLSearchParams(window.location.search);
-    document.documentElement.setAttribute("data-theme", params.get("theme") || "light");
     const hex = (n) => "src:v1:" + n.toString(16).padStart(64, "0");
     const clients = [
       { id: "client:v1:1", display_name: "Claude Code", state: "enabled", policy_revision: 2 },
@@ -120,11 +120,17 @@ const browser = await chromium.launch({
   ...(process.env.CHROMIUM_PATH ? { executablePath: process.env.CHROMIUM_PATH } : {}),
 });
 const written = [];
+const lightShots = new Map();
 try {
   for (const theme of ["light", "dark"]) {
     for (const locale of ["en", "id"]) {
       for (const vp of viewports) {
-        const context = await browser.newContext({ viewport: { width: vp.width, height: vp.height } });
+        // The shell follows the system theme unless a preference says otherwise,
+        // so the theme is set the way the system would set it.
+        const context = await browser.newContext({
+          viewport: { width: vp.width, height: vp.height },
+          colorScheme: theme,
+        });
         const page = await context.newPage();
         const problems = [];
         page.on("pageerror", (error) => problems.push(String(error)));
@@ -138,7 +144,7 @@ try {
         page.on("requestfinished", (request) => pending.delete(request.url()));
         page.on("requestfailed", (request) => pending.delete(request.url()));
         for (const state of ["row", "error"]) {
-          const query = `theme=${theme}&locale=${locale}${state === "error" ? "&folder=missing" : ""}`;
+          const query = `locale=${locale}${state === "error" ? "&folder=missing" : ""}`;
           await page.goto(`${base}?${query}`, { waitUntil: "domcontentloaded", timeout: 120000 });
           const button = page.locator('[data-ui2-control="extension-folder"]');
           await button.waitFor({ timeout: 60000 });
@@ -151,7 +157,12 @@ try {
           }
           await page.locator('[data-ui2-control="extension-folder"]').evaluate((element) => element.scrollIntoView({ block: "center" }));
           const file = `extension-${state}-${theme}-${locale}-${vp.name}.png`;
-          await page.screenshot({ path: path.join(outDir, file) });
+          const shot = await page.screenshot({ path: path.join(outDir, file) });
+          const key = `${state}-${locale}-${vp.name}`;
+          if (theme === "light") lightShots.set(key, shot);
+          else if (lightShots.get(key)?.equals(shot)) {
+            throw new Error(`Dark and light are the same image: ${key}`);
+          }
           written.push(file);
         }
         if (problems.length > 0) {
