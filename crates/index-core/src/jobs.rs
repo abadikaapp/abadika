@@ -394,7 +394,8 @@ pub struct Step {
     pub checkpoint: String,
     /// Items handled by this batch.
     pub processed: u64,
-    pub total: u64,
+    /// Everything there is to do. `None` keeps what the job already has.
+    pub total: Option<u64>,
     pub done: bool,
 }
 
@@ -409,7 +410,7 @@ pub fn drive(
 ) -> Result<()> {
     store.transition(id, JobState::Running, None)?;
     let job = store.job(id)?;
-    let (mut checkpoint, mut processed) = (job.checkpoint, job.processed);
+    let (mut checkpoint, mut processed, mut total) = (job.checkpoint, job.processed, job.total);
     loop {
         make_way();
         // Stops here when someone paused it.
@@ -438,7 +439,8 @@ pub fn drive(
             return store.transition(id, JobState::Done, None);
         }
         checkpoint = step.checkpoint;
-        store.checkpoint(id, &checkpoint, processed, step.total)?;
+        total = step.total.unwrap_or(total);
+        store.checkpoint(id, &checkpoint, processed, total)?;
     }
 }
 
@@ -607,7 +609,7 @@ mod tests {
                 Ok(Step {
                     checkpoint: "d".into(),
                     processed: 2,
-                    total: 5,
+                    total: Some(5),
                     done,
                 })
             },
@@ -640,7 +642,7 @@ mod tests {
                 Ok(Step {
                     checkpoint: "a".into(),
                     processed: 1,
-                    total: 3,
+                    total: Some(3),
                     done: false,
                 })
             },
@@ -669,7 +671,7 @@ mod tests {
                 Ok(Step {
                     checkpoint: "a".into(),
                     processed: 1,
-                    total: 3,
+                    total: Some(3),
                     done: false,
                 })
             },

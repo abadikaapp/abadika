@@ -176,6 +176,35 @@ fn a_rebuild_in_batches_ends_like_a_whole_one() {
 }
 
 #[test]
+fn a_batch_reports_its_own_chats_and_only_the_first_counts_them_all() {
+    let f = fixture(7, 2);
+    let state = f.archive.open_state_store().unwrap();
+    let index = f.archive.open_index_store().unwrap();
+    let step = |checkpoint: &str| {
+        index
+            .rebuild_vault_batch(&f.archive, &state, checkpoint, 3, || Ok(()))
+            .unwrap()
+    };
+    let (first, stats) = step("");
+    assert_eq!(
+        (first.processed, first.total, first.done),
+        (3, Some(7), false)
+    );
+    assert_eq!((stats.inserted_revisions, stats.sources), (3, 0));
+    let (second, _) = step(&first.checkpoint);
+    assert_eq!((second.processed, second.total), (3, None));
+    let (third, _) = step(&second.checkpoint);
+    assert_eq!(third.processed, 1);
+    let (last, stats) = step(&third.checkpoint);
+    assert!(last.done);
+    assert_eq!(
+        (stats.sources, stats.revisions, stats.inserted_revisions),
+        (7, 7, 0)
+    );
+    assert_eq!(f.hits(), 7 * 2);
+}
+
+#[test]
 fn a_rebuild_in_batches_indexes_the_title_archive_shows() {
     let f = fixture(3, 2);
     // A long copy with a wrong name, then a shorter save with the right one:
@@ -444,17 +473,22 @@ fn backups_work_with_a_job_file_and_leave_it_out() {
     VaultOnlineBackup::create(&f.gate, f.lease, &crypto, &root, &online, 1).unwrap();
     let restored = f.home.path().join("restored");
     VaultOnlineBackup::restore(&f.gate, f.lease, &online, &restored, &f.recovery).unwrap();
-    for folder in [online.join("payload"), restored] {
+    for folder in [online.join("payload"), restored.clone()] {
         for entry in fs::read_dir(folder).unwrap() {
             let name = entry.unwrap().file_name().to_string_lossy().into_owned();
             assert!(!name.starts_with(JOBS_FILE), "{name}");
         }
     }
-    // The portable bundle wants closed databases.
-    if !root.join("state.sqlite3-wal").exists() {
-        let portable = f.home.path().join("portable");
-        PortableBackup::create(&f.gate, f.lease, &crypto, &root, &portable, 2).unwrap();
-        assert!(!portable.join("payload").join(JOBS_FILE).exists());
+    // The portable bundle wants closed databases, as the app has them when it
+    // bundles a restored or staged copy. Put job files into that copy.
+    for suffix in ["", "-wal", "-shm", "-journal"] {
+        fs::write(restored.join(format!("{JOBS_FILE}{suffix}")), b"leftover").unwrap();
+    }
+    let portable = f.home.path().join("portable");
+    PortableBackup::create(&f.gate, f.lease, &crypto, &restored, &portable, 2).unwrap();
+    for entry in fs::read_dir(portable.join("payload")).unwrap() {
+        let name = entry.unwrap().file_name().to_string_lossy().into_owned();
+        assert!(!name.starts_with(JOBS_FILE), "{name}");
     }
 }
 
@@ -516,10 +550,10 @@ fn search_time_while_an_import_or_a_rebuild_runs() {
                         if stop.load(Ordering::SeqCst) {
                             return Err(IndexError::Revoked);
                         }
-                        let started = Instant::now();
                         let _privacy = f.archive.disclosure_fence()?;
                         let state = f.archive.open_state_store()?;
                         let index = f.archive.open_index_store()?;
+                        let started = Instant::now();
                         let (step, _) = index.rebuild_vault_batch(
                             &f.archive,
                             &state,
@@ -540,6 +574,32 @@ fn search_time_while_an_import_or_a_rebuild_runs() {
             batches
         });
         // Let the job get going.
+        std::thread::sleep(Duration::from_secs(1));
+        let samples = searches(&f, ROUNDS);
+        stop.store(true, Ordering::SeqCst);
+        (samples, worker.join().unwrap())
+    });
+
+    // The finishing step is the one over the whole archive; a checkpoint after
+    // the last id runs it alone.
+    let stop = AtomicBool::new(false);
+    let (during_finish, finishes) = std::thread::scope(|scope| {
+        let worker = scope.spawn(|| {
+            jobs::background_thread();
+            let mut took = Vec::new();
+            while !stop.load(Ordering::SeqCst) {
+                let _privacy = f.archive.disclosure_fence().unwrap();
+                let state = f.archive.open_state_store().unwrap();
+                let index = f.archive.open_index_store().unwrap();
+                let started = Instant::now();
+                let (step, _) = index
+                    .rebuild_vault_batch(&f.archive, &state, "~", 16, || Ok(()))
+                    .unwrap();
+                assert!(step.done);
+                took.push(started.elapsed());
+            }
+            took
+        });
         std::thread::sleep(Duration::from_secs(1));
         let samples = searches(&f, ROUNDS);
         stop.store(true, Ordering::SeqCst);
@@ -569,6 +629,7 @@ fn search_time_while_an_import_or_a_rebuild_runs() {
     for (name, samples) in [
         ("alone", &alone),
         ("during rebuild job", &during_rebuild),
+        ("during the finishing step", &during_finish),
         ("during import", &during_import),
     ] {
         println!(
@@ -578,4 +639,74 @@ fn search_time_while_an_import_or_a_rebuild_runs() {
         );
     }
     println!("rebuild batches={rebuilds} chats saved during import={imported}");
+    println!(
+        "finishing step: median {:?} over {} runs",
+        median(finishes.clone()),
+        finishes.len()
+    );
+}
+
+/// Total rebuild time, whole against in batches, and what one batch costs.
+#[test]
+#[ignore = "measurement: cargo test --release ... -- --ignored --nocapture"]
+fn rebuild_time_in_batches_against_whole() {
+    let sizes: Vec<usize> = std::env::var("MP_JOB_SCALE_CHATS")
+        .ok()
+        .map(|value| {
+            value
+                .split(',')
+                .filter_map(|size| size.parse().ok())
+                .collect()
+        })
+        .unwrap_or_else(|| vec![750, 3000]);
+    for chats in sizes {
+        let f = fixture(chats, 8);
+        let state = f.archive.open_state_store().unwrap();
+        let index = f.archive.open_index_store().unwrap();
+        let started = Instant::now();
+        index
+            .rebuild_vault_with_check(&f.archive, &state, || Ok(()))
+            .unwrap();
+        let whole = started.elapsed();
+        // What a forgotten chat, a save or a Lock may have to wait for.
+        let one = median(
+            (0..5)
+                .map(|_| {
+                    let started = Instant::now();
+                    index
+                        .rebuild_vault_batch(&f.archive, &state, "", 16, || Ok(()))
+                        .unwrap();
+                    started.elapsed()
+                })
+                .collect(),
+        );
+        let (jobs, id) = f.new_job();
+        let mut limit = 16;
+        let mut batches = 0;
+        let started = Instant::now();
+        jobs::drive(
+            &jobs,
+            id,
+            || {},
+            |checkpoint| {
+                let _privacy = f.archive.disclosure_fence()?;
+                let state = f.archive.open_state_store()?;
+                let index = f.archive.open_index_store()?;
+                let started = Instant::now();
+                let (step, _) =
+                    index.rebuild_vault_batch(&f.archive, &state, checkpoint, limit, || Ok(()))?;
+                limit = jobs::next_batch(limit, started.elapsed());
+                batches += 1;
+                Ok(step)
+            },
+        )
+        .unwrap();
+        let batched = started.elapsed();
+        println!(
+            "chats={chats}: whole {whole:?} ({:?}/chat); in batches {batched:?} ({:?}/chat), \
+             {batches} steps, last limit {limit}; one batch of 16: {one:?}",
+            whole / chats as u32,
+            batched / chats as u32,
+        );
+    }
 }

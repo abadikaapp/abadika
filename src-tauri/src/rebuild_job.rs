@@ -103,9 +103,10 @@ fn work(
             // Lock order: privacy, then the index writer, then SQLite.
             let _privacy = vault.disclosure_fence()?;
             crate::serialized_archive_index_writer(write_gate, security, lease, || {
-                let started = Instant::now();
                 let authority = vault.open_state_store()?;
                 let index = vault.open_index_store()?;
+                // Timed from here: opening costs the same for any batch size.
+                let started = Instant::now();
                 let (step, stats) =
                     index.rebuild_vault_batch(vault, &authority, checkpoint, limit, || {
                         security
