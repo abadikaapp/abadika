@@ -148,7 +148,7 @@ export function createConstellationPage(deps: ConstellationPageDeps): Ui2PageHan
   const truncationEl = doc.createElement("p");
   truncationEl.className = "ui2-field-hint";
   truncationEl.hidden = true;
-  mainCard.body.append(mapHost, listHost, legendEl, truncationEl);
+  mainCard.body.append(truncationEl, mapHost, listHost, legendEl);
 
   const asideHost = doc.createElement("div");
   layoutEl.append(mainCard.element, asideHost);
@@ -325,12 +325,13 @@ export function createConstellationPage(deps: ConstellationPageDeps): Ui2PageHan
       if (focus && !layout?.nodeByKey.has(focus.key)) {
         focus = null;
       }
+      // Show the workspace before measuring canvas bounds so initial fit matches the real viewport.
+      syncUi();
       if (layout) {
         canvasView.setLayout(layout, { preserveCamera: false });
         applyVisibility();
         canvasView.fitAll(true);
       }
-      syncUi();
 
       const wanted = toOpen;
       toOpen = null;

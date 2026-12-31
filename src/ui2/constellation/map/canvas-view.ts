@@ -14,7 +14,7 @@ import {
   type Viewport,
   type ZoomLimits,
 } from "./camera.js";
-import { placeLabels, type ScreenBox } from "./label-placement.js";
+import { boxesIntersect, placeLabels, type ScreenBox } from "./label-placement.js";
 import type { Bounds, LayoutEdge, LayoutNode, MapLayout } from "./layout.js";
 import {
   createPickIndex,
@@ -189,8 +189,11 @@ export function createCanvasMapView(deps: CanvasMapViewDeps): CanvasMapView {
   }
 
   function readPalette(): ThemePalette {
-    const cs = win?.getComputedStyle?.(wrap);
-    const read = (token: string): string => cs?.getPropertyValue(token)?.trim() ?? "";
+    const target = wrap.isConnected ? wrap : doc.documentElement;
+    const cs = win?.getComputedStyle?.(target);
+    const rootCs = target !== doc.documentElement ? win?.getComputedStyle?.(doc.documentElement) : cs;
+    const read = (token: string): string =>
+      cs?.getPropertyValue(token)?.trim() || rootCs?.getPropertyValue(token)?.trim() || "";
     return {
       bg: read("--sunken"),
       surface: read("--surface"),
@@ -345,7 +348,7 @@ export function createCanvasMapView(deps: CanvasMapViewDeps): CanvasMapView {
     ctx: CanvasRenderingContext2D,
     edge: LayoutEdge,
     nodes: readonly LayoutNode[],
-  ): void {
+  ): ScreenBox | null {
     const a = nodes[edge.fromIndex];
     const b = nodes[edge.toIndex];
     const pa = worldToScreen(camera, viewport, a.x, a.y);
@@ -353,7 +356,7 @@ export function createCanvasMapView(deps: CanvasMapViewDeps): CanvasMapView {
     const dx = pb.x - pa.x;
     const dy = pb.y - pa.y;
     const dist = Math.hypot(dx, dy);
-    if (dist < 1) return;
+    if (dist < 1) return null;
     const ux = dx / dist;
     const uy = dy / dist;
     const ra = Math.max(2.5, a.r * camera.zoom);
@@ -393,6 +396,7 @@ export function createCanvasMapView(deps: CanvasMapViewDeps): CanvasMapView {
       const midX = (x1 + x2) / 2 - uy * 10;
       const midY = (y1 + y2) / 2 + ux * 10;
       ctx.font = `500 12px ${palette.font}`;
+      const labelW = measureCached(ctx, label);
       ctx.textAlign = "center";
       ctx.textBaseline = "middle";
       ctx.strokeStyle = palette.bg;
@@ -401,8 +405,16 @@ export function createCanvasMapView(deps: CanvasMapViewDeps): CanvasMapView {
       ctx.strokeText(label, midX, midY);
       ctx.fillStyle = palette.fg;
       ctx.fillText(label, midX, midY);
+      ctx.restore();
+      return {
+        x1: midX - labelW / 2 - 4,
+        y1: midY - 9,
+        x2: midX + labelW / 2 + 4,
+        y2: midY + 9,
+      };
     }
     ctx.restore();
+    return null;
   }
 
   function measureCached(ctx: CanvasRenderingContext2D, text: string): number {
@@ -434,6 +446,7 @@ export function createCanvasMapView(deps: CanvasMapViewDeps): CanvasMapView {
   function draw(): void {
     if (destroyed || !layout || !visibility) return;
     const started = nowMs();
+    if (!palette.bg) palette = readPalette();
     syncCanvasSize();
     const ctx = getCtx();
     if (!ctx) return;
@@ -448,9 +461,22 @@ export function createCanvasMapView(deps: CanvasMapViewDeps): CanvasMapView {
     ctx.fillStyle = palette.bg;
     ctx.fillRect(0, 0, vw, vh);
 
-    // 1. Topic regions & headers.
+    // 1. Topic regions & headers (non-overlapping; prioritized by matched, then active count).
     topicHitTargets = [];
-    const topicReservedBoxes: ScreenBox[] = [];
+    const reservedBoxes: ScreenBox[] = [
+      // Keep note and topic labels clear of the bottom-right zoom controls.
+      { x1: Math.max(0, vw - 176), y1: Math.max(0, vh - 58), x2: vw, y2: vh },
+    ];
+    const headerCandidates: Array<{
+      slug: string;
+      text: string;
+      x: number;
+      y: number;
+      box: ScreenBox;
+      matched: boolean;
+      dimmed: boolean;
+      activeCount: number;
+    }> = [];
     ctx.lineWidth = 1;
     for (let i = 0; i < layout.topics.length; i += 1) {
       const topic = layout.topics[i];
@@ -493,30 +519,53 @@ export function createCanvasMapView(deps: CanvasMapViewDeps): CanvasMapView {
       const headerW = measureCached(ctx, headerText);
       const headerX = Math.max(10 + headerW / 2, Math.min(vw - 10 - headerW / 2, center.x));
       const rawHeaderY = center.y - screenR - 14;
-      const headerY = Math.max(18, Math.min(vh - 18, rawHeaderY));
-      const headerBox: ScreenBox = {
-        x1: headerX - headerW / 2 - 6,
-        y1: headerY - 10,
-        x2: headerX + headerW / 2 + 6,
-        y2: headerY + 10,
-      };
-      // Only draw header when topic center or header is near the viewport.
-      if (rawHeaderY < vh + 60 && center.y + screenR > -40) {
-        ctx.save();
-        ctx.font = `600 13px ${palette.font}`;
-        ctx.textAlign = "center";
-        ctx.textBaseline = "middle";
-        ctx.globalAlpha = topicDimmed ? 0.35 : 0.95;
-        ctx.strokeStyle = palette.bg;
-        ctx.lineWidth = 4;
-        ctx.lineJoin = "round";
-        ctx.strokeText(headerText, headerX, headerY);
-        ctx.fillStyle = topicMatched ? palette.accent : palette.fg;
-        ctx.fillText(headerText, headerX, headerY);
-        ctx.restore();
-        topicHitTargets.push({ slug: topic.slug, box: headerBox });
-        topicReservedBoxes.push(headerBox);
+      // Only pin the header inside the top edge when zoomed inside a large topic;
+      // at far zoom keep the label above its circle so it never sits over dots.
+      const zoomedInsideTopic = screenR > vh * 0.45 && rawHeaderY < 18 && center.y + screenR > 48;
+      const headerY = zoomedInsideTopic ? 18 : rawHeaderY;
+      if (headerY >= 12 && headerY <= vh - 12) {
+        const headerBox: ScreenBox = {
+          x1: headerX - headerW / 2 - 6,
+          y1: headerY - 10,
+          x2: headerX + headerW / 2 + 6,
+          y2: headerY + 10,
+        };
+        headerCandidates.push({
+          slug: topic.slug,
+          text: headerText,
+          x: headerX,
+          y: headerY,
+          box: headerBox,
+          matched: topicMatched,
+          dimmed: topicDimmed,
+          activeCount: topic.activeCount,
+        });
       }
+    }
+
+    headerCandidates.sort(
+      (a, b) =>
+        (b.matched ? 1 : 0) - (a.matched ? 1 : 0) ||
+        (a.dimmed ? 1 : 0) - (b.dimmed ? 1 : 0) ||
+        b.activeCount - a.activeCount,
+    );
+    for (let i = 0; i < headerCandidates.length; i += 1) {
+      const h = headerCandidates[i];
+      if (reservedBoxes.some((b) => boxesIntersect(h.box, b))) continue;
+      ctx.save();
+      ctx.font = `600 13px ${palette.font}`;
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.globalAlpha = h.dimmed ? 0.35 : 0.95;
+      ctx.strokeStyle = palette.bg;
+      ctx.lineWidth = 4;
+      ctx.lineJoin = "round";
+      ctx.strokeText(h.text, h.x, h.y);
+      ctx.fillStyle = h.matched ? palette.accent : palette.fg;
+      ctx.fillText(h.text, h.x, h.y);
+      ctx.restore();
+      topicHitTargets.push({ slug: h.slug, box: h.box });
+      reservedBoxes.push(h.box);
     }
 
     // 2. Base edges (1 device pixel per stroke; capped at 2,000 while moving or hovering >2,000).
@@ -606,7 +655,8 @@ export function createCanvasMapView(deps: CanvasMapViewDeps): CanvasMapView {
       for (const ei of activeEdgeSet) {
         const edge = layout.edges[ei];
         if (vis.mapHidden[edge.fromIndex] || vis.mapHidden[edge.toIndex]) continue;
-        drawActiveEdge(ctx, edge, layout.nodes);
+        const relBox = drawActiveEdge(ctx, edge, layout.nodes);
+        if (relBox) reservedBoxes.push(relBox);
         drawnEdges += 1;
       }
     }
@@ -682,7 +732,7 @@ export function createCanvasMapView(deps: CanvasMapViewDeps): CanvasMapView {
       {
         maxLabels: moving ? 60 : 180,
         fontSizePx: 12,
-        reservedBoxes: topicReservedBoxes,
+        reservedBoxes,
       },
     );
 
@@ -1033,6 +1083,7 @@ export function createCanvasMapView(deps: CanvasMapViewDeps): CanvasMapView {
       layout = nextLayout;
       pickIndex = createPickIndex(nextLayout);
       hoveredKey = null;
+      palette = readPalette();
       syncCanvasSize();
       limits = computeZoomLimits(nextLayout.bounds, viewport);
       invalidateEdgeLayer();

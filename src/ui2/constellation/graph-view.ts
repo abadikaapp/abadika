@@ -126,7 +126,10 @@ export function createListView(deps: ListViewDeps): ListView {
     if (directGroups.size === 0 && secondStep.length === 0) {
       const none = doc.createElement("p");
       none.className = "ui2-field-hint";
-      none.textContent = i18n.t("constellation.focus.noNeighbors");
+      none.textContent =
+        vis.focusNeighbors.size === 0
+          ? i18n.t("constellation.focus.noNeighbors")
+          : i18n.t("constellation.noMatch.body");
       body.append(none);
     } else {
       for (const [groupLabel, groupNodes] of [...directGroups.entries()].sort((a, b) =>

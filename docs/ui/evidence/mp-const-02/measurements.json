@@ -1,0 +1,54 @@
+{
+  "outDir": "D:\\projects\\mind-place\\.claude\\worktrees\\lane-agy-repo\\docs\\ui\\evidence\\mp-const-02",
+  "count": 28,
+  "perf": {
+    "open1200Ms": 253,
+    "panZoom1200": {
+      "samples": 85,
+      "medianMs": 16.7,
+      "p95Ms": 16.8,
+      "p99Ms": 16.8,
+      "maxMs": 16.8,
+      "hoverP95Ms": 16.7
+    },
+    "open5000Ms": 996,
+    "panZoom5000": {
+      "samples": 87,
+      "medianMs": 16.7,
+      "p95Ms": 33.3,
+      "p99Ms": 50.1,
+      "maxMs": 50.1,
+      "hoverP95Ms": 50
+    }
+  },
+  "files": [
+    "map-light-en-wide.png",
+    "map-light-en-laptop.png",
+    "list-light-en-narrow.png",
+    "map-light-en-narrow.png",
+    "map-light-id-wide.png",
+    "map-light-id-laptop.png",
+    "list-light-id-narrow.png",
+    "map-light-id-narrow.png",
+    "map-dark-en-wide.png",
+    "map-dark-en-laptop.png",
+    "list-dark-en-narrow.png",
+    "map-dark-en-narrow.png",
+    "map-dark-id-wide.png",
+    "map-dark-id-laptop.png",
+    "list-dark-id-narrow.png",
+    "map-dark-id-narrow.png",
+    "zoom-far-light-en-wide.png",
+    "zoom-middle-dense-light-en-wide.png",
+    "zoom-close-light-en-wide.png",
+    "search-light-en-wide.png",
+    "aside-light-en-wide.png",
+    "focus-map-light-en-wide.png",
+    "focus-list-light-en-wide.png",
+    "zoom-middle-dense-dark-id-wide.png",
+    "uneven-1000-plus-20x10-light-en-wide.png",
+    "state-cut-nodes-light-en-laptop.png",
+    "state-cut-edges-light-en-laptop.png",
+    "state-empty-light-en-laptop.png"
+  ]
+}

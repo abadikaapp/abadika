@@ -153,7 +153,7 @@
 .ui2-constellation-map {
   position: relative;
   width: 100%;
-  height: clamp(420px, 64vh, 760px);
+  height: clamp(380px, 56vh, 680px);
   overflow: hidden;
   border-radius: var(--r-sm);
   background: var(--sunken);
