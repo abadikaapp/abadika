@@ -1,5 +1,4 @@
 {
-  "outDir": "D:\\projects\\mind-place\\.claude\\worktrees\\epic-haibt-4aa621\\docs\\ui\\evidence\\mp-const-02",
   "count": 27,
   "viewportFit": {
     "wide": {
@@ -46,22 +45,22 @@
   },
   "perf": {
     "panZoom1200": {
-      "samples": 85,
+      "samples": 79,
       "medianMs": 16.7,
       "p95Ms": 16.8,
       "p99Ms": 16.8,
       "maxMs": 16.8
     },
-    "open5000Ms": 1580,
+    "open5000Ms": 951,
     "panZoom5000": {
-      "samples": 89,
+      "samples": 85,
       "medianMs": 16.7,
       "p95Ms": 16.7,
-      "p99Ms": 33.4,
-      "maxMs": 33.4
+      "p99Ms": 16.8,
+      "maxMs": 16.8
     },
     "hover5000": {
-      "samples": 351,
+      "samples": 350,
       "medianMs": 16.7,
       "p95Ms": 16.8,
       "maxMs": 16.8

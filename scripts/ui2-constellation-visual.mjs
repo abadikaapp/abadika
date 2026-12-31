@@ -676,6 +676,6 @@ try {
   await server.close();
 }
 
-const report = { outDir, count: written.length, viewportFit, layoutMetrics, perf, files: written };
+const report = { count: written.length, viewportFit, layoutMetrics, perf, files: written };
 fs.writeFileSync(path.join(outDir, "measurements.json"), JSON.stringify(report, null, 2) + "\n");
 console.log(JSON.stringify(report, null, 2));

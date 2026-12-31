@@ -1,6 +1,6 @@
 import { findSubTopics, titleLevels, wrapWords } from "../src/ui2/constellation/map/titles.js";
 import { computeFocusArrangement } from "../src/ui2/constellation/map/focus-layout.js";
-import { planFocusTitles, planTitles, SUB_TITLE_GAP } from "../src/ui2/constellation/map/title-plan.js";
+import { planFocusTitles, planTitles, QUIET_DOT, quietDots, SUB_TITLE_GAP, type PlannedTitle } from "../src/ui2/constellation/map/title-plan.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { ConstellationGraph, CuratedKind, GraphEdge, GraphNode } from "../src/ui2/constellation/types.js";
@@ -921,4 +921,24 @@ test("topics nestle: their discs fill at least 55% of the map's box", () => {
   const discs = layout.topics.reduce((sum, t) => sum + Math.PI * t.radius ** 2, 0);
   const cover = discs / ((maxX - minX) * (maxY - minY));
   assert.ok(cover >= 0.55, `cover ${cover.toFixed(2)}`);
+});
+
+test("a dot that a sub-topic title touches is faded as a whole", () => {
+  const title = {
+    kind: "group",
+    lines: ["abcdefghij"],
+    size: 16,
+    weight: 600,
+    x: 100,
+    y: 50,
+    lineHeight: 20,
+    align: "center",
+    alpha: 1,
+  } as PlannedTitle;
+  const measure = (text: string) => text.length * 10;
+  const quiet = quietDots([title], measure);
+  assert.equal(quiet(100, 50, 6), QUIET_DOT, "behind the letters");
+  assert.equal(quiet(100, 64, 6), QUIET_DOT, "sticking out below the letters");
+  assert.equal(quiet(100, 90, 6), 1, "clear of the letters");
+  assert.equal(quietDots([{ ...title, kind: "note" }], measure)(100, 50, 6), 1);
 });

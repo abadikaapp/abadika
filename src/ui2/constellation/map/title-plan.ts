@@ -349,3 +349,35 @@ export function planFocusTitles(input: {
   }
   return out;
 }
+
+/** How strongly a dot under a sub-topic title is still drawn. */
+export const QUIET_DOT = 0.28;
+/** Dots this close to the letters already start to fade, so that it never jumps. */
+const QUIET_REACH = 4;
+
+/**
+ * Sub-topic titles clear only the lines behind their letters. A dot they touch is
+ * drawn whole, never cut, and quieter as a whole. Returns the strength for a dot.
+ */
+export function quietDots(titles: readonly PlannedTitle[], measure: Measure): (x: number, y: number, radius: number) => number {
+  const lines: Array<ScreenBox & { alpha: number }> = [];
+  for (const title of titles) {
+    if (title.kind !== "group") continue;
+    title.lines.forEach((line, i) => {
+      const width = measure(line, title.size, title.weight);
+      const x1 = title.align === "left" ? title.x : title.align === "right" ? title.x - width : title.x - width / 2;
+      const y = title.y + title.lineHeight * i;
+      lines.push({ x1, y1: y - title.size * 0.6, x2: x1 + width, y2: y + title.size * 0.6, alpha: title.alpha });
+    });
+  }
+  return (x, y, radius) => {
+    let strength = 1;
+    for (const line of lines) {
+      const gap = Math.hypot(Math.max(line.x1 - x, 0, x - line.x2), Math.max(line.y1 - y, 0, y - line.y2)) - radius;
+      if (gap >= QUIET_REACH) continue;
+      const touch = Math.min(1, 1 - gap / QUIET_REACH);
+      strength = Math.min(strength, 1 - (1 - QUIET_DOT) * touch * Math.min(1, line.alpha));
+    }
+    return strength;
+  };
+}

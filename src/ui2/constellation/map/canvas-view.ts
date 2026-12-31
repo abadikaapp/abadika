@@ -17,7 +17,7 @@ import {
 } from "./camera.js";
 import { computeFocusArrangement, type FocusArrangement } from "./focus-layout.js";
 import { boxesIntersect, placeLabels, type ScreenBox } from "./label-placement.js";
-import { noteTitle, planFocusTitles, planTitles, type Measure, type PlannedTitle } from "./title-plan.js";
+import { noteTitle, planFocusTitles, planTitles, quietDots, type Measure, type PlannedTitle } from "./title-plan.js";
 import {
   dotScreenRadius,
   type Bounds,
@@ -747,6 +747,25 @@ export function createCanvasMapView(deps: CanvasMapViewDeps): CanvasMapView {
     );
   }
 
+  /**
+   * The lines behind a sub-topic title's letters. Drawn before the stars, so that the
+   * title never cuts a star into slices.
+   */
+  function drawTitleBacking(ctx: CanvasRenderingContext2D, title: PlannedTitle, alpha: number): void {
+    ctx.save();
+    ctx.textAlign = title.align;
+    ctx.textBaseline = "middle";
+    ctx.lineJoin = "round";
+    ctx.strokeStyle = palette.bg;
+    ctx.font = `${title.weight} ${title.size}px ${palette.font}`;
+    for (const [width, strength] of [[9, 0.45], [4, 1]]) {
+      ctx.globalAlpha = alpha * strength;
+      ctx.lineWidth = width;
+      title.lines.forEach((line, i) => ctx.strokeText(line, title.x, title.y + title.lineHeight * i));
+    }
+    ctx.restore();
+  }
+
   function drawTitle(ctx: CanvasRenderingContext2D, title: PlannedTitle, alpha: number): void {
     const { box } = title;
     ctx.save();
@@ -766,18 +785,13 @@ export function createCanvasMapView(deps: CanvasMapViewDeps): CanvasMapView {
     }
     ctx.font = `${title.weight} ${title.size}px ${palette.font}`;
     const lineY = (i: number): number => title.y + title.lineHeight * i;
-    if (title.kind === "group") {
-      // Stars fade only right behind the letters.
-      ctx.globalAlpha = alpha * 0.45;
-      ctx.lineWidth = 9;
-      title.lines.forEach((line, i) => ctx.strokeText(line, title.x, lineY(i)));
-    }
     ctx.globalAlpha = alpha;
     ctx.lineWidth = title.kind === "note" && title.priority > 0 ? 3.5 : 4;
     const loud = title.kind === "topic" || title.priority === 0 || title.size > 14.5;
     ctx.fillStyle = title.kind === "topic" && title.priority === 1 ? palette.accent : loud ? palette.fg : palette.fg2;
     title.lines.forEach((line, i) => {
-      ctx.strokeText(line, title.x, lineY(i));
+      // A sub-topic title already has its backing under the stars.
+      if (title.kind !== "group") ctx.strokeText(line, title.x, lineY(i));
       ctx.fillText(line, title.x, lineY(i));
     });
     if (title.count) {
@@ -1207,6 +1221,15 @@ export function createCanvasMapView(deps: CanvasMapViewDeps): CanvasMapView {
     const nodeDim = (i: number): number =>
       vis.mapDimmed[i] === 1 ? 0.16 : soft && !vis.activeNeighborSet.has(i) ? 0.5 : 1;
 
+    for (const title of titles) {
+      if (title.kind === "group") drawTitleBacking(ctx, title, contentAlpha * title.alpha);
+    }
+    const quiet = quietDots(titles, measure);
+    const underTitle = (node: LayoutNode): number => {
+      const pt = worldToScreen(camera, viewport, node.x, node.y);
+      return quiet(pt.x, pt.y, dotScreenRadius(node.r, camera.zoom));
+    };
+
     // 3. Star light: stronger for notes with more links.
     const glow = ensureGlowSprite();
     if (glow) {
@@ -1215,7 +1238,7 @@ export function createCanvasMapView(deps: CanvasMapViewDeps): CanvasMapView {
       const least = moving && map.nodes.length > 2_500 ? 8 : palette.isDark ? 2 : 4;
       for (let i = 0; i < map.nodes.length; i += 1) {
         if (vis.mapHidden[i] || map.nodes[i].degree < least) continue;
-        drawGlow(ctx, glow, map.nodes[i], contentAlpha * nodeDim(i));
+        drawGlow(ctx, glow, map.nodes[i], contentAlpha * nodeDim(i) * underTitle(map.nodes[i]));
       }
       ctx.restore();
     }
@@ -1237,7 +1260,8 @@ export function createCanvasMapView(deps: CanvasMapViewDeps): CanvasMapView {
       const selected = i === vis.activeEdgeNodeIndex;
       const highlighted = vis.mapHighlighted[i] === 1;
       const own = node.degree === 0 && !highlighted && !selected ? node.brightness : 1;
-      drawDot(ctx, node, contentAlpha * own * nodeDim(i), {
+      const under = selected || highlighted ? 1 : underTitle(node);
+      drawDot(ctx, node, contentAlpha * own * nodeDim(i) * under, {
         selected,
         hovered: false,
         highlighted,
