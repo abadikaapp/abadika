@@ -56,6 +56,7 @@ interface ProgressViewEls {
   phase: HTMLParagraphElement;
   tag: HTMLSpanElement;
   file: HTMLParagraphElement;
+  runNote: HTMLParagraphElement;
   stop: HTMLButtonElement;
 }
 
@@ -266,9 +267,10 @@ export function createImportDialog(deps: ImportDialogDeps): ImportDialogHandle {
 
   function syncProgressView(): void {
     if (!progressEls) return;
-    const { phase, tag, file, stop } = progressEls;
+    const { phase, tag, file, runNote, stop } = progressEls;
     const cancelling = run === "cancelling";
     stop.disabled = cancelling;
+    runNote.hidden = cancelling;
     const nextPhase = cancelling
       ? i18n.t("imp.stopping")
       : lastProgress
@@ -725,14 +727,16 @@ export function createImportDialog(deps: ImportDialogDeps): ImportDialogHandle {
       const fileLine = note("");
       fileLine.dataset.ui2ImportProgressFile = "";
       fileLine.hidden = true;
+      const runNote = note(i18n.t("imp.runNote"));
+      runNote.dataset.ui2ImportRunNote = "";
       const stop = createUi2Button(doc, {
         label: i18n.t("imp.stop"),
         disabled: run === "cancelling",
         onClick: () => { void cancelRun(); },
       });
-      progressEls = { phase: status, tag, file: fileLine, stop };
+      progressEls = { phase: status, tag, file: fileLine, runNote, stop };
       syncProgressView();
-      body.append(row, fileLine, note(i18n.t("imp.runNote")));
+      body.append(row, fileLine, runNote);
       footer.append(stop);
       return;
     }

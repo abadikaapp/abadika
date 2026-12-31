@@ -1434,24 +1434,31 @@ test("Stopping stays visible when more events arrive, and failure ignores late e
   await r.settle();
 
   const dlg = dialogEl(r);
+  const runNote = () => dlg.querySelector<HTMLElement>("[data-ui2-import-run-note]")!;
   channel.emit({ phase: "publishing", done: 400, total: 1000, file: 2, files: 3 });
   assert.equal(dlg.querySelector('[role="status"]')?.textContent, "Saving chats");
+  assert.equal(runNote().hidden, false);
 
-  // Click Stop: "Stopping…" appears and stays visible even if another event arrives.
+  // Click Stop: "Stopping…" appears, the "keeps going" note hides in place, and both stay that way on later events.
+  const runNoteBefore = runNote();
   dialogButton(r, "Stop import")!.click();
   await r.settle();
   assert.equal(dlg.querySelector('[role="status"]')?.textContent, "Stopping…");
   assert.equal(dialogButton(r, "Stop import")!.disabled, true);
   assert.equal(dlg.querySelector<HTMLElement>("[data-ui2-import-progress-tag]")?.hidden, true);
+  assert.equal(runNote(), runNoteBefore, "runNote hides in place without rebuilding");
+  assert.equal(runNote().hidden, true);
   channel.emit({ phase: "publishing", done: 500, total: 1000, file: 2, files: 3 });
   assert.equal(dlg.querySelector('[role="status"]')?.textContent, "Stopping…");
   assert.equal(dlg.querySelector<HTMLElement>("[data-ui2-import-progress-tag]")?.hidden, true);
+  assert.equal(runNote().hidden, true);
 
-  // Closing and reopening while stopping still shows "Stopping…".
+  // Closing and reopening while stopping still shows "Stopping…" and keeps the note hidden.
   r.key(dlg, "Escape");
   r.button("Import")!.click();
   assert.equal(dlg.querySelector('[role="status"]')?.textContent, "Stopping…");
   assert.equal(dialogButton(r, "Stop import")!.disabled, true);
+  assert.equal(runNote().hidden, true);
 
   // Rejecting with a storage failure shows the failure screen and ignores late events.
   fail(new Error("E_STORAGE_IO: disk full"));

@@ -2954,10 +2954,22 @@ mod tests {
             assert_eq!(ev.file, None);
             assert_eq!(ev.files, None);
             let json = serde_json::to_string(ev).unwrap();
-            assert!(!json.contains("\"file\""), "{json}");
-            assert!(!json.contains("\"files\""), "{json}");
-            assert!(!json.contains("single-secret-export"), "{json}");
-            assert!(!json.contains(secret_title), "{json}");
+            assert!(
+                !json.contains("\"file\""),
+                "single-file event included file index"
+            );
+            assert!(
+                !json.contains("\"files\""),
+                "single-file event included file total"
+            );
+            assert!(
+                !json.contains("single-secret-export"),
+                "single-file event included filename"
+            );
+            assert!(
+                !json.contains(secret_title),
+                "single-file event included conversation text"
+            );
         }
 
         // 2. Single-file batch: still omits file/files.
@@ -3047,7 +3059,7 @@ mod tests {
                 keys.is_subset(&std::collections::BTreeSet::from([
                     "phase", "done", "total", "file", "files",
                 ])),
-                "unexpected keys in ProgressEvent: {keys:?}"
+                "unexpected keys in ProgressEvent"
             );
             let json = value.to_string();
             for forbidden in [
@@ -3057,7 +3069,10 @@ mod tests {
                 "conversations.json",
                 secret_title,
             ] {
-                assert!(!json.contains(forbidden), "{json} leaked {forbidden}");
+                assert!(
+                    !json.contains(forbidden),
+                    "batch event included non-count text"
+                );
             }
         }
     }
