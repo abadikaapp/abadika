@@ -357,6 +357,13 @@ Their scope is in section 6 of the plan (WP13: section 5). These lines make "don
 - [ ] A failed start is shown and does not stop the unlock. Sharing that was off stays off.
 - [ ] 30 minutes, longer and off each work with a test clock. Sleep always locks. Existing people keep 30 minutes.
 
+**WP50, long work keeps its status**
+
+- [ ] For indexing, backup and import: start, leave the page, come back while it runs and again after it ended. The page shows the truth each time, for success and for failure.
+- [ ] After a restart a folder shows its files, skipped files and time of the last index. The text indexed before the update can still be searched.
+- [ ] Two starts for one folder give one scan. **Pause** works after coming back.
+- [ ] Locked: the new commands answer nothing. The page shows no path, ID or raw error.
+
 **WP36, large folders**
 
 - [ ] 50,000 entries index within 5 minutes with a progress bar and can be stopped (*target*).

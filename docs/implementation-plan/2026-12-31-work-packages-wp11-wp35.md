@@ -1,4 +1,4 @@
-# Work packages WP11 to WP49 (owner decisions 2026-12-31 and 2027-01-01)
+# Work packages WP11 to WP50 (owner decisions 2026-12-31 and 2027-01-01)
 
 **Authority.** On 2026-12-31 the owner dropped "Release 1", "Release 2" and so on as planning units
 and approved one ordered list of work packages. This file sets the order of work. It replaces the
@@ -15,7 +15,7 @@ the order of work. The file keeps its old name so links still work.
 
 **Update, 2027-01-01.** The owner made the living Constellation, including full customisation, the main sprint.
 Writing notes from Claude and Gemini on the web, and automatic import from Claude Code, Codex and Antigravity,
-run beside it with high priority. WP43 to WP49 are new, WP19 and WP22 are wider, WP17 is absorbed, and section 3
+run beside it with high priority. WP43 to WP50 are new, WP19 and WP22 are wider, WP17 is absorbed, and section 3
 is new. Strict scope and checks: [the briefs](2027-01-01-briefs-living-constellation.md). How the map must look:
 [the visual reference](../ui/evidence/living-constellation/README.md).
 
@@ -23,7 +23,7 @@ Planner: Claude Opus 5.6.
 
 ## 1. How the list works
 
-- **IDs.** The task ID is `MP-WP11` to `MP-WP49`; "WP11" is the short form. `MPW-WPxx` is a different
+- **IDs.** The task ID is `MP-WP11` to `MP-WP50`; "WP11" is the short form. `MPW-WPxx` is a different
   list, for Mind Place Workstation. WP01 to WP10 are the old `MP-R1-WP01` to `MP-R1-WP10`, shipped in
   1.0.0. A number is only a name: it never changes and gives no order. Section 3 gives the order and
   the "Waits for" column gives the dependencies.
@@ -61,7 +61,7 @@ Planner: Claude Opus 5.6.
 | WP13 | Sharing comes back on after unlock; idle lock becomes a setting | rest of MP-R1-FIX-04 | WP12 (in `dev`) | IR |
 | WP14 | Link counts ignore forgotten chats. **Already done:** PR 310, reviewed, shipped in 1.0.0 | step 0 of MP-CONST-02 | done | IR |
 | WP15 | Import progress | MP-R2-FIX-01 | none | self |
-| WP36 | Large folders can be indexed | owner report 2026-12-31 | none | IR |
+| WP36 | Large folders can be indexed | owner report 2026-12-31 | WP50 part a | IR |
 | **Connecting** | | | | |
 | WP37 | Connect a local AI app, with its skill, in one click | owner report 2026-12-31 | WP13 | IR |
 | WP38 | Step-by-step connection guide inside the app, local and web | owner report 2026-12-31 | WP37 | self |
@@ -77,6 +77,7 @@ Planner: Claude Opus 5.6.
 | WP46 | Looks: recipes, then own code in a sealed frame | owner 2027-01-01 | WP44; part b also an ADR | IR |
 | WP47 | Live AI activity | owner 2027-01-01 | WP44 | IR |
 | WP49 | Files on the map and as evidence | owner 2027-01-01 | WP36, WP44, WP48 | IR |
+| WP50 | Long work keeps its status when you leave the page | owner report 2027-01-01 | none | IR |
 | **Context and notes** | | | | |
 | WP45 | An AI knows the context | owner 2027-01-01 | none | IR |
 | WP48 | Notes while you talk, local apps first | owner 2027-01-01 | WP45, the WP21 ADR | IR |
@@ -130,22 +131,23 @@ higher one goes first.
 | 7 | WP22 Claude and Gemini on the web can write | The web cannot write at all today |
 | 8 | WP23 Proof in the real web apps | |
 | 9 | WP19 Sessions from Claude Code, Codex and Antigravity | Needed to learn rules and changes of plan from real work |
-| 10 | WP36 Large folders | A promised feature fails |
-| 11 | WP13 Sharing after unlock, idle lock | Without it a connection stops after each lock |
+| 10 | WP50 Long work keeps its status | Small; today a failed backup can go unnoticed. WP36 needs it for its progress |
+| 11 | WP36 Large folders | A promised feature fails |
+| 12 | WP13 Sharing after unlock, idle lock | Without it a connection stops after each lock |
 | | **Next** | |
-| 12 | WP37 One-click connect | |
-| 13 | WP47 Live AI activity | |
-| 14 | WP39 Probe for web access without Tailscale, Portal included | |
-| 15 | WP38 Guide in the app | |
-| 16 | WP40 Built-in web access | |
-| 17 | WP49 Files on the map | |
-| 18 | WP26 Deleted data does not come back from a backup | Weighs more once sessions are saved too |
-| 19 | WP41 Detailed search in Archive | |
-| 20 | WP42 Own name and app palettes | |
+| 13 | WP37 One-click connect | |
+| 14 | WP47 Live AI activity | |
+| 15 | WP39 Probe for web access without Tailscale, Portal included | |
+| 16 | WP38 Guide in the app | |
+| 17 | WP40 Built-in web access | |
+| 18 | WP49 Files on the map | |
+| 19 | WP26 Deleted data does not come back from a backup | Weighs more once sessions are saved too |
+| 20 | WP41 Detailed search in Archive | |
+| 21 | WP42 Own name and app palettes | |
 | | **Later** | |
-| 21 | WP18, then WP20 | |
-| 22 | WP27 to WP30 | Workstation, as an optional part of Abadika |
-| 23 | WP32 to WP35 | WP48 already covers a part of WP32 and WP35; trim them before they start |
+| 22 | WP18, then WP20 | |
+| 23 | WP27 to WP30 | Workstation, as an optional part of Abadika |
+| 24 | WP32 to WP35 | WP48 already covers a part of WP32 and WP35; trim them before they start |
 
 ### Lanes
 
@@ -156,7 +158,7 @@ One writer per lane at a time. Packages in different lanes may run together.
 | **A. Map** (main) | WP43, WP44, WP46, WP47, map part of WP49 | `src/ui2/constellation`, `living_map_commands.rs` |
 | **B. Context and writing** | WP45, WP21 ADR, WP48, WP22, WP23 | `integration-core` tools, `state-core`, the write part of the gateway, `extension` |
 | **C. Connections and Settings** | WP13, WP37, WP38, WP40, WP42 | Connections and Settings pages, sharing start and stop |
-| **D. Folders** | WP36, file part of WP49 | `document-core`, `document_scanner.rs`, Sources page |
+| **D. Folders** | WP50, WP36, file part of WP49 | `document-core`, `document_scanner.rs`, Sources page |
 | **E. Agent sessions** | WP19 (19a, then 19b and 19c together, then 19d), then WP41 | `archive-core` importers, `vault_archive.rs`, Archive page |
 | **Probe** | WP39 | Nothing in the product |
 
@@ -164,25 +166,27 @@ One writer per lane at a time. Packages in different lanes may run together.
 
 | Wave | Together | Starts when |
 | --- | --- | --- |
-| 1 | **WP43**, WP45, WP19 design note and 19a, WP36, WP13 | Now |
+| 1 | **WP43**, WP45, WP19 design note and 19a, WP50 then WP36, WP13 | Now |
 | 2 | **WP44**, WP48, WP19b and 19c, WP37 | Each when its own "Waits for" is met |
 | 3 | **WP46**, WP22, WP19d, WP38, WP49 file part | The same |
 | 4 | **WP47**, WP23, WP40, WP49 map part, WP41, WP42, WP26 | The same |
 
 - **At most five packages at once.** There is one reviewer and one computer for the heavy tests. With fewer
-  agents: WP43 first, then WP45, then WP19, then WP36 and WP13.
+  agents: WP43 first, then WP45, then WP19, then WP50 with WP36, and WP13.
 - **If lane A is stuck, it gets the free agent.** A side package never delays the main sprint.
 - **Where lanes meet.** `src-tauri/src/main.rs` gets registration lines only. WP43 and WP44 read chats and notes through new
   read-only modules, so they do not edit `vault_archive.rs` (lane E) or the note format (lane B). In `integration-core`, WP46 (its one
   tool) and WP47 (its signal) hand their part to lane B or merge after it. The second PR to merge rebases and
   runs its checks again.
+- **WP50 touches two pages of other lanes.** Part b edits the backup dialog (lane C) and part c the import dialog (lane E). Each is a
+  small PR of its own; the other lane rebases on it.
 - **One change of the note format.** WP48 makes it for WP44, WP19 and WP49 too, so people get one migration, not four.
 - **`dev` can ship on any day.** Half-built parts are not reachable in a normal build.
 
 ### The next large version
 
 Fit to ship when WP43, WP44, WP45 and part a of WP46 are done, with the checks in the briefs. Whatever else is
-finished in `dev` goes with it. WP36 and WP13 may ship earlier in a small version.
+finished in `dev` goes with it. WP50, WP36 and WP13 may ship earlier in a small version.
 
 ### What only the owner can do
 
@@ -201,7 +205,7 @@ Decided on 2027-01-01: web apps may read agent sessions like any other chat, onc
 | WP19, WP43 to WP49, the WP21 ADR, WP22, WP23 | [the briefs of 2027-01-01](2027-01-01-briefs-living-constellation.md) |
 | Look and motion of the map | [visual reference](../ui/evidence/living-constellation/README.md) with twelve pictures |
 | Why it is designed this way | [design](2027-01-01-living-constellation-design.md) |
-| WP13, WP36 to WP42 | scope in sections 5 and 6 below; checks in the briefs of 2027-01-01 |
+| WP13, WP36 to WP42, WP50 | scope in sections 5 and 6 below; checks in the briefs of 2027-01-01 |
 | WP16 | [PR 309](https://github.com/abadikaapp/abadika/pull/309), Constellation stage 1 plan |
 | Security checks for WP22 and WP23 | [PR 270](https://github.com/abadikaapp/abadika/pull/270), `2026-12-22-release-2-remote-write-spec.md` |
 | WP26 | PR 270, `2026-12-22-trust-gate-plan.md` |
@@ -264,6 +268,40 @@ Every UI change ships in English and Indonesian and follows the UI work rules in
 
 Code facts below were read on `dev` at `e7a66002`.
 
+### WP50: long work keeps its status
+
+Reported by the owner on 2027-01-01: index a folder, open another page, come back to Sources, and it says "Index
+status is not known yet". Found by reading the code; not yet reproduced in a test.
+
+**Cause.** The shell destroys a page when the owner leaves it (`src/ui2/shell/shell.ts`). Sources keeps "indexing", the
+result and "paused" only in that page (`known` in `src/ui2/sources/page.ts`), and `list_document_roots` returns no index
+information. The indexing itself goes on. What the owner sees afterwards is wrong in three ways:
+
+- a finished folder looks as if it was never indexed, also after a restart of the app;
+- a folder that is still being indexed offers **Index now** again, so the same work can be started twice;
+- **Pause** is gone while the check every 5 minutes still runs.
+
+**The same mistake in two more places.** Leave Settings during a backup and its result is never shown, **also when it
+failed**. Leave Archive during an import and the progress, **Stop** and the result are gone while the import goes on.
+**Rebuild search** does it right: the engine holds the status (`search_state.rs`) and the page asks for it. Copy that.
+
+- **Rule.** Work that can take longer than a few seconds has its status in the engine. A page only shows it. Closing or
+  leaving a page changes nothing about the work or what is known about it.
+- **Part a, Sources.** One read command gives for each folder: never indexed, indexing, ready, incomplete or failed; the
+  number of files and of skipped files; when it finished; and whether changes are being checked or paused. The last
+  result survives a restart. A second start for a folder that is being indexed joins the first one.
+- **Part b, backup.** Coming back shows that it runs, or how it ended. A failed backup stays visible until the owner has
+  seen it. A second backup cannot start beside it.
+- **Part c, import.** Coming back shows the progress and **Stop**, and afterwards the result.
+- The status is kept with the rebuildable index, never in the raw archive, and adding it must not throw away the text
+  that is already indexed (today a new `SCHEMA_VERSION` in `documents.rs` empties that index).
+- After a lock the page says that changes are not being checked, because the check stops at every lock. Whether it
+  should start again after unlock belongs to WP13.
+- Folder names only, as today: no paths, IDs or raw errors on the page. Nothing about folders, backups or imports is
+  readable before unlock.
+
+Three small PRs, in this order. Locks: `folder-authority` for part a, `backup` for part b.
+
 ### WP36: large folders
 
 **Cause, measured.** `document_scanner.rs` stops the whole folder at 10,000 entries. It counts every entry,
@@ -280,7 +318,7 @@ folder where an agent is working.
 - A file that changes or cannot be read is skipped and tried again later. It does not stop the others.
 - When a limit is still reached, keep what was read, call it incomplete, and say which limit in plain words.
   An incomplete list must never be treated as proof that the missing files were deleted.
-- Show progress. Use the WP31 job kernel if it fits without a new design.
+- Show progress, with the status from WP50. Use the WP31 job kernel if it fits without a new design.
 - Choose new limits by measuring time, memory and storage. **Backup accepts at most 100,000 stored files**
   (`vault_backup.rs`, `vault_online_backup.rs`), so indexing must not be able to make a backup fail.
 
@@ -391,7 +429,7 @@ PR. Components still use tokens only.
 
 ## 7. What can start
 
-WP43, WP45, WP36, WP13 and the WP19 design note can start now. WP39 can start with reading and a test plan;
+WP43, WP45, WP50, WP13 and the WP19 design note can start now; WP36 follows part a of WP50. WP39 can start with reading and a test plan;
 running a tunnel program needs the owner's OK. Everything else follows the "Waits for" column.
 
 WP18, WP20, WP26 to WP30 and WP32 to WP35 keep the specs named in section 4. They get a strict brief like the
