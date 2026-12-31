@@ -141,7 +141,7 @@ It decides, and the owner accepts:
 5. Which apps: Claude and Gemini. ChatGPT stays `DEFERRED`.
 6. What stays closed on the web: bulk curation, publishing staged work, deleting, moving, and every other write tool.
 
-**The owner's probe comes first** (kit and guide are in `scripts/write-probe/` on `dev`). If Claude passes 5 of 5, WP22 may start. Gemini may refuse the test
+**The owner's probe comes first** (kit and guide are in `scripts/write-probe/` on `dev`). The short steps for the owner are in `scripts/write-probe/RUNBOOK.id.md`. If Claude passes 5 of 5, WP22 may start. Gemini may refuse the test
 server because it has no sign-in. That is a limit of the kit, not a result about Gemini; it is then tested on the real gateway in WP23.
 
 ---
@@ -247,9 +247,12 @@ own storage: only the new lines are added.
 6. The same session never appears twice, also when two account folders point to the same place, and when Codex packs a file.
 7. **Who said it:** what the owner typed is separated from system texts, summaries, briefs between agents and tool results. Only the first counts as the owner. Helpers belong to their parent session.
 8. Tool output is searchable for its first 4 KiB. Answers that came from Abadika itself are kept but not searched, so memory does not echo.
-9. **Secrets:** sessions contain keys and file contents. The Secret Shield applies on every read. **Agent sessions start as private for web apps**; the owner can open them per project.
-10. Forget, backup, export, search, the map and evidence for notes work as for a chat. A forgotten session does not come back at the next read.
-11. A damaged file is reported and does not stop the others. A file that became shorter or was rewritten starts a new version; nothing already kept is removed.
+9. **Who may read them:** web apps read agent sessions like any other chat (owner decision, 2027-01-01). The owner can still make a session or a whole project private.
+10. **Secrets are masked first.** Sessions contain keys and file contents, and Abadika masks nothing today: `MP-11C` (Secret Shield) was never built. So 19a builds the part that is needed here: known key and token
+   formats, private key blocks and values in `.env` style lines are masked in everything an AI reads, local and web, and in search snippets. The kept original does not change, and the owner sees it in full in Archive. Until this
+   is merged, no AI can read a session. Masking known formats is not a promise that every secret is found, and the switch says so.
+11. Forget, backup, export, search, the map and evidence for notes work as for a chat. A forgotten session does not come back at the next read.
+12. A damaged file is reported and does not stop the others. A file that became shorter or was rewritten starts a new version; nothing already kept is removed.
 
 **Pull requests**
 
@@ -269,6 +272,7 @@ own storage: only the new lines are added.
 - [ ] Watching 500 idle sessions uses less than 1% of one processor core (*target*).
 - [ ] Abadika killed at any point continues without a gap or a duplicate.
 - [ ] Tests show an agent's brief is never shown as the owner's words.
+- [ ] 30 planted invented secrets of the known formats are masked in every AI answer and snippet, on both tiers. 30 ordinary strings that look similar stay readable in at least 27 cases (*target*).
 - [ ] 19d on synthetic sessions with 10 planted repeated corrections finds at least 8 and invents none (*target*).
 - [ ] The owner turns it on for all three apps and finds today's work in Archive.
 

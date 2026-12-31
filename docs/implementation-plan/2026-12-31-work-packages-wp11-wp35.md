@@ -35,7 +35,8 @@ Planner: Claude Opus 5.6.
   "Repository merge authority" in `AGENTS.md`. IR means an independent read-only review is required on
   that SHA. The implementor never merges. A package that touches native Windows code may dispatch
   `ci.yml` on its own head first.
-- **`dev` to `main`.** When `dev` is fit to ship, merge `main` into it, freeze it and open one PR from
+- **`dev` to `main`: only for a release** (owner decision, 2027-01-01). Plans, briefs and packages stop at `dev`; agents read the
+  plan there. When the owner calls a release, merge `main` into it, freeze it and open one PR from
   `dev` to `main`. Mark it Ready once. That starts the native Windows checks and the single 100K run
   (54 minutes on the 1.0.0 candidate). A later change to a fingerprinted path costs another run.
   Merge it with a merge commit, never squash, so `dev` and `main` keep a shared history. `dev` is kept.
@@ -163,7 +164,6 @@ One writer per lane at a time. Packages in different lanes may run together.
 
 | Wave | Together | Starts when |
 | --- | --- | --- |
-| 0 | `dev` to `main` ([PR 332](https://github.com/abadikaapp/abadika/pull/332)) | The owner decides. Wave 1 does not wait for it |
 | 1 | **WP43**, WP45, WP19 design note and 19a, WP36, WP13 | Now |
 | 2 | **WP44**, WP48, WP19b and 19c, WP37 | Each when its own "Waits for" is met |
 | 3 | **WP46**, WP22, WP19d, WP38, WP49 file part | The same |
@@ -186,11 +186,12 @@ finished in `dev` goes with it. WP36 and WP13 may ship earlier in a small versio
 
 ### What only the owner can do
 
-1. Run the WP21 probe in the real web apps (`scripts/write-probe/PANDUAN.id.md` on `dev`). WP22 waits for it.
+1. Run the WP21 probe in the real web apps (`scripts/write-probe/RUNBOOK.id.md` on `dev`). WP22 waits for it.
 2. Accept the write ADR, the ADR for own code (WP46 part b) and the choice in WP39.
 3. Look at the running map before WP44 and WP46 are merged.
-4. Say so if agent sessions should **not** start as private for web apps. Private is the planner's default.
-5. Decide on PR 332.
+4. Call a release. [PR 332](https://github.com/abadikaapp/abadika/pull/332) (`dev` to `main`) waits for that; no wave waits for it.
+
+Decided on 2027-01-01: web apps may read agent sessions like any other chat, once known secrets are masked (WP19).
 
 ## 4. Where the detail lives
 
