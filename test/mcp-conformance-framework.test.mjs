@@ -632,9 +632,11 @@ test('WP02: EN and ID setup guides are generated from the setup source and carry
     assert.match(guide, /agy --settings \.agents\/abadika-read\.settings\.json/);
     assert.doesNotMatch(guide, /mpc_v1_|Bearer [A-Za-z0-9]|"eager"/);
   }
-  assert.match(en, /Choose chats/);
+  assert.match(en, /can read all saved chats/);
+  assert.doesNotMatch(en, /Choose chats|chats you allow/);
   assert.match(en, /Revoke access/);
-  assert.match(id, /Pilih obrolan/);
+  assert.match(id, /bisa membaca semua obrolan tersimpan/);
+  assert.doesNotMatch(id, /Pilih obrolan|obrolan yang kamu izinkan/);
   assert.match(id, /Cabut akses/);
   assert.equal(en.split('```json').length, id.split('```json').length, 'both languages show the same configs');
 });

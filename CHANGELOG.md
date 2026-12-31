@@ -6,6 +6,8 @@ The project follows Semantic Versioning. The browser extension has an independen
 
 ## Unreleased
 
+- **Open folder** in Connections shows the browser extension's folder, with the steps to load it.
+- The setup guides for Claude Code and Antigravity now say what the app does: apps on this computer can read all saved chats until you revoke their access.
 - A saved ChatGPT chat now takes its title from the browser tab, so a heading inside a message is no longer used as the title, and saving the chat again corrects a wrong title. Extension 1.4.3: load the extension again.
 
 ## 1.0.0

@@ -4,9 +4,9 @@
 
 ## Apa yang disiapkan
 
-- Salah satu alat coding ini di komputer ini bisa **mencari dan membaca** obrolan yang kamu izinkan. Alat itu tidak pernah bisa mengubah apa pun.
-- Alat itu mendapat tepat tiga alat baca, disebut satu per satu: `memory_search`, `memory_fetch`, `context_build`. Tanpa wildcard, tanpa persetujuan otomatis, tidak ada yang lain.
-- Obrolan mana yang boleh dibaca hanya ditentukan di Abadika, lewat **Pilih obrolan**. Kamu bisa mematikannya kapan saja.
+- Aplikasi lokal yang kamu tambahkan **bisa membaca semua obrolan tersimpan** dan menyarankan draf untuk kamu tinjau. Untuk aplikasi di komputer ini tidak ada pilihan obrolan satu per satu.
+- Pengaturan ini membuat alat itu boleh memakai tepat tiga alat baca tanpa bertanya, disebut satu per satu: `memory_search`, `memory_fetch`, `context_build`. Tanpa wildcard; hal lain tetap meminta izinmu dulu.
+- Kamu bisa mematikannya kapan saja: cabut akses aplikasi itu di Abadika.
 - Panduan ini hanya untuk Claude Code dan Antigravity. Aplikasi Claude, Gemini CLI dan aplikasi hosted disiapkan dengan cara lain.
 
 ## Sebelum mulai
@@ -15,7 +15,7 @@
 2. Buka **Koneksi** lalu nyalakan **Bagikan memori ke aplikasi AI**.
 3. Di **Nama aplikasi** ketik nama alatnya (misalnya `Claude Code`), lalu tekan **Buat akses**.
 4. **Salin kuncimu sekarang**: kunci hanya ditampilkan sekali. Jangan tempel ke obrolan, file, perintah, atau tangkapan layar.
-5. Tekan **Pilih obrolan** untuk aplikasi itu dan izinkan hanya obrolan yang boleh dibaca.
+5. Tidak ada lagi yang perlu dipilih: aplikasi itu sekarang bisa membaca semua obrolan tersimpan, termasuk yang kamu simpan nanti. **Cabut akses** untuk menghentikan.
 
 ## Berikan kunci hanya ke jendela ini
 
@@ -133,7 +133,7 @@ agy --settings .agents/abadika-read.settings.json
 
 ## Cek apakah berfungsi
 
-Minta ke alatnya: "Pakai hanya alat abadika_local. Cari di Abadika sebuah kata dari obrolan yang kamu izinkan." Obrolan itu harus ketemu, dan tidak ada apa pun dari obrolan yang tidak kamu izinkan.
+Minta ke alatnya: "Pakai hanya alat abadika_local. Cari di Abadika sebuah kata dari salah satu obrolan tersimpanmu." Obrolan itu harus ketemu.
 
 ## Matikan
 
