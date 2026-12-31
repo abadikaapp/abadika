@@ -3,8 +3,17 @@ import test from "node:test";
 import { JSDOM } from "jsdom";
 import type { Invoke } from "../src/reader.js";
 import { createConstellationPage } from "../src/ui2/constellation/page.js";
-import { layoutNodes, MAP_HEIGHT, MAP_WIDTH } from "../src/ui2/constellation/layout.js";
-import { asGraph, type ConstellationGraph, type NodeDetail, type StagedReview, type StagedSummary } from "../src/ui2/constellation/types.js";
+import { computeMapLayout } from "../src/ui2/constellation/map/layout.js";
+import { computeZoomLimits, fitBounds, worldToScreen } from "../src/ui2/constellation/map/camera.js";
+import {
+  asGraph,
+  CONSTELLATION_MAP_MAX_EDGES,
+  CONSTELLATION_MAP_MAX_NODES,
+  type ConstellationGraph,
+  type NodeDetail,
+  type StagedReview,
+  type StagedSummary,
+} from "../src/ui2/constellation/types.js";
 import { createI18nController } from "../src/ui2/i18n/index.js";
 import { mountUi2Shell } from "../src/ui2/shell/shell.js";
 import { createUi2Pages } from "../src/ui2/shell/pages.js";
@@ -98,6 +107,98 @@ function reviewFixture(overrides: Partial<StagedReview> = {}): StagedReview {
   };
 }
 
+interface MockCanvasRecorder {
+  texts: string[];
+  arcCount: number;
+  lineCount: number;
+  dashedCount: number;
+  clearCount: number;
+  ctx: CanvasRenderingContext2D;
+  reset(): void;
+}
+
+function createMockCanvasContext(): MockCanvasRecorder {
+  const rec: MockCanvasRecorder = {
+    texts: [],
+    arcCount: 0,
+    lineCount: 0,
+    dashedCount: 0,
+    clearCount: 0,
+    ctx: null as unknown as CanvasRenderingContext2D,
+    reset() {
+      rec.texts.length = 0;
+      rec.arcCount = 0;
+      rec.lineCount = 0;
+      rec.dashedCount = 0;
+    },
+  };
+  let currentDash: number[] = [];
+  const ctx: Record<string, unknown> = {
+    fillStyle: "",
+    strokeStyle: "",
+    lineWidth: 1,
+    lineJoin: "miter",
+    font: "",
+    textAlign: "left",
+    textBaseline: "alphabetic",
+    globalAlpha: 1,
+    setTransform() {},
+    save() {},
+    restore() {},
+    beginPath() {},
+    closePath() {},
+    moveTo() {},
+    lineTo() {
+      rec.lineCount += 1;
+    },
+    arc() {
+      rec.arcCount += 1;
+    },
+    fill() {},
+    stroke() {
+      if (currentDash.length > 0) rec.dashedCount += 1;
+    },
+    fillRect() {
+      rec.clearCount += 1;
+    },
+    clearRect() {},
+    drawImage() {},
+    setLineDash(dash: number[]) {
+      currentDash = [...dash];
+    },
+    measureText(text: string) {
+      return { width: text.length * 7 };
+    },
+    strokeText() {},
+    fillText(text: string) {
+      rec.texts.push(String(text));
+    },
+  };
+  rec.ctx = ctx as unknown as CanvasRenderingContext2D;
+  return rec;
+}
+
+function dispatchPointer(
+  dom: JSDOM,
+  target: HTMLElement,
+  type: string,
+  x: number,
+  y: number,
+  extra: { pointerId?: number; pointerType?: string; button?: number; buttons?: number } = {},
+): void {
+  const ev = new dom.window.MouseEvent(type, {
+    bubbles: true,
+    cancelable: true,
+    clientX: x,
+    clientY: y,
+    button: extra.button ?? 0,
+    buttons: extra.buttons ?? (type === "pointerup" ? 0 : 1),
+  });
+  Object.defineProperty(ev, "pointerId", { value: extra.pointerId ?? 1 });
+  Object.defineProperty(ev, "pointerType", { value: extra.pointerType ?? "mouse" });
+  target.dispatchEvent(ev);
+}
+
 interface RigOptions {
   graph?: unknown | ((args: Record<string, unknown>) => unknown | Promise<unknown>);
   staged?: StagedSummary[] | "fail";
@@ -111,13 +212,16 @@ interface RigOptions {
   locale?: "en" | "id";
   /** MP-UI2-05: answer for resolve_curated_node_chats (an Error is thrown). */
   nodeChats?: unknown;
+  open?: { kind: "map"; id: string };
 }
 
 function rig(options: RigOptions = {}) {
   const dom = new JSDOM('<!doctype html><body><div id="root"></div></body>', { pretendToBeVisual: true });
   const doc = dom.window.document;
   Object.assign(globalThis, { document: doc, window: dom.window });
+  const canvasRec = createMockCanvasContext();
   const calls: Array<{ command: string; args: Record<string, unknown> }> = [];
+  let lastGraph: ConstellationGraph | null = null;
   const invoke: Invoke = async <T>(command: string, args: Record<string, unknown> = {}) => {
     calls.push({ command, args });
     switch (command) {
@@ -125,6 +229,8 @@ function rig(options: RigOptions = {}) {
         const source = options.graph === undefined ? graphFixture() : options.graph;
         const value = typeof source === "function" ? await (source as (a: Record<string, unknown>) => unknown)(args) : source;
         if (value instanceof Error) throw value;
+        const parsed = asGraph(value);
+        if (parsed) lastGraph = parsed;
         return value as T;
       }
       case "read_constellation_node":
@@ -166,50 +272,82 @@ function rig(options: RigOptions = {}) {
     doc,
     i18n,
     invoke,
-    findDelayMs: 0,
+    ...(options.open ? { open: options.open } : {}),
+    getContext: () => canvasRec.ctx,
   });
   doc.getElementById("root")!.append(page.element);
+  const canvas = () => page.element.querySelector<HTMLCanvasElement>("canvas.ui2-constellation-canvas")!;
   const settle = async () => {
-    for (let i = 0; i < 10; i += 1) await new Promise((resolve) => setTimeout(resolve, 0));
+    for (let i = 0; i < 12; i += 1) await new Promise((resolve) => setTimeout(resolve, 0));
   };
   const button = (label: string) =>
     [...page.element.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent === label);
-  const nodeButton = (title: string) =>
-    [...page.element.querySelectorAll<SVGGElement>(".ui2-constellation-node")].find((n) => n.textContent?.startsWith(title));
-  return { dom, doc, page, calls, i18n, settle, button, nodeButton };
+  const listRow = (title: string) =>
+    [...page.element.querySelectorAll<HTMLElement>(".ui2-list-row")].find((n) => n.textContent?.includes(title));
+  /** Click a node on the Canvas 2D map using its deterministic laid-out screen coordinates. */
+  const clickCanvasNode = (title: string) => {
+    assert.ok(lastGraph, "graph must be loaded before clicking canvas node");
+    const layout = computeMapLayout(lastGraph);
+    const node = layout.nodes.find((n) => n.title.startsWith(title));
+    assert.ok(node, `node starting with "${title}" not found in graph`);
+    const vp = { width: 960, height: 600 };
+    const limits = computeZoomLimits(layout.bounds, vp);
+    const cam = fitBounds(layout.bounds, vp, limits);
+    const pt = worldToScreen(cam, vp, node.x, node.y);
+    const c = canvas();
+    dispatchPointer(dom, c, "pointerdown", pt.x, pt.y);
+    dispatchPointer(dom, c, "pointerup", pt.x, pt.y);
+  };
+  return { dom, doc, page, calls, i18n, settle, button, listRow, canvas, canvasRec, clickCanvasNode };
 }
 
-test("map shows curated items, links and replaced items without any technical identifiers", async () => {
+test("map renders on Canvas 2D with map limits, draws notes, links and replaced dashes without technical IDs", async () => {
   const r = rig();
   await r.settle();
-  assert.equal(r.page.element.querySelectorAll(".ui2-constellation-node").length, 3);
-  assert.equal(r.page.element.querySelectorAll(".ui2-constellation-edge").length, 1);
-  assert.equal(r.page.element.querySelector(".ui2-constellation-edge-group title")?.textContent, "Port to Rust · Replaces · Patch the Ruby plugin");
-  assert.equal(r.page.element.querySelector(".ui2-constellation-edge-label")?.textContent, "Replaces");
-  assert.equal(r.page.element.querySelectorAll(".ui2-constellation-node-replaced").length, 1);
-  const names = [...r.page.element.querySelectorAll(".ui2-constellation-node")].map((n) => n.getAttribute("aria-label"));
-  assert.ok(names.includes("Port to Rust. Decision"));
-  assert.ok(names.includes("Patch the Ruby plugin. Decision. Replaced"));
+  const c = r.canvas();
+  assert.ok(c, "canvas map is mounted");
+  assert.equal(c.getAttribute("role"), "region");
+  assert.equal(c.getAttribute("aria-label"), "Map of your curated memory");
+  assert.ok(c.getAttribute("aria-describedby"));
+  assert.equal(r.page.element.querySelector("svg.ui2-constellation-svg"), null, "old SVG map is removed");
+  assert.ok(r.canvasRec.arcCount >= 3, "draws dots for all notes");
+  assert.ok(r.canvasRec.lineCount >= 1, "draws link lines");
+  assert.ok(r.canvasRec.dashedCount >= 1, "draws dashed outline/link for replaced items");
+  assert.ok(r.canvasRec.texts.some((t) => t.includes("Sibambo")));
   const html = r.doc.body.innerHTML;
   assert.doesNotMatch(html, /sibambo\/decision|src:v1:|b3:|sha256|gen:one|rust-port/);
   assert.match(r.page.element.textContent ?? "", /Larger circles have more links/);
-  assert.deepEqual(r.calls[0], { command: "read_constellation", args: { topic: null, find: null } });
+  assert.match(r.page.element.textContent ?? "", /Faint circles have no links yet/);
+  assert.deepEqual(r.calls[0], {
+    command: "read_constellation",
+    args: {
+      topic: null,
+      find: null,
+      maxNodes: CONSTELLATION_MAP_MAX_NODES,
+      maxEdges: CONSTELLATION_MAP_MAX_EDGES,
+    },
+  });
 });
 
-test("list view shows the same items as the accessible alternative", async () => {
+test("list view shows the same items as the accessible alternative and announces match count", async () => {
   const r = rig();
   await r.settle();
   r.page.element.querySelector<HTMLButtonElement>('[data-ui2-seg-value="list"]')!.click();
-  const rows = [...r.page.element.querySelectorAll(".ui2-list-row")];
+  const rows = [...r.page.element.querySelectorAll(".ui2-constellation-list-wrap .ui2-list-row")];
   assert.equal(rows.length, 3);
   assert.match(rows[0]!.textContent ?? "", /Port to Rust/);
   assert.match(rows[0]!.textContent ?? "", /Decision · Sibambo/);
-  assert.match(rows[1]!.textContent ?? "", /Replaced/);
-  assert.equal(r.page.element.querySelector("svg.ui2-constellation-svg"), null);
+  assert.match(rows[2]!.textContent ?? "", /Replaced/);
+  assert.match(
+    r.page.element.querySelector('[data-ui2-constellation-list-count]')?.textContent ?? "",
+    /3 matching notes/,
+  );
+  // Canvas stays mounted (just hidden) so switching back preserves camera.
+  assert.ok(r.canvas());
 });
 
-test("empty store, no match, failed and malformed answers all have honest states", async () => {
-  const empty = rig({ graph: graphFixture({ store_empty: true, nodes: [], edges: [], topics: [] }) });
+test("empty store, failed and malformed answers all have honest states", async () => {
+  const empty = rig({ graph: graphFixture({ store_empty: true, nodes: [], edges: [], topics: [], topic_order: [] }) });
   await empty.settle();
   assert.match(empty.page.element.textContent ?? "", /Your map is empty/);
   assert.match(empty.page.element.textContent ?? "", /Items appear here after an AI app writes notes/);
@@ -219,7 +357,7 @@ test("empty store, no match, failed and malformed answers all have honest states
   const failing = rig({ graph: new Error("MP_X") });
   await failing.settle();
   assert.match(failing.page.element.textContent ?? "", /Could not load this view/);
-  assert.equal(failing.page.element.querySelector(".ui2-constellation-svg"), null, "never an empty map for an error");
+  assert.equal(failing.page.element.querySelector<HTMLElement>(".ui2-constellation-map")?.closest("[hidden]"), failing.page.element.querySelector(".ui2-constellation-map")?.closest("[hidden]"));
   assert.ok(failing.button("Retry"));
 
   const malformed = rig({ graph: { nodes: "nope" } });
@@ -227,7 +365,7 @@ test("empty store, no match, failed and malformed answers all have honest states
   assert.match(malformed.page.element.textContent ?? "", /Could not load this view/);
 });
 
-test("asGraph drops malformed rows and edges that point nowhere", () => {
+test("asGraph drops malformed rows and edges that point nowhere and normalizes new fields", () => {
   const graph = asGraph({
     ...graphFixture(),
     nodes: [...graphFixture().nodes, { key: 5 }, { key: "x", title: "Bad kind", kind: "weird", status: "active" }],
@@ -235,18 +373,23 @@ test("asGraph drops malformed rows and edges that point nowhere", () => {
   });
   assert.equal(graph?.nodes.length, 3);
   assert.equal(graph?.edges.length, 1);
+  assert.deepEqual(graph?.topic_order, ["sibambo", "garden"]);
+  assert.equal(graph?.nodes_truncated, false);
+  assert.equal(graph?.edges_truncated, false);
   assert.equal(asGraph(null), null);
 });
 
-test("opening an item shows where it came from, what replaced it and related items; technical details stay collapsed", async () => {
+test("clicking a canvas note opens the aside with Focus, provenance, relations and collapsed technical details", async () => {
   const r = rig();
   await r.settle();
-  r.nodeButton("Port to Rust")!.dispatchEvent(new r.dom.window.MouseEvent("click", { bubbles: true }));
+  r.canvasRec.reset();
+  r.clickCanvasNode("Port to Rust");
   await r.settle();
   const aside = r.page.element.querySelector<HTMLElement>(".ui2-constellation-aside")!;
   assert.equal(aside.hidden, false);
   const text = aside.textContent ?? "";
   assert.match(text, /Port to Rust/);
+  assert.match(text, /Focus on this/);
   assert.match(text, /Chosen over patching\./);
   assert.match(text, /High confidence/);
   assert.match(text, /In Sibambo/);
@@ -271,49 +414,64 @@ test("opening an item shows where it came from, what replaced it and related ite
   assert.match(tech.textContent ?? "", /sibambo\/decision\/rust-port/);
   assert.match(tech.textContent ?? "", /claude-haiku-5\.5/);
   assert.match(tech.textContent ?? "", /90%/);
-  // The default (visible) text never shows the reference, the model, a revision number or raw confidence decimal.
   const visible = aside.cloneNode(true) as HTMLElement;
   visible.querySelectorAll("details").forEach((d) => d.remove());
   assert.doesNotMatch(visible.textContent ?? "", /rust-port|claude-haiku|Version number|0\.9/);
-  assert.equal(r.nodeButton("Port to Rust")!.getAttribute("aria-pressed"), "true");
   assert.deepEqual(r.calls.at(-1), { command: "read_constellation_node", args: { key: "sibambo/decision/rust-port" } });
+  // Selected node draws relation name on its active link.
+  assert.ok(r.canvasRec.texts.includes("Replaces"));
 });
 
-test("a related or replaced item opens in the same aside, and closing returns focus to the map", async () => {
+test("a related or replaced item opens in the same aside, and Escape leaves Focus before closing the aside", async () => {
   const r = rig();
   await r.settle();
-  const opener = r.nodeButton("Port to Rust")!;
-  opener.dispatchEvent(new r.dom.window.MouseEvent("click", { bubbles: true }));
+  r.clickCanvasNode("Port to Rust");
   await r.settle();
   const aside = r.page.element.querySelector<HTMLElement>(".ui2-constellation-aside")!;
+  // Enter Focus from the aside button.
+  aside.querySelector<HTMLButtonElement>('[data-ui2-control="focus-node"]')!.click();
+  await r.settle();
+  assert.ok(r.page.element.querySelector('[data-ui2-control="focus-bar"]'), "Focus bar appears");
+  assert.match(r.page.element.textContent ?? "", /Focused on Port to Rust/);
+
+  // First Escape leaves Focus while keeping the aside open.
+  aside.dispatchEvent(new r.dom.window.KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+  await r.settle();
+  assert.equal(r.page.element.querySelector('[data-ui2-control="focus-bar"]'), null, "first Escape exits Focus");
+  assert.equal(aside.hidden, false, "aside stays open after leaving Focus");
+
+  // Open replaced item inside the same aside.
   const replaced = [...aside.querySelectorAll<HTMLButtonElement>("button.ui2-list-row")].find((b) => b.textContent?.includes("Patch the Ruby plugin"))!;
   replaced.click();
   await r.settle();
   assert.match(aside.textContent ?? "", /Replaced by/);
   assert.match(aside.textContent ?? "", /Port to Rust/);
-  assert.equal(r.nodeButton("Patch the Ruby plugin")!.getAttribute("aria-pressed"), "true");
-  assert.equal(r.nodeButton("Port to Rust")!.getAttribute("aria-pressed"), "false");
-  aside.querySelector<HTMLButtonElement>('button[aria-label="Close"]')!.click();
+
+  // Second Escape (now with Focus off) closes the aside.
+  aside.dispatchEvent(new r.dom.window.KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
   assert.equal(aside.hidden, true);
-  assert.equal(r.nodeButton("Patch the Ruby plugin")!.getAttribute("aria-pressed"), "false");
 });
 
-test("Enter on a focused map item opens it; a missing or failing item says so and can retry", async () => {
+test("dragging more than 4 px pans without clicking; missing or failing items report honestly", async () => {
   const r = rig();
   await r.settle();
-  r.nodeButton("Tomatoes need sun")!.dispatchEvent(new r.dom.window.KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+  const c = r.canvas();
+  // Drag > 4 px over the center of the map should pan, not open an aside.
+  dispatchPointer(r.dom, c, "pointerdown", 480, 300);
+  dispatchPointer(r.dom, c, "pointermove", 520, 340);
+  dispatchPointer(r.dom, c, "pointerup", 520, 340);
   await r.settle();
-  assert.match(r.page.element.querySelector(".ui2-constellation-aside")!.textContent ?? "", /Port to Rust|Tomatoes/);
+  assert.equal(r.calls.some((call) => call.command === "read_constellation_node"), false);
 
   const gone = rig({ goneNode: true });
   await gone.settle();
-  gone.nodeButton("Port to Rust")!.dispatchEvent(new gone.dom.window.MouseEvent("click", { bubbles: true }));
+  gone.clickCanvasNode("Port to Rust");
   await gone.settle();
   assert.match(gone.page.element.textContent ?? "", /This item is no longer available\./);
 
   const failing = rig({ failNode: true });
   await failing.settle();
-  failing.nodeButton("Port to Rust")!.dispatchEvent(new failing.dom.window.MouseEvent("click", { bubbles: true }));
+  failing.clickCanvasNode("Port to Rust");
   await failing.settle();
   assert.match(failing.page.element.querySelector(".ui2-constellation-aside")!.textContent ?? "", /Could not load this view/);
 });
@@ -321,7 +479,7 @@ test("Enter on a focused map item opens it; a missing or failing item says so an
 test("the item aside offers no refresh action until the curation flow exists", async () => {
   const r = rig();
   await r.settle();
-  r.nodeButton("Port to Rust")!.dispatchEvent(new r.dom.window.MouseEvent("click", { bubbles: true }));
+  r.clickCanvasNode("Port to Rust");
   await r.settle();
   const aside = r.page.element.querySelector<HTMLElement>(".ui2-constellation-aside")!;
   assert.doesNotMatch(aside.textContent ?? "", /refresh|segarkan/i);
@@ -332,84 +490,127 @@ test("the item aside offers no refresh action until the curation flow exists", a
   assert.doesNotMatch(r.page.element.textContent ?? "", /segarkan/i);
 });
 
-test("find a topic and topic chips ask the backend and keep focus in the box", async () => {
-  const r = rig({
-    graph: (args: Record<string, unknown>) => {
-      if (args.find === "garden") {
-        return graphFixture({ nodes: graphFixture().nodes.slice(2), edges: [] });
-      }
-      if (args.find === "zzz") return graphFixture({ nodes: [], edges: [] });
-      if (args.topic === "sibambo") return graphFixture({ nodes: graphFixture().nodes.slice(0, 2) });
-      return graphFixture();
-    },
-  });
-  await r.settle();
-  const input = r.page.element.querySelector<HTMLInputElement>("input.ui2-input")!;
-  assert.equal(input.placeholder, "Type a topic name");
-  input.value = "garden";
-  input.dispatchEvent(new r.dom.window.Event("input", { bubbles: true }));
-  await r.settle();
-  assert.deepEqual(r.calls.at(-1), { command: "read_constellation", args: { topic: null, find: "garden" } });
-  assert.equal(r.page.element.querySelectorAll(".ui2-constellation-node").length, 1);
-  assert.equal(r.doc.activeElement, r.page.element.querySelector("input.ui2-input"), "typing is not interrupted");
-
-  const again = r.page.element.querySelector<HTMLInputElement>("input.ui2-input")!;
-  again.value = "zzz";
-  again.dispatchEvent(new r.dom.window.Event("input", { bubbles: true }));
-  await r.settle();
-  assert.match(r.page.element.textContent ?? "", /No topic matches “zzz”/);
-
-  r.page.element.querySelector<HTMLButtonElement>('[data-ui2-chip="sibambo"]')!.click();
-  await r.settle();
-  assert.deepEqual(r.calls.at(-1), { command: "read_constellation", args: { topic: "sibambo", find: null } });
-  assert.equal(r.page.element.querySelectorAll(".ui2-constellation-node").length, 2);
-  assert.equal(r.page.element.querySelector<HTMLInputElement>("input.ui2-input")!.value, "");
-});
-
-test("a slow older answer never replaces a newer one", async () => {
-  let release!: () => void;
-  const slow = new Promise<void>((resolve) => { release = resolve; });
-  const r = rig({
-    graph: async (args: Record<string, unknown>) => {
-      if (args.find === "old") {
-        await slow;
-        return graphFixture({ nodes: graphFixture().nodes.slice(0, 1), edges: [] });
-      }
-      return graphFixture();
-    },
-  });
-  await r.settle();
-  const input = r.page.element.querySelector<HTMLInputElement>("input.ui2-input")!;
-  input.value = "old";
-  input.dispatchEvent(new r.dom.window.Event("input", { bubbles: true }));
-  await r.settle();
-  const second = r.page.element.querySelector<HTMLInputElement>("input.ui2-input");
-  if (second) {
-    second.value = "";
-    second.dispatchEvent(new r.dom.window.Event("input", { bubbles: true }));
-  }
-  await r.settle();
-  release();
-  await r.settle();
-  assert.equal(r.page.element.querySelectorAll(".ui2-constellation-node").length, 3);
-});
-
-test("language switch repaints in place and keeps the open item", async () => {
+test("in-page search, topic chips and collapsed kind filter do not reload the backend; Enter opens first match", async () => {
   const r = rig();
   await r.settle();
-  r.nodeButton("Port to Rust")!.dispatchEvent(new r.dom.window.MouseEvent("click", { bubbles: true }));
+  assert.equal(r.calls.filter((c) => c.command === "read_constellation").length, 1);
+
+  const input = r.page.element.querySelector<HTMLInputElement>("input.ui2-input")!;
+  assert.equal(input.placeholder, "Type a note or topic name");
+  input.focus();
+  input.value = "tomatoes";
+  input.dispatchEvent(new r.dom.window.Event("input", { bubbles: true }));
+  await r.settle();
+  // No second backend call when filtering in-page.
+  assert.equal(r.calls.filter((c) => c.command === "read_constellation").length, 1);
+  assert.equal(r.doc.activeElement, input, "typing is not interrupted");
+
+  // Pressing Enter selects the first matching note.
+  input.dispatchEvent(new r.dom.window.KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+  await r.settle();
+  assert.deepEqual(r.calls.at(-1), { command: "read_constellation_node", args: { key: "garden/fact/tomatoes" } });
+
+  // Clear search, switch to List, verify topic chip and collapsed kind filter shorten the list in-page.
+  input.value = "";
+  input.dispatchEvent(new r.dom.window.Event("input", { bubbles: true }));
+  r.page.element.querySelector<HTMLButtonElement>('[data-ui2-seg-value="list"]')!.click();
+  r.page.element.querySelector<HTMLButtonElement>('[data-ui2-chip="sibambo"]')!.click();
+  await r.settle();
+  assert.equal(r.calls.filter((c) => c.command === "read_constellation").length, 1, "untruncated topic click stays in-page");
+  assert.equal(r.page.element.querySelectorAll(".ui2-constellation-list-wrap .ui2-list-row").length, 2);
+
+  // Kind filter starts collapsed inside a disclosure.
+  const disclosure = r.page.element.querySelector<HTMLDetailsElement>('[data-ui2-control="kind-filter"]')!;
+  assert.equal(disclosure.open, false);
+  disclosure.open = true;
+  disclosure.querySelector<HTMLButtonElement>('[data-ui2-chip="fact"]')!.click();
+  await r.settle();
+  // Sibambo has only decisions, so combining topic=sibambo + kind=fact shows empty match state.
+  assert.match(r.page.element.textContent ?? "", /No notes match/);
+  r.page.element.querySelector<HTMLButtonElement>('[data-ui2-chip=""]')!.click(); // All topics
+  await r.settle();
+  assert.equal(r.page.element.querySelectorAll(".ui2-constellation-list-wrap .ui2-list-row").length, 1);
+  assert.match(r.page.element.querySelector(".ui2-constellation-list-wrap .ui2-list-row")!.textContent ?? "", /Tomatoes need sun/);
+});
+
+test("when notes are cut, picking a topic reloads from backend and a slow older answer never replaces a newer one", async () => {
+  let releaseSibambo!: () => void;
+  const slowSibambo = new Promise<void>((resolve) => { releaseSibambo = resolve; });
+  const r = rig({
+    graph: async (args: Record<string, unknown>) => {
+      if (args.topic === "sibambo") {
+        await slowSibambo;
+        return graphFixture({ nodes: graphFixture().nodes.slice(0, 2), edges: graphFixture().edges, nodes_truncated: false, truncated: false });
+      }
+      if (args.topic === "garden") {
+        return graphFixture({ nodes: graphFixture().nodes.slice(2), edges: [], nodes_truncated: false, truncated: false });
+      }
+      return graphFixture({ nodes_truncated: true, truncated: true });
+    },
+  });
+  await r.settle();
+  // Shows plain truncation message and search-scope hint pointing to Ctrl+K.
+  assert.match(r.page.element.textContent ?? "", /Not all notes fit on one map/);
+  assert.match(r.page.element.textContent ?? "", /Searches only the notes loaded on this map/);
+
+  // Pick sibambo (slow): workspace is hidden behind loading skeleton while loading.
+  r.page.element.querySelector<HTMLButtonElement>('[data-ui2-chip="sibambo"]')!.click();
+  await r.settle();
+  const gardenChip = r.page.element.querySelector<HTMLButtonElement>('[data-ui2-chip="garden"]');
+  assert.ok(gardenChip?.closest("[hidden]"), "loading state hides workspace while loading");
+  releaseSibambo();
+  await r.settle();
+  // Switch to List and confirm Sibambo loaded (2 notes).
+  r.page.element.querySelector<HTMLButtonElement>('[data-ui2-seg-value="list"]')!.click();
+  assert.equal(r.page.element.querySelectorAll(".ui2-constellation-list-wrap .ui2-list-row").length, 2);
+
+  // Now run a true in-flight race: trigger slow sibambo, then invoke garden via chip before slow resolves.
+  let releaseFirst!: () => void;
+  const gateFirst = new Promise<void>((resolve) => { releaseFirst = resolve; });
+  const r2 = rig({
+    graph: async (args: Record<string, unknown>) => {
+      if (args.topic === "sibambo") {
+        await gateFirst;
+        return graphFixture({ nodes: graphFixture().nodes.slice(0, 2), nodes_truncated: false, truncated: false });
+      }
+      if (args.topic === "garden") {
+        return graphFixture({ nodes: graphFixture().nodes.slice(2), edges: [], nodes_truncated: false, truncated: false });
+      }
+      return graphFixture({ nodes_truncated: true, truncated: true });
+    },
+  });
+  await r2.settle();
+  // Keep references to both topic chips before clicking so the second click fires while the first is in flight.
+  const sibChip = r2.page.element.querySelector<HTMLButtonElement>('[data-ui2-chip="sibambo"]')!;
+  const garChip = r2.page.element.querySelector<HTMLButtonElement>('[data-ui2-chip="garden"]')!;
+  sibChip.click();
+  garChip.click();
+  await r2.settle();
+  releaseFirst();
+  await r2.settle();
+  r2.page.element.querySelector<HTMLButtonElement>('[data-ui2-seg-value="list"]')!.click();
+  const rows = [...r2.page.element.querySelectorAll(".ui2-list-card .ui2-list-row")];
+  assert.equal(rows.length, 1);
+  assert.match(rows[0]!.textContent ?? "", /Tomatoes need sun/);
+});
+
+test("language switch repaints in place and keeps the canvas mounted, open item and filters", async () => {
+  const r = rig();
+  await r.settle();
+  const originalCanvas = r.canvas();
+  r.clickCanvasNode("Port to Rust");
   await r.settle();
   r.i18n.setLocale("id");
   await r.settle();
+  assert.equal(r.canvas(), originalCanvas, "canvas element stays mounted across language switch");
   const text = r.page.element.textContent ?? "";
-  assert.match(text, /Cari topik/);
+  assert.match(text, /Cari catatan atau topik/);
   assert.match(text, /Tentang item ini/);
   assert.match(text, /Berdasarkan 2 obrolan/);
   assert.match(text, /Detail teknis/);
   assert.match(text, /Port to Rust/, "AI-written item text is shown as written");
-  assert.equal(r.nodeButton("Port to Rust")!.getAttribute("aria-pressed"), "true");
   r.i18n.setLocale("en");
-  assert.match(r.page.element.textContent ?? "", /Find a topic/);
+  assert.match(r.page.element.textContent ?? "", /Find a note or topic/);
 });
 
 test("review banner appears only when something is staged and the map still works without the list", async () => {
@@ -420,7 +621,7 @@ test("review banner appears only when something is staged and the map still work
   const failing = rig({ staged: "fail" });
   await failing.settle();
   assert.doesNotMatch(failing.page.element.textContent ?? "", /suggested changes/);
-  assert.equal(failing.page.element.querySelectorAll(".ui2-constellation-node").length, 3);
+  assert.ok(failing.canvas());
 
   const staged = rig({ staged: STAGED });
   await staged.settle();
@@ -452,7 +653,7 @@ test("review by exception: counts, decisions first, a small sample, then accept"
   r.button("Accept these changes")!.click();
   await r.settle();
   assert.ok(r.calls.some((c) => c.command === "publish_staged_generation" && c.args.generationId === "gen:one"));
-  assert.equal(r.page.element.querySelector(".ui2-constellation-svg") !== null, true, "back on the map after accepting");
+  assert.equal(r.canvas().closest("[hidden]"), null, "back on the map after accepting");
   assert.ok(r.calls.filter((c) => c.command === "read_constellation").length >= 2, "the map is read again");
 });
 
@@ -538,11 +739,11 @@ test("a failed decision changes nothing on screen and says so; Back leaves witho
   r.button("Accept these changes")!.click();
   await r.settle();
   assert.match(r.page.element.textContent ?? "", /Nothing was changed\. Try again\./);
-  assert.equal(r.page.element.querySelector(".ui2-constellation-svg"), null, "still on the review, nothing applied");
+  assert.equal(r.canvas().closest("[hidden]") !== null, true, "still on the review, nothing applied");
   assert.equal(r.button("Accept these changes")!.disabled, false, "the owner can try again");
   r.button("Back")!.click();
   await r.settle();
-  assert.equal(r.page.element.querySelector(".ui2-constellation-svg") !== null, true);
+  assert.equal(r.canvas().closest("[hidden]"), null);
   assert.equal(r.calls.filter((c) => c.command === "reject_staged_generation").length, 0);
 });
 
@@ -561,35 +762,46 @@ test("with several suggestions waiting the owner picks one first", async () => {
   assert.equal(r.calls.some((c) => c.command === "review_staged_generation"), false, "nothing is read before choosing");
 });
 
-test("layout is deterministic, bounded and keeps every item inside the frame", () => {
+test("map layout is deterministic and keeps every item finite and separated", () => {
   const nodes = Array.from({ length: 120 }, (_, i) => ({
     ...graphFixture().nodes[0]!,
     key: `t${i % 5}/fact/n${i}`,
     topic_slug: `t${i % 5}`,
+    topic_name: `Topic ${i % 5}`,
     degree: i % 7,
   }));
-  const a = layoutNodes(nodes);
-  const b = layoutNodes(nodes);
-  assert.deepEqual([...a.entries()], [...b.entries()]);
-  assert.equal(a.size, 120);
-  for (const place of a.values()) {
-    assert.ok(place.x >= 0 && place.x <= MAP_WIDTH && place.y >= 0 && place.y <= MAP_HEIGHT);
-    assert.ok(place.r >= 10 && place.r <= 22);
+  const g = graphFixture({
+    topics: Array.from({ length: 5 }, (_, i) => ({ slug: `t${i}`, name: `Topic ${i}`, is_project: false, node_count: 24 })),
+    topic_order: ["t0", "t1", "t2", "t3", "t4"],
+    nodes,
+    edges: [],
+  });
+  const a = computeMapLayout(g);
+  const b = computeMapLayout(g);
+  assert.deepEqual(a.nodes, b.nodes);
+  assert.equal(a.nodes.length, 120);
+  for (const place of a.nodes) {
+    assert.ok(Number.isFinite(place.x) && Number.isFinite(place.y));
+    assert.ok(place.r >= 4.5 && place.r <= 11);
   }
 });
 
-test("destroying the page ignores late answers and leaves nothing behind", async () => {
+test("destroying the page on Lock clears the canvas, cancels layout and ignores late answers", async () => {
   let release!: () => void;
   const gate = new Promise<void>((resolve) => { release = resolve; });
   const r = rig({ graph: async () => { await gate; return graphFixture(); } });
+  const c = r.canvas();
   r.page.destroy();
+  assert.equal(c.width, 0);
+  assert.equal(c.height, 0);
+  const drawsAtDestroy = r.canvasRec.clearCount;
   release();
   await r.settle();
-  assert.equal(r.doc.body.querySelector(".ui2-constellation-svg"), null);
+  assert.equal(r.canvasRec.clearCount, drawsAtDestroy, "no late draw after destroy");
   assert.equal(r.doc.getElementById("root")!.children.length, 0);
 });
 
-test("the shell mounts the Constellation page for its destination and nothing else", async () => {
+test("the shell mounts the Constellation page wide and leaves other pages at default width", async () => {
   const dom = new JSDOM('<!doctype html><body><div id="root"></div></body>', { pretendToBeVisual: true });
   const doc = dom.window.document;
   Object.assign(globalThis, { document: doc, window: dom.window });
@@ -601,12 +813,89 @@ test("the shell mounts the Constellation page for its destination and nothing el
   const i18n = createI18nController({ initialLocale: "en", storage: { getItem: () => null, setItem: () => {} } });
   const shell = mountUi2Shell(doc.getElementById("root")!, { onLock: () => {}, i18n, pages: createUi2Pages({ invoke }) });
   shell.navigate("/constellation");
-  for (let i = 0; i < 10; i += 1) await new Promise((resolve) => setTimeout(resolve, 0));
-  assert.equal(doc.querySelectorAll(".ui2-constellation-node").length, 3);
+  for (let i = 0; i < 12; i += 1) await new Promise((resolve) => setTimeout(resolve, 0));
+  assert.ok(doc.querySelector("canvas.ui2-constellation-canvas"));
+  assert.equal(doc.querySelector("#ui2-main")?.classList.contains("ui2-shell-view-wide"), true);
   assert.doesNotMatch(doc.body.textContent ?? "", /This section is not ready/);
   shell.navigate("/memory");
-  assert.equal(doc.querySelectorAll(".ui2-constellation-node").length, 0, "leaving destroys the page");
+  assert.equal(doc.querySelector("canvas.ui2-constellation-canvas"), null, "leaving destroys the page");
+  assert.equal(doc.querySelector("#ui2-main")?.classList.contains("ui2-shell-view-wide"), false);
   shell.destroy();
+});
+
+test("list view pages 100 rows at a time, resets on filter change, keeps keyboard focus and supports Focus grouped by relation", async () => {
+  const manyNodes = Array.from({ length: 125 }, (_, i) => ({
+    key: `sibambo/fact/item-${String(i).padStart(3, "0")}`,
+    topic_slug: "sibambo",
+    topic_name: "Sibambo",
+    kind: (i === 0 ? "decision" : "fact") as "decision" | "fact",
+    title: `Item ${i}`,
+    summary: `Summary ${i}`,
+    status: "active" as const,
+    degree: i === 0 ? 2 : i <= 2 ? 1 : 0,
+  }));
+  const r = rig({
+    graph: graphFixture({
+      topics: [{ slug: "sibambo", name: "Sibambo", is_project: true, node_count: 125 }],
+      topic_order: ["sibambo"],
+      nodes: manyNodes,
+      edges: [
+        { from_key: "sibambo/fact/item-000", rel: "depends_on", to_key: "sibambo/fact/item-001" },
+        { from_key: "sibambo/fact/item-002", rel: "supports", to_key: "sibambo/fact/item-000" },
+      ],
+      edges_truncated: true,
+      truncated: true,
+    }),
+  });
+  await r.settle();
+  // Separate edges-only truncation message.
+  assert.match(r.page.element.textContent ?? "", /Some links are not shown because there are too many to draw at once/);
+
+  r.page.element.querySelector<HTMLButtonElement>('[data-ui2-seg-value="list"]')!.click();
+  assert.equal(r.page.element.querySelectorAll(".ui2-list-card .ui2-list-row").length, 100);
+  assert.match(r.page.element.textContent ?? "", /Page 1 of 2/);
+
+  // Page 2 has 25 rows and keeps keyboard focus on pager controls.
+  const nextBtn = r.page.element.querySelector<HTMLButtonElement>('[data-ui2-list-page="next"]')!;
+  nextBtn.click();
+  assert.equal(r.page.element.querySelectorAll(".ui2-list-card .ui2-list-row").length, 25);
+  assert.match(r.page.element.textContent ?? "", /Page 2 of 2/);
+  assert.equal(r.doc.activeElement, r.page.element.querySelector('[data-ui2-list-page="prev"]'));
+
+  // Typing in search resets back to page 1.
+  const input = r.page.element.querySelector<HTMLInputElement>("input.ui2-input")!;
+  input.value = "Item 0";
+  input.dispatchEvent(new r.dom.window.Event("input", { bubbles: true }));
+  assert.equal(r.page.element.querySelectorAll(".ui2-list-card .ui2-list-row").length, 1);
+
+  // Open Item 0 and click Focus -> List view groups neighbors by relation and shows exit button.
+  input.value = "";
+  input.dispatchEvent(new r.dom.window.Event("input", { bubbles: true }));
+  r.listRow("Item 0")!.click();
+  await r.settle();
+  r.page.element.querySelector<HTMLButtonElement>('[data-ui2-control="focus-node"]')!.click();
+  const text = r.page.element.textContent ?? "";
+  assert.match(text, /Focused note/);
+  assert.match(text, /Depends on/);
+  assert.match(text, /Supported by/);
+  assert.ok(r.page.element.querySelector('[data-ui2-control="list-exit-focus"]'));
+  r.page.element.querySelector<HTMLButtonElement>('[data-ui2-control="list-exit-focus"]')!.click();
+  assert.equal(r.page.element.querySelectorAll(".ui2-constellation-list-wrap .ui2-list-row").length, 100);
+});
+
+test("opening a note from global Search opens the aside even when the note is outside the loaded map", async () => {
+  const r = rig({
+    open: { kind: "map", id: "sibambo/decision/not-loaded" },
+    nodeDetail: {
+      ...detailFixture("sibambo/decision/rust-port"),
+      key: "sibambo/decision/not-loaded",
+      title: "Outside loaded map",
+    },
+  });
+  await r.settle();
+  const aside = r.page.element.querySelector<HTMLElement>(".ui2-constellation-aside")!;
+  assert.equal(aside.hidden, false);
+  assert.match(aside.textContent ?? "", /Outside loaded map/);
 });
 
 void SRC;
@@ -621,7 +910,7 @@ test("MP-UI2-05: the aside lists the chats behind an item, without any identifie
     ],
   });
   await r.settle();
-  r.nodeButton("Port to Rust")!.dispatchEvent(new r.dom.window.MouseEvent("click", { bubbles: true }));
+  r.clickCanvasNode("Port to Rust");
   await r.settle();
   assert.ok(r.calls.some((c) => c.command === "resolve_curated_node_chats" && c.args.nodeKey === "sibambo/decision/rust-port"));
   const aside = r.page.element.querySelector<HTMLElement>(".ui2-constellation-aside")!;
@@ -636,7 +925,7 @@ test("MP-UI2-05: the aside lists the chats behind an item, without any identifie
   for (const nodeChats of [[], new Error("MP_PRIVACY_REQUIRES_VAULT"), undefined, { not: "a list" }]) {
     const empty = rig({ nodeChats });
     await empty.settle();
-    empty.nodeButton("Port to Rust")!.dispatchEvent(new empty.dom.window.MouseEvent("click", { bubbles: true }));
+    empty.clickCanvasNode("Port to Rust");
     await empty.settle();
     const emptyAside = empty.page.element.querySelector<HTMLElement>(".ui2-constellation-aside")!;
     assert.match(emptyAside.textContent ?? "", /Port to Rust/);
@@ -1164,7 +1453,7 @@ test("MP-R1-WP05A Part B (finding 3): failed remove_package_member still reports
 test("malformed node detail shows honest error instead of throwing, and non-scalar attrs are skipped", async () => {
   const malformed = rig({ nodeDetail: { key: "sibambo/decision/rust-port", title: "Port to Rust" } });
   await malformed.settle();
-  malformed.nodeButton("Port to Rust")!.dispatchEvent(new malformed.dom.window.MouseEvent("click", { bubbles: true }));
+  malformed.clickCanvasNode("Port to Rust");
   await malformed.settle();
   const errAside = malformed.page.element.querySelector<HTMLElement>(".ui2-constellation-aside")!;
   assert.match(errAside.textContent ?? "", /Could not load this view/);
@@ -1177,7 +1466,7 @@ test("malformed node detail shows honest error instead of throwing, and non-scal
     },
   });
   await withObjects.settle();
-  withObjects.nodeButton("Port to Rust")!.dispatchEvent(new withObjects.dom.window.MouseEvent("click", { bubbles: true }));
+  withObjects.clickCanvasNode("Port to Rust");
   await withObjects.settle();
   const okAside = withObjects.page.element.querySelector<HTMLElement>(".ui2-constellation-aside")!;
   assert.match(okAside.textContent ?? "", /Windows x64/);

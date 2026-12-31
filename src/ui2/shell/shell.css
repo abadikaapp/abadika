@@ -208,6 +208,11 @@
   outline: none;
 }
 
+/* Owner decision (2026-12-25): Constellation alone uses the full content width. */
+.ui2-shell-view-wide {
+  max-width: none;
+}
+
 .ui2-shell-placeholder {
   min-height: 200px;
   justify-content: center;

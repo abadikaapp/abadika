@@ -1,14 +1,81 @@
-/* MP-R1-WP07: layout and map drawing only. Tokens only; no new colours or sizes. */
+/* MP-R1-WP07 & MP-CONST-02: Constellation layout and canvas map. Tokens only; no new colours or sizes. */
+.ui2-constellation-prose {
+  max-width: var(--w-page);
+}
+
+.ui2-constellation-controls {
+  max-width: var(--w-page);
+}
+
+.ui2-constellation-controls-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: var(--s3);
+}
+
+.ui2-constellation-controls-row > .ui2-field {
+  flex: 1 1 260px;
+  min-width: 0;
+}
+
+.ui2-constellation-focus-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s3);
+  padding: var(--s3) var(--s4);
+  border-radius: var(--r);
+  border: var(--hairline) solid var(--line-strong);
+  background: var(--sunken);
+  max-width: var(--w-page);
+}
+
+.ui2-constellation-focus-title {
+  margin: var(--s0);
+  font-size: var(--t-sm);
+  font-weight: var(--w-semibold);
+  color: var(--fg);
+}
+
+.ui2-constellation-focus-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s2);
+}
+
 .ui2-constellation-layout {
   display: flex;
   flex-direction: column;
   gap: var(--s4);
 }
 
-/* The aside opens right under the map at every width: a map squeezed beside it
-   would shrink its labels below a readable size. */
+.ui2-constellation-card {
+  min-width: 0;
+}
+
 .ui2-constellation-aside {
   max-width: none;
+}
+
+@media (min-width: 1120px) {
+  .ui2-constellation-layout {
+    flex-direction: row;
+    align-items: flex-start;
+  }
+
+  .ui2-constellation-card {
+    flex: 1 1 0;
+    min-width: 0;
+  }
+
+  .ui2-constellation-aside {
+    flex: 0 0 var(--w-aside);
+    max-width: var(--w-aside);
+  }
 }
 
 .ui2-constellation-aside-title {
@@ -82,107 +149,50 @@
   padding: var(--s0) var(--s4) var(--s3);
 }
 
+/* Zoomable Canvas 2D map viewport (MP-CONST-02) */
 .ui2-constellation-map {
+  position: relative;
   width: 100%;
+  height: clamp(420px, 64vh, 760px);
   overflow: hidden;
   border-radius: var(--r-sm);
   background: var(--sunken);
+  border: var(--hairline) solid var(--line);
 }
 
-.ui2-constellation-svg {
+.ui2-constellation-canvas {
   display: block;
   width: 100%;
-  height: auto;
-  font-family: var(--font);
+  height: 100%;
+  touch-action: none;
+  cursor: grab;
+  user-select: none;
 }
 
-.ui2-constellation-edge {
-  stroke: var(--line-strong);
-  stroke-width: 1.5;
-  fill: none;
+.ui2-constellation-canvas:active {
+  cursor: grabbing;
 }
 
-.ui2-constellation-edge-active {
-  stroke: var(--accent);
-  stroke-width: 2;
+.ui2-constellation-map-controls {
+  position: absolute;
+  right: var(--s3);
+  bottom: var(--s3);
+  display: flex;
+  align-items: center;
+  gap: var(--s1);
+  padding: var(--s1);
+  border-radius: var(--r-sm);
+  background: var(--surface);
+  border: var(--hairline) solid var(--line);
+  box-shadow: var(--shadow);
 }
 
-.ui2-constellation-edge-replaced {
-  stroke-dasharray: 4 4;
-}
-
-.ui2-constellation-arrow {
-  fill: var(--line-strong);
-}
-
-.ui2-constellation-arrow-active {
-  fill: var(--accent);
-}
-
-.ui2-constellation-edge-label {
-  display: none;
-  fill: var(--fg-3);
-  font-size: var(--t-xs);
-  pointer-events: none;
-  paint-order: stroke;
-  stroke: var(--sunken);
-  stroke-width: 4;
-  stroke-linejoin: round;
-}
-
-.ui2-constellation-edge-label-visible {
-  display: block;
-}
-
-.ui2-constellation-edge-label-active {
-  fill: var(--fg);
-  font-weight: var(--w-medium);
-}
-
-.ui2-constellation-node {
-  cursor: pointer;
-  outline: none;
-}
-
-.ui2-constellation-node circle {
-  fill: var(--surface);
-  stroke: var(--fg-2);
-  stroke-width: 2;
-}
-
-.ui2-constellation-label {
-  fill: var(--fg-2);
-  font-size: var(--t-xs);
-  pointer-events: none;
-  paint-order: stroke;
-  stroke: var(--sunken);
-  stroke-width: 4;
-  stroke-linejoin: round;
-}
-
-.ui2-constellation-label-active {
-  fill: var(--fg);
-  font-weight: var(--w-medium);
-}
-
-.ui2-constellation-node:hover circle {
-  fill: var(--sunken);
-  stroke: var(--fg);
-}
-
-.ui2-constellation-node:focus-visible circle {
-  stroke: var(--focus-ring);
-  stroke-width: 4;
-}
-
-.ui2-constellation-node[aria-pressed="true"] circle {
-  fill: var(--accent);
-  stroke: var(--accent);
-}
-
-.ui2-constellation-node-replaced circle {
-  stroke-dasharray: 4 3;
-  stroke: var(--fg-3);
+.ui2-constellation-pager {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s3);
+  flex-wrap: wrap;
 }
 
 .ui2-list-row[aria-pressed="true"] {
@@ -206,6 +216,10 @@
 }
 
 @media (max-width: 780px) {
+  .ui2-constellation-map {
+    height: 400px;
+  }
+
   .ui2-review-member .ui2-list-row-main {
     flex: 1 1 100%;
   }
