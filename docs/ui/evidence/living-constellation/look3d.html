@@ -1,0 +1,44 @@
+<!DOCTYPE html>
+<html lang="id"><head><meta charset="utf-8"><title>Tampilan 3D</title><meta name="viewport" content="width=device-width,initial-scale=1">
+<style>html,body{margin:0;height:100%;overflow:hidden;background:#070a1c}canvas{display:block;touch-action:none}p{position:fixed;left:20px;top:110px;color:#f4ead6;font:15px system-ui}</style></head><body>
+<p id="m" role="status">Memuat tampilan 3D…</p>
+<script src="https://cdn.jsdelivr.net/npm/three@0.159.0/build/three.min.js" integrity="sha384-Lwojr+0fOVR25P8bdL6E0T2dv0q0ZT4Yy2Ia1dGOz6b5jLSzWZkdqlw0cKTQYKzT" crossorigin="anonymous"></script>
+<script>
+// Contoh tampilan buatan sendiri. Bingkai ini hanya menerima angka: umur, keadaan, topik, asal.
+// Judul dan isi chat tidak pernah dikirim ke sini. Yang bisa dikirim balik hanya nomor titik.
+{
+const m=document.getElementById('m');
+if(!self.THREE)m.textContent='Three.js tidak bisa dimuat, jadi contoh 3D ini tidak tampil.';
+else{
+const T=THREE,R=new T.WebGLRenderer({antialias:true}),S=new T.Scene(),C=new T.PerspectiveCamera(50,1,1,9000),G=new T.Group();
+R.setPixelRatio(Math.min(devicePixelRatio,2));document.body.append(R.domElement);S.add(G);R.setClearColor(0x070a1c);
+let yaw=.5,pitch=.42,dist=820,pts,lines,P,n=0,fire,want=dist;const reduce=matchMedia('(prefers-reduced-motion: reduce)').matches;
+const size=()=>{R.setSize(innerWidth,innerHeight);C.aspect=innerWidth/innerHeight;C.updateProjectionMatrix()};size();addEventListener('resize',size);
+const h=(i,k)=>{const x=Math.sin(i*127.1+k*311.7)*43758.5453;return x-Math.floor(x)},hues=[0xffd9a0,0x9fc3ff,0xffb3a1,0xb9e3c6,0xd9c0ff,0xffe58f,0x9fe3e6,0xf6b6d2].map(c=>new T.Color(c));
+function build(d){n=d.n;P=new Float32Array(n*3);const col=new Float32Array(n*3),sz=new Float32Array(n);fire=new Float32Array(n).fill(-99);const sun=new Map(),cnt=new Map();for(let i=0;i<n;i++){const T=d.v[i*4+2];if(T>=0)cnt.set(T,(cnt.get(T)||0)+1)}
+ const arm=(age,i,w)=>{const r=12+400*Math.pow(age,.7),a=Math.floor(h(i,1)*3)*2.094+r*.012+(h(i,2)-.5)*w,t=70*Math.exp(-r/130)+9;return[r*Math.cos(a),(h(i,3)-.5)*(h(i,4)+.4)*t*1.6,r*Math.sin(a)]};
+ for(let i=0;i<n;i++){const[age,state,topic,size]=d.v.subarray(i*4,i*4+4);if(!size)continue;let p,c=hues[((topic%8)+8)%8].clone(),s=size;
+  if(state===4){const rs=70+350*Math.pow(age,.6)+(topic%3)*24,as=topic*2.39996;p=[rs*Math.cos(as),(h(i,3)-.5)*150,rs*Math.sin(as)];sun.set(topic,p);c.lerp(new T.Color(0xffffff),.45);s=30}
+  else if(state===0){p=arm(age,i,1.25);c.set(0x8e9bd6).lerp(new T.Color(0xf4ead6),Math.pow(1-age,2)*.8).multiplyScalar(.35+.65*Math.pow(1-age,1.5));s=6+4*Math.pow(1-age,3)}
+  else{const o=sun.get(topic)||[0,0,0],u=h(i,5)*2-1,a=h(i,6)*6.283,r=8+6.6*Math.cbrt(cnt.get(topic)||1)*(.45+.55*Math.cbrt(h(i,7))),q=Math.sqrt(1-u*u);p=[o[0]+r*q*Math.cos(a),o[1]+r*u,o[2]+r*q*Math.sin(a)];if(state===3){c.set(0x7a5358);s=6}else{s=11;if(state===2)c.multiplyScalar(.55)}}
+  P.set(p,i*3);c.toArray(col,i*3);sz[i]=s}
+ if(pts){G.remove(pts,lines);pts.geometry.dispose();lines.geometry.dispose()}
+ const g=new T.BufferGeometry();g.setAttribute('position',new T.BufferAttribute(P,3));g.setAttribute('c',new T.BufferAttribute(col,3));g.setAttribute('s',new T.BufferAttribute(sz,1));g.setAttribute('f',new T.BufferAttribute(fire,1));
+ pts=new T.Points(g,new T.ShaderMaterial({transparent:true,depthWrite:false,blending:T.AdditiveBlending,uniforms:{t:{value:0},k:{value:1}},
+  vertexShader:'attribute vec3 c;attribute float s,f;uniform float t,k;varying vec3 v;varying float e;void main(){e=t<f?0.:exp(-(t-f)*1.5);v=mix(c,vec3(1.,.5,.25),e);vec4 q=modelViewMatrix*vec4(position,1.);gl_Position=projectionMatrix*q;gl_PointSize=max(1.5,s*(1.+e*2.5)*k/-q.z);}',
+  fragmentShader:'varying vec3 v;varying float e;void main(){float d=length(gl_PointCoord-.5)*2.;float a=smoothstep(.42,.3,d)+exp(-d*d*5.)*.45*(1.-smoothstep(.8,1.,d));gl_FragColor=vec4(v*a*(1.+e),a);}'}));
+ const q=[],qc=[],tint=[[.16,.16,.2],[.2,.3,.5],[.7,.33,.16],[.18,.36,.24],[.5,.16,.16]];for(let i=0;i<d.l.length;i+=3){const a=d.l[i],b=d.l[i+1],w=tint[d.l[i+2]]||tint[0];q.push(...P.subarray(a*3,a*3+3),...P.subarray(b*3,b*3+3));qc.push(...w,...w)}
+ const lg=new T.BufferGeometry();lg.setAttribute('position',new T.Float32BufferAttribute(q,3));lg.setAttribute('color',new T.Float32BufferAttribute(qc,3));
+ lines=new T.LineSegments(lg,new T.LineBasicMaterial({vertexColors:true,transparent:true,opacity:.3,blending:T.AdditiveBlending,depthWrite:false}));G.add(lines,pts);m.remove()}
+let on=true,t0=performance.now(),last=t0;const now=()=>(performance.now()-t0)/1000;
+addEventListener('message',e=>{if(e.source!==parent)return;const d=e.data;if(d.type==='data')build(d);if(d.type==='fire'&&pts){d.ids.forEach((i,k)=>fire[i]=now()+k*.12);pts.geometry.attributes.f.needsUpdate=true}if(d.type==='show')on=d.on});
+(function loop(){requestAnimationFrame(loop);if(!on||!pts)return;const x=performance.now(),dt=(x-last)/1000;last=x;if(!reduce&&!down)yaw+=Math.min(dt,.05)*.035;dist+=(want-dist)*.14;
+ C.position.set(dist*Math.cos(pitch)*Math.sin(yaw),dist*Math.sin(pitch),dist*Math.cos(pitch)*Math.cos(yaw));C.lookAt(0,0,0);pts.material.uniforms.t.value=now();pts.material.uniforms.k.value=innerHeight*R.getPixelRatio()*1.07;R.render(S,C)})();
+let down=null,mv=0;const el=R.domElement;
+el.onpointerdown=e=>{el.setPointerCapture(e.pointerId);down=[e.clientX,e.clientY];mv=0};
+el.onpointermove=e=>{if(!down)return;const a=e.clientX-down[0],b=e.clientY-down[1];mv+=Math.abs(a)+Math.abs(b);yaw-=a*.005;pitch=Math.max(-1.5,Math.min(1.5,pitch+b*.005));down=[e.clientX,e.clientY]};
+el.onpointerup=e=>{down=null;if(mv>6||!P)return;const v=new T.Vector3();let b=-1,bd=14;for(let i=0;i<n;i++){v.fromArray(P,i*3);if(!P[i*3]&&!P[i*3+2])continue;v.project(C);if(v.z>1)continue;const q=Math.hypot((v.x+1)/2*innerWidth-e.clientX,(1-v.y)/2*innerHeight-e.clientY);if(q<bd){bd=q;b=i}}parent.postMessage({type:'open',id:b},'*')};
+el.addEventListener('wheel',e=>{e.preventDefault();want=Math.max(60,Math.min(2600,want*Math.exp(e.deltaY*.0012)))},{passive:false});
+parent.postMessage({type:'ready'},'*');
+}}
+</script></body></html>

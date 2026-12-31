@@ -1,4 +1,4 @@
-# Work packages WP11 to WP42 (owner decision 2026-12-31)
+# Work packages WP11 to WP49 (owner decisions 2026-12-31 and 2027-01-01)
 
 **Authority.** On 2026-12-31 the owner dropped "Release 1", "Release 2" and so on as planning units
 and approved one ordered list of work packages. This file sets the order of work. It replaces the
@@ -13,11 +13,17 @@ accepts a task, passes a gate or grants merge authority.
 packages and a new order, with the priority left to the planner. WP36 to WP42 are new, and section 3 sets
 the order of work. The file keeps its old name so links still work.
 
+**Update, 2027-01-01.** The owner made the living Constellation, including full customisation, the main sprint.
+Writing notes from Claude and Gemini on the web, and automatic import from Claude Code, Codex and Antigravity,
+run beside it with high priority. WP43 to WP49 are new, WP19 and WP22 are wider, WP17 is absorbed, and section 3
+is new. Strict scope and checks: [the briefs](2027-01-01-briefs-living-constellation.md). How the map must look:
+[the visual reference](../ui/evidence/living-constellation/README.md).
+
 Planner: Claude Opus 5.6.
 
 ## 1. How the list works
 
-- **IDs.** The task ID is `MP-WP11` to `MP-WP35`; "WP11" is the short form. `MPW-WPxx` is a different
+- **IDs.** The task ID is `MP-WP11` to `MP-WP49`; "WP11" is the short form. `MPW-WPxx` is a different
   list, for Mind Place Workstation. WP01 to WP10 are the old `MP-R1-WP01` to `MP-R1-WP10`, shipped in
   1.0.0. A number is only a name: it never changes and gives no order. Section 3 gives the order and
   the "Waits for" column gives the dependencies.
@@ -64,20 +70,30 @@ Planner: Claude Opus 5.6.
 | WP41 | Detailed search in Archive | owner report 2026-12-31 | none | IR |
 | WP42 | Own name for the map page; colour palettes | owner report 2026-12-31 | WP13 | self |
 | WP16 | Constellation: zoomable, readable map | MP-CONST-02 | none (WP14 is done) | IR |
-| WP17 | Constellation: topic colours and links between topics | MP-CONST-01, MP-CONST-03 | WP16, WP42 | IR |
+| **Living Constellation** | | | | |
+| WP43 | Every chat on a living map | owner 2027-01-01 | none (WP16 is in `dev`) | IR |
+| WP44 | Gravity, dead stars and lines | owner 2027-01-01 | WP43 | IR |
+| WP46 | Looks: recipes, then own code in a sealed frame | owner 2027-01-01 | WP44; part b also an ADR | IR |
+| WP47 | Live AI activity | owner 2027-01-01 | WP44 | IR |
+| WP49 | Files on the map and as evidence | owner 2027-01-01 | WP36, WP44, WP48 | IR |
+| **Context and notes** | | | | |
+| WP45 | An AI knows the context | owner 2027-01-01 | none | IR |
+| WP48 | Notes while you talk, local apps first | owner 2027-01-01 | WP45, the WP21 ADR | IR |
+| **More daily use** | | | | |
+| WP17 | Constellation: topic colours and links between topics. **Absorbed** by WP44 and WP48 | MP-CONST-01, MP-CONST-03 | closed | none |
 | WP18 | "Continue this conversation": original link and local agents | MP-CONT-01, part A | brief | self |
-| WP19 | Import local Claude Code sessions | MP-IMPORT-CC-01 | design approved by the owner | IR |
+| WP19 | Sessions from Claude Code, Codex and Antigravity: import and live | MP-IMPORT-CC-01; owner 2027-01-01 | its design note | IR |
 | WP20 | Continue a chat in Claude or Gemini on the web | MP-CONT-01, part B | WP18, ADR | IR |
 | **Writing from the web** | | | | |
-| WP21 | Write probe with fake data, then the ADR amendment | step 0 of the remote write spec | none | IR |
-| WP22 | Claude and Gemini on the web can propose notes | MP-R2-WP01 | WP21 | IR |
-| WP23 | Qualification in the real web apps, with the upgrade test | MP-R2-WP02, MP-R2-WP05 | WP22, WP40 | owner |
+| WP21 | Write probe with fake data (kit is in `dev`), then one ADR for everything an AI may write | step 0 of the remote write spec | none; the web part needs the owner's probe | IR |
+| WP22 | Claude and Gemini on the web can write notes | MP-R2-WP01 | WP48, probe passed | IR |
+| WP23 | Qualification in the real web apps, with the upgrade test | MP-R2-WP02, MP-R2-WP05 | WP22 | owner |
 | **Trust** | | | | |
 | WP24 | Exact-SHA qualification and a speed gate | MP-CI-QUAL-01 | none | self |
 | WP25 | One threat model | MP-SEC-15 | none | self |
 | WP26 | Deleted data does not come back from a backup | MP-9C3 | WP24 | IR |
 | **With Workstation** | | | | |
-| WP27 | Bridge and saved agent sessions | R3-WP01 | WP23, WP24, WP25, WP26 | IR |
+| WP27 | Bridge and saved agent sessions | R3-WP01 | WP19 (storage), WP23, WP24, WP25, WP26 | IR |
 | WP28 | Context compiler | R3-WP02 | WP27 | IR |
 | WP29 | Move a task to another provider | R3-WP03 | WP28 | IR |
 | WP30 | Token and cost ledger, with the combined test | R3-WP04 | WP27, WP29 | self |
@@ -95,40 +111,102 @@ it needs that review.
 called Release 5, ChatGPT parity and every other open task stay in the backlog. The Workspace packages
 `MP-R2-WP03` and `MP-R2-WP04` moved to Workstation on 2026-11-30.
 
-## 3. Order of work (planner's choice, 2026-12-31)
+## 3. Priority and parallel work (owner direction, planner's order, 2027-01-01)
 
-The rule: first make what people already have work, then make it easy to connect, then add new things.
-Large new systems wait.
+A number is only a name. **This table is the priority**; when two packages compete for a person or a file, the
+higher one goes first.
 
-| Step | Packages | Why here |
+| # | Package | Why here |
 | --- | --- | --- |
-| 0 | `dev` to `main`: WP11, WP12, WP15, WP16, WP21, WP24, WP25, WP31 | Already built and reviewed. It waits for the owner's decision |
-| 1 | WP36, WP13, WP37, WP38, with WP39 running beside them | A promised feature fails (WP36), and connecting an app is too hard and does not last |
-| 2 | WP40, WP41, WP42 | Web access without Tailscale; finding and personal look |
-| 3 | WP26, WP18, WP19, WP17, WP20 | A privacy promise first, then daily use |
-| 4 | WP22, WP23 | Writing from the web is tested once, on the final web connection |
-| 5 | WP27 to WP30 | Workstation |
-| 6 | WP32 to WP35 | Memory |
+| | **Main sprint** | |
+| 1 | WP43 Every chat on a living map | Everything on the map builds on it |
+| 2 | WP44 Gravity, dead stars and lines | This is what makes the map useful |
+| 3 | WP46 Looks | Customisation is part of the sprint, not an extra |
+| | **Critical, beside the sprint** | |
+| 4 | WP45 An AI knows the context | Reading first; also gives WP48 its ground |
+| 5 | WP21, second part: the write ADR | Blocks WP48 and WP22 |
+| 6 | WP48 Notes while you talk | The engine for writing, local first |
+| 7 | WP22 Claude and Gemini on the web can write | The web cannot write at all today |
+| 8 | WP23 Proof in the real web apps | |
+| 9 | WP19 Sessions from Claude Code, Codex and Antigravity | Needed to learn rules and changes of plan from real work |
+| 10 | WP36 Large folders | A promised feature fails |
+| 11 | WP13 Sharing after unlock, idle lock | Without it a connection stops after each lock |
+| | **Next** | |
+| 12 | WP37 One-click connect | |
+| 13 | WP47 Live AI activity | |
+| 14 | WP39 Probe for web access without Tailscale, Portal included | |
+| 15 | WP38 Guide in the app | |
+| 16 | WP40 Built-in web access | |
+| 17 | WP49 Files on the map | |
+| 18 | WP26 Deleted data does not come back from a backup | Weighs more once sessions are saved too |
+| 19 | WP41 Detailed search in Archive | |
+| 20 | WP42 Own name and app palettes | |
+| | **Later** | |
+| 21 | WP18, then WP20 | |
+| 22 | WP27 to WP30 | Workstation, as an optional part of Abadika |
+| 23 | WP32 to WP35 | WP48 already covers a part of WP32 and WP35; trim them before they start |
 
-- **Moved up:** WP13, because one-click connecting has little value if sharing is off again after each unlock.
-- **Moved down:** WP17, WP18, WP20 and WP22. None of them fixes something that is broken now.
-- **One after another:** WP13, WP37, WP38 and WP40 share the Connections page. WP13 and WP42 share Settings.
-  WP42 comes before WP17 because both change colours.
-- **May run together:** WP36, WP13 and WP39. WP41 can start early if someone is free.
-- **Owner's part, any time:** the WP21 probe in the real web apps. WP22 cannot start without its result.
+### Lanes
+
+One writer per lane at a time. Packages in different lanes may run together.
+
+| Lane | Packages, in this order | Owns |
+| --- | --- | --- |
+| **A. Map** (main) | WP43, WP44, WP46, WP47, map part of WP49 | `src/ui2/constellation`, `living_map_commands.rs` |
+| **B. Context and writing** | WP45, WP21 ADR, WP48, WP22, WP23 | `integration-core` tools, `state-core`, the write part of the gateway, `extension` |
+| **C. Connections and Settings** | WP13, WP37, WP38, WP40, WP42 | Connections and Settings pages, sharing start and stop |
+| **D. Folders** | WP36, file part of WP49 | `document-core`, `document_scanner.rs`, Sources page |
+| **E. Agent sessions** | WP19 (19a, then 19b and 19c together, then 19d), then WP41 | `archive-core` importers, `vault_archive.rs`, Archive page |
+| **Probe** | WP39 | Nothing in the product |
+
+### Waves
+
+| Wave | Together | Starts when |
+| --- | --- | --- |
+| 0 | `dev` to `main` ([PR 332](https://github.com/abadikaapp/abadika/pull/332)) | The owner decides. Wave 1 does not wait for it |
+| 1 | **WP43**, WP45, WP19 design note and 19a, WP36, WP13 | Now |
+| 2 | **WP44**, WP48, WP19b and 19c, WP37 | Each when its own "Waits for" is met |
+| 3 | **WP46**, WP22, WP19d, WP38, WP49 file part | The same |
+| 4 | **WP47**, WP23, WP40, WP49 map part, WP41, WP42, WP26 | The same |
+
+- **At most five packages at once.** There is one reviewer and one computer for the heavy tests. With fewer
+  agents: WP43 first, then WP45, then WP19, then WP36 and WP13.
+- **If lane A is stuck, it gets the free agent.** A side package never delays the main sprint.
+- **Where lanes meet.** `src-tauri/src/main.rs` gets registration lines only. WP43 and WP44 read chats and notes through new
+  read-only modules, so they do not edit `vault_archive.rs` (lane E) or the note format (lane B). In `integration-core`, WP46 (its one
+  tool) and WP47 (its signal) hand their part to lane B or merge after it. The second PR to merge rebases and
+  runs its checks again.
+- **One change of the note format.** WP48 makes it for WP44, WP19 and WP49 too, so people get one migration, not four.
+- **`dev` can ship on any day.** Half-built parts are not reachable in a normal build.
+
+### The next large version
+
+Fit to ship when WP43, WP44, WP45 and part a of WP46 are done, with the checks in the briefs. Whatever else is
+finished in `dev` goes with it. WP36 and WP13 may ship earlier in a small version.
+
+### What only the owner can do
+
+1. Run the WP21 probe in the real web apps (`scripts/write-probe/PANDUAN.id.md` on `dev`). WP22 waits for it.
+2. Accept the write ADR, the ADR for own code (WP46 part b) and the choice in WP39.
+3. Look at the running map before WP44 and WP46 are merged.
+4. Say so if agent sessions should **not** start as private for web apps. Private is the planner's default.
+5. Decide on PR 332.
 
 ## 4. Where the detail lives
 
 | Packages | Detail |
 | --- | --- |
 | WP11 to WP15 | section 5 below and the Notion cards |
-| WP36 to WP42 | section 6 below and the Notion cards |
+| WP19, WP43 to WP49, the WP21 ADR, WP22, WP23 | [the briefs of 2027-01-01](2027-01-01-briefs-living-constellation.md) |
+| Look and motion of the map | [visual reference](../ui/evidence/living-constellation/README.md) with twelve pictures |
+| Why it is designed this way | [design](2027-01-01-living-constellation-design.md) |
+| WP13, WP36 to WP42 | scope in sections 5 and 6 below; checks in the briefs of 2027-01-01 |
 | WP16 | [PR 309](https://github.com/abadikaapp/abadika/pull/309), Constellation stage 1 plan |
-| WP21 to WP23 | [PR 270](https://github.com/abadikaapp/abadika/pull/270), `2026-12-22-release-2-remote-write-spec.md` |
+| Security checks for WP22 and WP23 | [PR 270](https://github.com/abadikaapp/abadika/pull/270), `2026-12-22-release-2-remote-write-spec.md` |
 | WP26 | PR 270, `2026-12-22-trust-gate-plan.md` |
 | WP27 to WP30 | PR 270, `2026-12-07-release-3-5-roadmap-and-r3-spec.md` and its four briefs |
 | WP32 to WP35 | PR 270, `2026-12-22-release-4-memory-spec.md` |
-| the rest | the Notion card; WP17 to WP20 need a brief before work starts |
+| the rest | the Notion card; WP18 and WP20 need a brief before work starts |
 
 Both PRs are open drafts, so these specs are not on `main` yet. Where they name a release, a version
 number, another integration branch or a release candidate, this file wins. Their combined tests, upgrade
@@ -256,6 +334,7 @@ Compare with fake data only, with WARP off and on:
 | A. Tailscale built into Abadika (`tsnet`) | No install; sign in once in the browser | Needs a Tailscale account, and Funnel and HTTPS allowed in it; adds a Go helper. Behaviour with WARP is unknown |
 | B. ngrok built in | No install; paste a token once | Needs an account; one fixed address on the free plan; a warning page before the browser sign-in |
 | C. Cloudflare quick tunnel | No install, no account | Address changes on each start; Cloudflare offers it for testing only, with no uptime promise |
+| **Portal** | To be read from its documentation first; the owner asked for this test on 2027-01-01 | A relay may be run by strangers. No download or start without the owner's OK |
 | D. A relay run by Abadika | No install, no account | The only option that is truly ready at once, but it costs money and needs someone to run it and handle abuse |
 
 The planner expects A to be the best free option and D to be the only one with no account at all. The probe may
@@ -302,7 +381,8 @@ This is word search. WP34 (search that understands intent) builds on it and uses
   it brings back Constellation.
 - **Colours.** Offer a small set of ready palettes, each designed for light and dark, plus an own accent colour.
   Abadika adjusts that accent so text stays readable. The colours for success, warning and danger do not change.
-- Both are saved on this device and apply without a restart, also on the map and the lock screen.
+- Both are saved on this device and apply without a restart, also on the lock screen. **The map has its own looks (WP46)**;
+  an app palette does not recolour it.
 - Every palette passes WCAG AA contrast in an automated test.
 
 `UI-PRINCIPLES.md` section 7 fixes one palette. The owner's request changes that; update the section in the same
@@ -310,5 +390,8 @@ PR. Components still use tokens only.
 
 ## 7. What can start
 
-WP36, WP13 and WP39 can start now; WP13 needs WP12, which is in `dev`. WP41 can start when someone is free.
-WP37 follows WP13 and first needs its security note.
+WP43, WP45, WP36, WP13 and the WP19 design note can start now. WP39 can start with reading and a test plan;
+running a tunnel program needs the owner's OK. Everything else follows the "Waits for" column.
+
+WP18, WP20, WP26 to WP30 and WP32 to WP35 keep the specs named in section 4. They get a strict brief like the
+others when they are next, because the packages before them will change the facts.

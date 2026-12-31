@@ -64,7 +64,7 @@ Seven destinations, in this order: **Home, Memory, Archive, Constellation, Sourc
 - **Home**: latest memories first, recent chats, and the setup checklist **only until it is complete** (then it disappears; Settings can bring it back).
 - **Memory**: the tidy, curated knowledge. Topics, Projects, People. Read-first.
 - **Archive** (formerly "Chats"): the raw, untouched conversations: saved from the browser or imported from ChatGPT/Gemini exports (other formats such as standalone transcript files remain deferred until a backend command exists). Reader, saved copies, export. The **Import** button lives here. It is the "messy place" that Memory tidies.
-- **Constellation**: graph of curated memory only; empty state when there is no memory; no seed input.
+- **Constellation**: every saved chat as a point, with curated chats grouped around their topic (owner decision, 2027-01-01; until WP44 is merged the page shows curated memory only). It never needs a seed input. The [visual reference](evidence/living-constellation/README.md) is the lower limit for look and motion.
 - **Sources**: folders and files Mind Place may read; add via native pickers.
 - **Connections**: how chats get in (browser capture, automatic save, registration) and which AI apps may read memory. Advanced hosted connection is collapsed here.
 - **Settings**: appearance, language, privacy and lock, encryption and backup, maintenance, recovery.
@@ -80,8 +80,8 @@ When a new capability fits two places, choose the one where a person would look 
 - **Page width**: 880 for lists and dashboards, 720 for reading and settings. Aside 400. Dialog 620. Sidebar 232 (64 collapsed). Top bar 56. Exception (owner decision, 2026-12-25): the Constellation map alone may use the full content width, with the aside next to it on wide windows and below it otherwise; surrounding prose and controls stay capped at 880, and every other page keeps 880.
 - **Shell**: sidebar header holds the logo and the name "Abadika", left-aligned (collapsed: the logo only, centred; owner decision, 2026-12-29); the toggle lives in the top bar; the top bar also holds the breadcrumb, search, language, lock. The breadcrumb **always starts at Home** and shows the nested path (for example `Home > Memory > Projects > Mind Place > chat title`); every part except the last is a link.
 - **Density**: one primary action per page head or dialog. No more than one row of controls above a list. Prefer fewer, larger targets over many small ones. If a screen needs a toolbar of more than four controls, it is doing too much.
-- **Motion**: minimal; respect reduced motion.
-- **Forbidden**: hex colors outside the token set, new font sizes, gradients, nested cards, cards inside cards inside cards, icons-as-decoration, emoji, tiny inputs, helper text beside inputs, text-only walls longer than about 60 characters per line.
+- **Motion**: minimal; respect reduced motion. Exception (owner decision, 2027-01-01): the Constellation map moves as in its visual reference, stops when hidden, and stands still in Light and with reduced motion.
+- **Forbidden**: hex colors outside the token set, new font sizes, gradients, nested cards, cards inside cards inside cards, icons-as-decoration, emoji, tiny inputs, helper text beside inputs, text-only walls longer than about 60 characters per line. Exception (owner decision, 2027-01-01): inside the Constellation map a look has its own colours, glow and point sizes; its controls, card and text around it follow this section.
 
 ## 8. Words (copy and i18n)
 
