@@ -1,5 +1,9 @@
 # Release 1 and Release 2 — priority shift and work packages (owner decision 2026-11-27)
 
+> **History since 2026-12-31.** `MP-R1-WP01` to `MP-R1-WP10` shipped in 1.0.0. The remaining order, the
+> release-candidate packages and the one-100K-per-release rule are replaced by
+> [2026-12-31-work-packages-wp11-wp35.md](2026-12-31-work-packages-wp11-wp35.md).
+
 **Authority.** The owner moved the execution priority of Mind Place on 2026-11-27. This file sets
 the order of work. For scope, gates and invariants of the tasks it absorbs, the main plan
 (`docs/MAIN-PLAN.md`, owner-approved 2026-11-10, still on branch
