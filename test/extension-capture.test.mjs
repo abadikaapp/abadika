@@ -39,6 +39,22 @@ test('accepts only the exact ChatGPT conversation routes in direct and project f
   }
 });
 
+test('the tab title names the chat, and a heading inside a message never does', () => {
+  const messages = `
+    <div data-message-author-role="user" data-message-id="u1"><h1>Heading typed by me</h1>Question</div>
+    <div data-turn-key="t2"><div data-message-author-role="assistant" data-message-id="a1"><h1>Heading in the answer</h1>Answer</div></div>`;
+  const titleOf = (head, extra = '', url = directUrl) =>
+    runCapture(`${head}<main>${extra}${messages}</main>`, url).result.capture.title;
+
+  assert.equal(titleOf('<title>Trip plan - ChatGPT</title>', '<h1>Some banner</h1>'), 'Trip plan');
+  assert.equal(titleOf('<title>Trip plan | ChatGPT</title>', '', projectUrl), 'Trip plan');
+  for (const head of ['', '<title></title>', '<title>ChatGPT</title>']) {
+    assert.equal(titleOf(head, '<h1> Project chat </h1>', projectUrl), 'Project chat', 'a heading outside every message');
+    assert.equal(titleOf(head), `ChatGPT conversation ${conversationId}`, 'headings in messages are ignored');
+  }
+  assert.equal(titleOf(`<title>${'x'.repeat(600)} - ChatGPT</title>`).length, 500);
+});
+
 test('captures only rendered user and assistant messages with Markdown semantics and partial provenance', () => {
   const { result } = runCapture(`
     <title>Example conversation - ChatGPT</title>

@@ -65,8 +65,9 @@ export function createChatReader(deps: ChatReaderDeps): ChatReaderHandle {
   let statusLine: HTMLElement | undefined;
   let copyButton: HTMLButtonElement | undefined;
 
+  // summary.title is the name Archive shows; the stored copy keeps the one it was saved with.
   const title = (): string =>
-    conversation?.capture.title || conversation?.summary.title || summary.title || i18n.t("arch.untitled");
+    conversation?.summary.title || conversation?.capture.title || summary.title || i18n.t("arch.untitled");
 
   function clearCopiedTimer(): void {
     if (copiedTimer !== undefined) clearTimeout(copiedTimer);

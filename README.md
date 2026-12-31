@@ -190,7 +190,7 @@ The GitHub `Release build` workflow repeats the release checks on Windows and up
 
 </details>
 
-Desktop version **1.0.0**, browser extension version **1.4.2**. See [CHANGELOG.md](./CHANGELOG.md) for what changed.
+Desktop version **1.0.0**, browser extension version **1.4.3**. See [CHANGELOG.md](./CHANGELOG.md) for what changed.
 
 ## Contributing
 
