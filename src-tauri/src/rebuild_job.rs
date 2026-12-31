@@ -136,6 +136,10 @@ pub(crate) fn resume_after_unlock(
     security: SecurityGate,
     lease: UnlockLease,
 ) {
+    // No job file means nobody ever asked for a rebuild: do not make one.
+    if !vault.has_job_file() {
+        return;
+    }
     thread::spawn(move || {
         // Nothing to resume is the usual case and says nothing about search.
         let found = vault.open_job_store().and_then(|jobs| pending(&jobs));
@@ -237,6 +241,18 @@ mod tests {
             .search("jobneedle", false, 50)
             .unwrap();
         assert_eq!(found.len(), 40);
+    }
+
+    #[test]
+    fn an_unlock_makes_no_job_file_when_nothing_was_ever_rebuilt() {
+        let (_home, security, lease, vault) = vault(1);
+        resume_after_unlock(
+            vault.clone(),
+            Arc::new(Mutex::new(())),
+            security.clone(),
+            lease,
+        );
+        assert!(!vault.has_job_file());
     }
 
     #[test]

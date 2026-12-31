@@ -668,6 +668,11 @@ impl VaultCaptureStore {
         )
     }
 
+    /// Whether a job was ever recorded here. Asking does not create the file.
+    pub fn has_job_file(&self) -> bool {
+        self.root.join(crate::jobs::JOBS_FILE).is_file()
+    }
+
     /// The background jobs' own encrypted file (MP-JOB-01). Disposable.
     pub fn open_job_store(&self) -> Result<crate::jobs::JobStore> {
         crate::jobs::JobStore::open_encrypted(
