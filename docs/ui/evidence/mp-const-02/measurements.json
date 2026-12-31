@@ -1,0 +1,98 @@
+{
+  "count": 27,
+  "viewportFit": {
+    "wide": {
+      "viewportW": 1440,
+      "viewportH": 900,
+      "mapW": 1160,
+      "mapH": 685,
+      "mapBottom": 896,
+      "allMapOnScreen": true,
+      "mainColumnNeedsScroll": false,
+      "topicRowsCount": 1
+    },
+    "laptop": {
+      "viewportW": 1280,
+      "viewportH": 720,
+      "mapW": 1000,
+      "mapH": 505,
+      "mapBottom": 716,
+      "allMapOnScreen": true,
+      "mainColumnNeedsScroll": false,
+      "topicRowsCount": 1
+    },
+    "full-hd": {
+      "viewportW": 1920,
+      "viewportH": 1080,
+      "mapW": 1640,
+      "mapH": 865,
+      "mapBottom": 1076,
+      "allMapOnScreen": true,
+      "mainColumnNeedsScroll": false,
+      "topicRowsCount": 1
+    }
+  },
+  "layoutMetrics": {
+    "nodes": 1200,
+    "edges": 390,
+    "typicalSpacing": 31.31,
+    "medLinkOverTypical": 1.54,
+    "p95LinkOverTypical": 2.98,
+    "crossings": 73,
+    "p05SpacingOverTypical": 0.95,
+    "medGapOverRadius": -0.05,
+    "widthOverHeight": 1.54
+  },
+  "perf": {
+    "panZoom1200": {
+      "samples": 79,
+      "medianMs": 16.7,
+      "p95Ms": 16.8,
+      "p99Ms": 16.8,
+      "maxMs": 16.8
+    },
+    "open5000Ms": 951,
+    "panZoom5000": {
+      "samples": 85,
+      "medianMs": 16.7,
+      "p95Ms": 16.7,
+      "p99Ms": 16.8,
+      "maxMs": 16.8
+    },
+    "hover5000": {
+      "samples": 350,
+      "medianMs": 16.7,
+      "p95Ms": 16.8,
+      "maxMs": 16.8
+    }
+  },
+  "files": [
+    "map-dark-en-wide.png",
+    "map-light-en-wide.png",
+    "map-dark-en-laptop.png",
+    "map-light-id-laptop.png",
+    "map-dark-en-full-hd.png",
+    "list-light-id-narrow.png",
+    "map-light-id-narrow.png",
+    "level-dense-half-to-subtopics-dark.png",
+    "level-dense-subtopics-dark.png",
+    "level-dense-half-to-notes-dark.png",
+    "level-dense-notes-dark.png",
+    "level-loose-notes-dark.png",
+    "level-dense-subtopics-light.png",
+    "level-dense-half-to-notes-light.png",
+    "topic-chosen-dark.png",
+    "hover-dark.png",
+    "selected-dark.png",
+    "focus-1-step-dark.png",
+    "focus-2-steps-dark.png",
+    "selected-light.png",
+    "focus-1-step-light.png",
+    "scale150-open-dark.png",
+    "scale150-subtopics-light.png",
+    "uneven-1000-plus-20x10-dark-en-wide.png",
+    "state-cut-nodes-light-en-laptop.png",
+    "state-cut-edges-light-en-laptop.png",
+    "state-empty-light-en-laptop.png"
+  ]
+}

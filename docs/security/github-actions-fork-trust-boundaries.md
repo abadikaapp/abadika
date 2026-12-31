@@ -1,5 +1,7 @@
 # MP-GOV-02 — GitHub Actions fork trust-boundary audit
 
+> **Threat model:** the current one for Abadika 1.0.0 is [docs/security/THREAT-MODEL.md](THREAT-MODEL.md). This document's decisions and status are unchanged.
+
 **Audit baseline:** `main` at `efe91155d37d8b1ca0608fe3bd862be311fed004`  
 **Date:** 2026-10-31  
 **Scope:** workflow triggers, `GITHUB_TOKEN` permissions, secrets/environments/OIDC, checkout refs and credential persistence, fork execution, artifacts/caches, third-party action pinning, and privileged event paths.

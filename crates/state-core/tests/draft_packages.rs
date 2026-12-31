@@ -415,6 +415,7 @@ fn p1_p2_p4_staged_package_is_invisible_to_every_reader_until_owner_publish() {
         .constellation_graph(&ConstellationQuery {
             topic_slug: None,
             find: None,
+            ..Default::default()
         })
         .unwrap();
     assert!(graph.topics.is_empty());

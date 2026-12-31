@@ -507,8 +507,14 @@ export function captureConversation(options = {}) {
       addWarning('Some media could not be copied and are recorded with an unavailable reason.');
     }
 
-    let title = (document.querySelector('main h1')?.textContent ?? '').trim();
-    if (!title) title = (document.title ?? '').replace(/\s*[|–-]\s*ChatGPT\s*$/i, '').trim();
+    // The tab title names the chat. A heading is only a stand-in, and never one
+    // that someone wrote inside a message.
+    let title = (document.title ?? '').replace(/\s*[|–-]\s*ChatGPT\s*$/i, '').trim();
+    if (!title || /^chatgpt$/i.test(title)) {
+      const insideMessage = `${messageSelector},[data-turn-key],[data-testid^="conversation-turn-"],${ownSurfaces}`;
+      title = ([...document.querySelectorAll('main h1')]
+        .find((heading) => !heading.closest(insideMessage))?.textContent ?? '').trim();
+    }
     if (!title || /^chatgpt$/i.test(title)) title = `ChatGPT conversation ${parsedUrl.conversationId}`;
     title = title.slice(0, 500);
 

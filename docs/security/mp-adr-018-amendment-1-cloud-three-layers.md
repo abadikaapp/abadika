@@ -1,5 +1,7 @@
 # MP-ADR-018 Amendment 1: the cloud tier reads in three layers
 
+> **Threat model:** the current one for Abadika 1.0.0 is [docs/security/THREAT-MODEL.md](THREAT-MODEL.md). This document's decisions and status are unchanged.
+
 **Status: ACCEPTED by the owner on 2026-12-09** (at the MP-R1-WP09 Gate L run on `61a87fe`, items A1 to A6 included; adopted by the planner, Opus 5.5, on 2026-12-07). Owner direction 2026-12-07. Work package: `MP-R1-WP09` (realign). Lock: `hosted-account`.
 
 **Authorship and planner-class rule.** A Sonnet-class model drafted this amendment at the owner's request (commit `6bbf21f`). Under the role rule in `AGENTS.md`, a plan, ADR or DAG change from a lower tier is a draft until a planner-class model adopts it and the owner accepts it. On 2026-12-07 a planner-class model (Claude Opus 5.5) audited the draft against `MP-ADR-018`, the code on this branch and the independent review on `6bbf21f`. It **adopts** the draft with the changes listed under "Planner audit". This adoption is **not** owner acceptance. It changes no live setting, grants no account action and merges nothing. The code on this branch implements an adopted amendment that the owner has not accepted yet. It needs independent review by a session that did not write it. Gate L/O cells stay `NOT_RUN` until the owner runs them.

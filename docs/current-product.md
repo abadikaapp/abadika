@@ -80,4 +80,4 @@ Raw capture records preserve source identity, timestamps when exposed by the pro
 
 Windows x64 is the qualified build target. The source layout is portable, but browser registration, packaging, and installed-app behavior on macOS/Linux are not currently qualified.
 
-This document describes desktop version **1.0.0** and extension version **1.4.2**.
+This document describes desktop version **1.0.0** and extension version **1.4.3**.

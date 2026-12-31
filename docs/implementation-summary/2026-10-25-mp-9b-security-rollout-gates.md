@@ -1,5 +1,7 @@
 # MP-9B security and rollout gates — cloud reclaim, 2026-10-25
 
+> **Threat model:** the current one for Abadika 1.0.0 is [docs/security/THREAT-MODEL.md](../security/THREAT-MODEL.md). This document's decisions and status are unchanged.
+
 **Status:** CHANGES REQUIRED / PR #127 DRAFT. This is an implementor's security self-review and acceptance handoff, **not an independent security review**. No real owner archive, key, plaintext backup, or Windows installation was touched.
 
 ## Verified baseline

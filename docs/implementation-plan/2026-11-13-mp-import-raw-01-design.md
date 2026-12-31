@@ -1,5 +1,7 @@
 # MP-IMPORT-RAW-01 — design note: atomic raw-evidence and projection publication
 
+> **Threat model:** the current one for Abadika 1.0.0 is [docs/security/THREAT-MODEL.md](../security/THREAT-MODEL.md). This document's decisions and status are unchanged.
+
 Status: **DESIGN, for independent review before implementation is accepted.** Not acceptance, not a merge request. Only the repository owner merges.
 
 - Card: Notion "MP-IMPORT-RAW-01 · Atomic raw-evidence and projection publication with independent source manifest".

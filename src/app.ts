@@ -1,7 +1,7 @@
 import type { ClipboardWriter, Invoke } from "./reader.js";
 import { mountSecurityGate, renderGateLockUnconfirmed, renderGateLocking, type SecurityStatus } from "./security.js";
 import { reportUserActivity } from "./ui2/security/activity.js";
-import type { ArchiveUpdates } from "./ui2/chats/page.js";
+import type { ArchiveUpdates, ImportProgressUpdates } from "./ui2/chats/page.js";
 import type { Ui2ShellHandle } from "./ui2/shell/shell.js";
 
 interface ApplicationOptions {
@@ -10,6 +10,8 @@ interface ApplicationOptions {
   clipboard?: ClipboardWriter;
   /** Desktop signal that a browser capture was saved. */
   archiveUpdates?: ArchiveUpdates;
+  /** Desktop progress events emitted while an export import runs. */
+  importProgress?: ImportProgressUpdates;
   /** Desktop signal that it locked on its own (sleep, Windows lock, idle). */
   autoLocks?: (listener: () => void) => () => void;
   /**
@@ -31,6 +33,7 @@ export async function mountApplication({
   invoke,
   clipboard,
   archiveUpdates,
+  importProgress,
   autoLocks,
   indexRefreshFallbackMs = INDEX_REFRESH_FALLBACK_MS,
 }: ApplicationOptions): Promise<void> {
@@ -83,6 +86,7 @@ export async function mountApplication({
               invoke: pageInvoke,
               clipboard: pageClipboard,
               ...(archiveUpdates ? { archiveUpdates } : {}),
+              ...(importProgress ? { importProgress } : {}),
             }),
             watchSignIns: pageInvoke,
             search: pageInvoke,

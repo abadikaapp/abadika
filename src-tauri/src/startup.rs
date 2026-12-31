@@ -82,6 +82,25 @@ pub(crate) fn open_outside(url: &tauri::Url) {
 
 pub(crate) use platform::{claim, Claim};
 
+/// Shows a folder of this installation in the file manager. The caller chooses
+/// the folder; nothing from the page reaches this. The error is a stable code.
+pub(crate) fn open_folder(folder: &Path) -> Result<(), &'static str> {
+    platform::open_folder(folder)
+}
+
+/// The Windows shell is unreliable with `\\?\C:\...`, which the resource folder
+/// of an installed app may use. Also resolves `..` and forward slashes.
+#[cfg(windows)]
+fn shell_folder(folder: &Path) -> Option<PathBuf> {
+    let full = std::path::absolute(folder).ok()?;
+    let plain = full
+        .to_str()
+        .and_then(|text| text.strip_prefix(r"\\?\"))
+        .filter(|rest| rest.as_bytes().get(1) == Some(&b':'))
+        .map(PathBuf::from);
+    Some(plain.unwrap_or(full))
+}
+
 #[cfg(windows)]
 mod platform {
     use crate::app_log;
@@ -148,6 +167,44 @@ mod platform {
                 app_log::record("MP_LINK_NOT_OPENED", "MP_LINK_BROWSER");
             }
         });
+    }
+
+    pub(super) fn open_folder(folder: &Path) -> Result<(), &'static str> {
+        use std::os::windows::ffi::OsStrExt;
+        const FAILED: &str = "MP_EXTENSION_FOLDER_NOT_OPENED";
+        let target: Vec<u16> = super::shell_folder(folder)
+            .ok_or(FAILED)?
+            .as_os_str()
+            .encode_wide()
+            .chain(std::iter::once(0))
+            .collect();
+        // A thread of its own: the shell wants its own COM apartment.
+        let opened = std::thread::spawn(move || {
+            // "explore" only ever opens a folder; it cannot start a file.
+            let verb = wide("explore");
+            // SAFETY: strings are NUL-terminated and outlive the call; COM is
+            // balanced on this thread. No program arguments are passed.
+            unsafe {
+                let com = CoInitializeEx(std::ptr::null(), COINIT_APARTMENTTHREADED as u32);
+                let result = ShellExecuteW(
+                    std::ptr::null_mut(),
+                    verb.as_ptr(),
+                    target.as_ptr(),
+                    std::ptr::null(),
+                    std::ptr::null(),
+                    SW_SHOWNORMAL,
+                );
+                if com >= 0 {
+                    CoUninitialize();
+                }
+                result as usize > 32
+            }
+        })
+        .join();
+        match opened {
+            Ok(true) => Ok(()),
+            _ => Err(FAILED),
+        }
     }
 
     struct Handle(HANDLE);
@@ -255,6 +312,10 @@ mod platform {
 
     pub(super) fn open_in_browser(_address: String) {}
 
+    pub(super) fn open_folder(_folder: &Path) -> Result<(), &'static str> {
+        Err("MP_EXTENSION_FOLDER_UNSUPPORTED")
+    }
+
     #[allow(dead_code)]
     pub(crate) enum Claim {
         First(RunningInstance),
@@ -272,6 +333,23 @@ mod platform {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(windows)]
+    #[test]
+    fn the_folder_given_to_the_shell_is_a_plain_drive_path() {
+        for (input, expected) in [
+            (
+                r"\\?\C:\Apps\Abadika\extension",
+                r"C:\Apps\Abadika\extension",
+            ),
+            (r"C:\repo\src-tauri\../extension", r"C:\repo\extension"),
+        ] {
+            assert_eq!(
+                shell_folder(Path::new(input)),
+                Some(PathBuf::from(expected))
+            );
+        }
+    }
 
     #[test]
     fn only_web_addresses_leave_the_app() {

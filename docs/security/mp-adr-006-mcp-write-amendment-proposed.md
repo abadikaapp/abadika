@@ -1,5 +1,7 @@
 # MP-ADR-006 — MCP write-scope amendment proposal v3.1
 
+> **Threat model:** the current one for Abadika 1.0.0 is [docs/security/THREAT-MODEL.md](THREAT-MODEL.md). This document's decisions and status are unchanged.
+
 **Status: PROPOSED / NOT ACCEPTED.** Date: 2026-11-18 (v3.1; v1: 2026-11-06; v2 and v3: 2026-11-08). Owner decision: direction recorded, **final acceptance PENDING**.
 **Current MP-ADR-006 is still ACCEPTED as READ-ONLY.** This proposal is a separate candidate and is **not** itself an updated grant, a change to the accepted decision register, or authorization to publish writable MCP tools. It is meant to be recorded as its own ADR entry, preserving the accepted 2026-10-31 decision history.
 

@@ -62,7 +62,7 @@ An AI app can draft notes with quotes from your chats. Nothing is published unti
 3. **Import** your export file from ChatGPT, Claude or Google Takeout.
 4. **Save new chats from the browser**, if you want:
    1. In **Connections**, select **Register** next to Chrome, Edge or Brave.
-   2. On the browser's extensions page, enable Developer mode, choose **Load unpacked**, and select `%LOCALAPPDATA%\Abadika\extension`. In the portable version it is the `extension` folder next to `abadika.exe`.
+   2. On the browser's extensions page, enable Developer mode, choose **Load unpacked**, and select the extension folder. In **Connections**, **Open folder** shows it. You can also find it at `%LOCALAPPDATA%\Abadika\extension`, or, in the portable version, in the `extension` folder next to `abadika.exe`.
    3. Open a chat, click the Abadika button, and choose **Save this conversation**. Abadika must be running and unlocked; the system tray is enough.
 
 ## Good to know first
@@ -190,7 +190,7 @@ The GitHub `Release build` workflow repeats the release checks on Windows and up
 
 </details>
 
-Desktop version **1.0.0**, browser extension version **1.4.2**. See [CHANGELOG.md](./CHANGELOG.md) for what changed.
+Desktop version **1.0.0**, browser extension version **1.4.3**. See [CHANGELOG.md](./CHANGELOG.md) for what changed.
 
 ## Contributing
 
