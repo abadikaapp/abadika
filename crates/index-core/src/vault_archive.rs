@@ -472,6 +472,47 @@ impl CaptureOrigin {
     }
 }
 
+/// The name the page gives a chat when the provider page had none.
+fn is_fallback_title(provider: &str, conversation_id: &str, title: &str) -> bool {
+    let name = match provider {
+        "chatgpt" => "ChatGPT",
+        "claude" => "Claude",
+        "gemini" => return title == "Gemini conversation",
+        _ => return false,
+    };
+    title
+        .strip_prefix(name)
+        .and_then(|rest| rest.strip_prefix(" conversation "))
+        == Some(conversation_id)
+}
+
+/// What the stored copies of one chat say about its name (WP11).
+#[derive(Default)]
+struct TitleHistory {
+    /// From the newest live save that has a real title.
+    live: Option<String>,
+    saved_live: bool,
+    /// The last real title from before the first live save.
+    earlier: Option<String>,
+}
+
+impl TitleHistory {
+    /// The title to show for the copy on screen, whose own title is `own`. The
+    /// newest live save names the chat, a fallback name never replaces a real
+    /// one, and an import never renames a chat that was saved live.
+    fn shown(&self, provider: &str, conversation_id: &str, own: &str) -> String {
+        if let Some(title) = &self.live {
+            return title.clone();
+        }
+        match &self.earlier {
+            Some(title) if self.saved_live && is_fallback_title(provider, conversation_id, own) => {
+                title.clone()
+            }
+            _ => own.to_owned(),
+        }
+    }
+}
+
 pub struct VaultCaptureStore {
     pub(crate) root: PathBuf,
     pub(crate) vault: Arc<CryptoVault>,
@@ -1104,17 +1145,22 @@ impl VaultCaptureStore {
             .optional()?
             .is_some()
         {
+            let mut retitled = false;
             if !migration {
                 let shown = self
                     .fuller_live_copy(&db, &id, &capture)?
                     .unwrap_or_else(|| snapshot_id.clone());
                 let tx = db.transaction()?;
+                let before = Self::current_title(&tx, &id)?;
+                Self::mark_saved_again(&tx, &id, &snapshot_id)?;
                 tx.execute(
                     "INSERT INTO vault_current_snapshots(archive_id,snapshot_id)
                      VALUES(?1,?2)
                      ON CONFLICT(archive_id) DO UPDATE SET snapshot_id=excluded.snapshot_id",
                     params![id, shown],
                 )?;
+                // A new name is a change the page and Search have to pick up.
+                retitled = Self::current_title(&tx, &id)? != before;
                 self.gate
                     .validate_lease(self.lease)
                     .map_err(|_| IndexError::Revoked)?;
@@ -1125,7 +1171,7 @@ impl VaultCaptureStore {
                 id,
                 snapshot_id,
                 message_count: capture.messages.len(),
-                unchanged: true,
+                unchanged: !retitled,
                 completeness: capture.completeness,
                 warnings: capture.warnings,
             });
@@ -1304,6 +1350,109 @@ impl VaultCaptureStore {
         })
     }
 
+    /// Title history of every chat, or only of `only`, from the catalog alone.
+    fn title_histories(
+        db: &Connection,
+        only: Option<&str>,
+    ) -> Result<HashMap<String, TitleHistory>> {
+        let filter = if only.is_some() {
+            "WHERE c.archive_id=?1"
+        } else {
+            "WHERE ?1 IS NULL"
+        };
+        let mut statement = db.prepare(&format!(
+            "SELECT c.archive_id,c.provider,c.conversation_id,c.title,o.origin
+             FROM vault_captures c
+             JOIN vault_capture_origin o
+               ON o.archive_id=c.archive_id AND o.snapshot_id=c.snapshot_id
+             {filter}
+             ORDER BY o.publication_counter"
+        ))?;
+        let mut rows = statement.query([only])?;
+        let mut out: HashMap<String, TitleHistory> = HashMap::new();
+        while let Some(row) = rows.next()? {
+            let (provider, conversation_id, title): (String, String, String) =
+                (row.get(1)?, row.get(2)?, row.get(3)?);
+            let live = row.get::<_, String>(4)? == CaptureOrigin::Live.as_str();
+            let real = !is_fallback_title(&provider, &conversation_id, &title);
+            let history = out.entry(row.get(0)?).or_default();
+            if live {
+                history.saved_live = true;
+                if real {
+                    history.live = Some(title);
+                }
+            } else if real && !history.saved_live {
+                history.earlier = Some(title);
+            }
+        }
+        Ok(out)
+    }
+
+    /// The title shown for one chat whose copy on screen is titled `own`.
+    fn shown_title(
+        db: &Connection,
+        archive_id: &str,
+        provider: &str,
+        conversation_id: &str,
+        own: &str,
+    ) -> Result<String> {
+        Ok(Self::title_histories(db, Some(archive_id))?
+            .get(archive_id)
+            .map_or_else(
+                || own.to_owned(),
+                |history| history.shown(provider, conversation_id, own),
+            ))
+    }
+
+    /// The title Archive shows for this chat now, if it is saved.
+    fn current_title(db: &Connection, archive_id: &str) -> Result<Option<String>> {
+        let row = db
+            .query_row(
+                "SELECT c.provider,c.conversation_id,c.title
+                 FROM vault_captures c
+                 JOIN vault_current_snapshots current
+                   ON current.archive_id=c.archive_id AND current.snapshot_id=c.snapshot_id
+                 WHERE c.archive_id=?1",
+                [archive_id],
+                |r| {
+                    Ok((
+                        r.get::<_, String>(0)?,
+                        r.get::<_, String>(1)?,
+                        r.get::<_, String>(2)?,
+                    ))
+                },
+            )
+            .optional()?;
+        row.map(|(provider, conversation_id, own)| {
+            Self::shown_title(db, archive_id, &provider, &conversation_id, &own)
+        })
+        .transpose()
+    }
+
+    /// Saving an identical copy again makes it the newest live save, so that its
+    /// title counts. Nothing is allocated when it already is the newest.
+    fn mark_saved_again(tx: &Connection, archive_id: &str, snapshot_id: &str) -> Result<()> {
+        let newer_exists: bool = tx.query_row(
+            "SELECT EXISTS(
+                SELECT 1 FROM vault_capture_origin mine
+                JOIN vault_capture_origin other ON other.archive_id=mine.archive_id
+                WHERE mine.archive_id=?1 AND mine.snapshot_id=?2 AND mine.origin='live'
+                  AND other.origin='live'
+                  AND other.publication_counter>mine.publication_counter)",
+            params![archive_id, snapshot_id],
+            |row| row.get(0),
+        )?;
+        if newer_exists {
+            let counter = Self::next_publication_counter(tx)?;
+            tx.execute(
+                "UPDATE vault_capture_origin SET publication_counter=?3
+                 WHERE archive_id=?1 AND snapshot_id=?2",
+                params![archive_id, snapshot_id, counter],
+            )?;
+        }
+        Ok(())
+    }
+
     /// The longest stored copy of this chat that has more messages than
     /// `incoming` and holds every one of them, or `None` when `incoming` adds
     /// something no longer copy has. Every copy stays stored either way; this
@@ -1458,11 +1607,26 @@ impl VaultCaptureStore {
         if capture.warnings != warnings {
             return Err(IndexError::InvalidEvidence);
         }
+        // Chosen only after the stored title was checked above. The copy on screen
+        // carries the chat's name; an older saved copy keeps its own.
+        let on_screen = db
+            .query_row(
+                "SELECT 1 FROM vault_current_snapshots WHERE archive_id=?1 AND snapshot_id=?2",
+                params![archive_id, row.0],
+                |_| Ok(()),
+            )
+            .optional()?
+            .is_some();
+        let title = if on_screen {
+            Self::shown_title(&db, archive_id, &row.2, &row.3, &row.4)?
+        } else {
+            row.4
+        };
         let summary = ConversationSummary {
             id: archive_id.to_owned(),
             conversation_id: row.3,
             provider: row.2,
-            title: row.4,
+            title,
             source_url: row.5,
             conversation_date: original_conversation_date(&capture).0,
             date_source: original_conversation_date(&capture).1,
@@ -1550,6 +1714,8 @@ impl VaultCaptureStore {
                 }
             }
         }
+        // The file is headed like the page.
+        conversation.capture.title = conversation.summary.title.clone();
         let rendered = markdown(&conversation.capture);
         self.gate
             .validate_lease(self.lease)
@@ -1870,7 +2036,8 @@ impl VaultCaptureStore {
         let redacted = Self::redacted_sources(&authority)?;
         let db = self.connection()?;
         let mut statement = db.prepare(
-            "SELECT c.archive_id,c.provider,c.conversation_id,current.snapshot_id,c.snapshot_id
+            "SELECT c.archive_id,c.provider,c.conversation_id,current.snapshot_id,c.snapshot_id,
+                    c.title
              FROM vault_captures c
              JOIN vault_current_snapshots current ON current.archive_id=c.archive_id
              WHERE (?1 IS NULL OR c.archive_id=?1)
@@ -1878,20 +2045,32 @@ impl VaultCaptureStore {
                    SELECT 1 FROM import_superseded s WHERE s.archive_id=c.archive_id)
              ORDER BY c.archive_id",
         )?;
+        let histories = Self::title_histories(&db, only)?;
         let mut rows = statement.query([only])?;
         let mut out: Vec<crate::ArchiveInventory> = Vec::new();
         while let Some(row) = rows.next()? {
             let archive_id: String = row.get(0)?;
             let snapshot_id: String = row.get(4)?;
+            let (provider, conversation_id, current, own): (String, String, String, String) =
+                (row.get(1)?, row.get(2)?, row.get(3)?, row.get(5)?);
+            // The title the index should hold for this copy.
+            let title = match histories.get(&archive_id) {
+                Some(history) if snapshot_id == current => {
+                    history.shown(&provider, &conversation_id, &own)
+                }
+                _ => own,
+            };
             match out.last_mut() {
                 Some(chat) if chat.archive_id == archive_id => {
+                    chat.titles.insert(snapshot_id.clone(), title);
                     chat.snapshots.insert(snapshot_id);
                 }
                 _ => out.push(crate::ArchiveInventory {
                     archive_id,
-                    provider: row.get(1)?,
-                    conversation_id: row.get(2)?,
-                    current: row.get(3)?,
+                    provider,
+                    conversation_id,
+                    current,
+                    titles: [(snapshot_id.clone(), title)].into(),
                     snapshots: [snapshot_id].into(),
                 }),
             }
@@ -1919,6 +2098,7 @@ impl VaultCaptureStore {
         let needle = query.to_lowercase();
         let mut cursor: Option<(String, String)> = None;
         let mut results = Vec::new();
+        let titles = Self::title_histories(db, None)?;
         loop {
             let mut statement = db.prepare(
                 "SELECT c.archive_id,c.conversation_id,c.provider,c.title,c.source_url,
@@ -1960,8 +2140,12 @@ impl VaultCaptureStore {
                 let row = row?;
                 scanned += 1;
                 cursor = Some((row.5.clone(), row.0.clone()));
+                let title = titles.get(&row.0).map_or_else(
+                    || row.3.clone(),
+                    |history| history.shown(&row.2, &row.1, &row.3),
+                );
                 if !needle.is_empty()
-                    && !row.3.to_lowercase().contains(&needle)
+                    && !title.to_lowercase().contains(&needle)
                     && !row.2.contains(&needle)
                     && !row.1.contains(&needle)
                 {
@@ -1973,7 +2157,7 @@ impl VaultCaptureStore {
                     id: row.0,
                     conversation_id: row.1,
                     provider: row.2,
-                    title: row.3,
+                    title,
                     source_url: row.4,
                     captured_at: row.5,
                     message_count: row.6 as usize,
@@ -2442,7 +2626,7 @@ impl VaultCaptureStore {
             let id = archive_id(&entry.provider, &entry.conversation_id);
             let row = db
                 .query_row(
-                    "SELECT c.provider,c.title,c.captured_at
+                    "SELECT c.provider,c.title,c.captured_at,c.conversation_id
                      FROM vault_captures c
                      JOIN vault_current_snapshots current
                        ON current.archive_id=c.archive_id
@@ -2456,13 +2640,15 @@ impl VaultCaptureStore {
                             r.get::<_, String>(0)?,
                             r.get::<_, String>(1)?,
                             r.get::<_, String>(2)?,
+                            r.get::<_, String>(3)?,
                         ))
                     },
                 )
                 .optional()?;
-            let Some((provider, title, captured_at)) = row else {
+            let Some((provider, title, captured_at, conversation_id)) = row else {
                 continue;
             };
+            let title = Self::shown_title(&db, &id, &provider, &conversation_id, &title)?;
             chats.push(StagedPackageChat {
                 source_id: entry.source_id,
                 provider,
@@ -2506,7 +2692,7 @@ impl VaultCaptureStore {
             let id = archive_id(&entry.provider, &entry.conversation_id);
             let row = db
                 .query_row(
-                    "SELECT c.provider,c.title,c.captured_at,c.message_count
+                    "SELECT c.provider,c.title,c.captured_at,c.message_count,c.conversation_id
                      FROM vault_captures c
                      JOIN vault_current_snapshots current
                        ON current.archive_id=c.archive_id
@@ -2521,13 +2707,15 @@ impl VaultCaptureStore {
                             r.get::<_, String>(1)?,
                             r.get::<_, String>(2)?,
                             r.get::<_, i64>(3)?,
+                            r.get::<_, String>(4)?,
                         ))
                     },
                 )
                 .optional()?;
-            let Some((provider, title, captured_at, message_count)) = row else {
+            let Some((provider, title, captured_at, message_count, conversation_id)) = row else {
                 continue;
             };
+            let title = Self::shown_title(&db, &id, &provider, &conversation_id, &title)?;
             chats.push(MemoryEvidenceChat {
                 id,
                 provider,
@@ -3155,6 +3343,161 @@ mod privacy_capture_race_tests {
             .unwrap();
         assert!(archive.read(&imported.id, None).is_err());
         assert!(archive.save_internal(generic, true).is_err());
+    }
+
+    /// A capture of the synthetic chat holding messages `range`, saved at `minute`.
+    fn titled_copy(title: &str, range: std::ops::Range<usize>, minute: usize) -> Capture {
+        let mut capture = synthetic_capture(title);
+        capture.captured_at = format!("2026-11-07T10:{minute:02}:00Z");
+        capture.messages = range
+            .map(|index| {
+                let mut message = synthetic_capture("x").messages.remove(0);
+                message.id = format!("message-{index}");
+                message.text = format!("synthetic text {}", "z".repeat(index + 1));
+                message
+            })
+            .collect();
+        capture
+    }
+
+    #[test]
+    fn the_newest_live_save_names_a_chat_whose_fuller_copy_stays_on_screen() {
+        let (_home, _gate, _lease, _manifest, _recovery, archive, _admin, _source) = fixture();
+        let state = archive.open_state_store().unwrap();
+        let index = archive.open_index_store().unwrap();
+        let sync = || {
+            index
+                .sync_vault_with_check(&archive, &state, || Ok(()))
+                .unwrap();
+        };
+        let listed = |query: &str| {
+            archive
+                .list(query)
+                .unwrap()
+                .into_iter()
+                .map(|chat| chat.title)
+                .collect::<Vec<_>>()
+        };
+        let titles_found = |query: &str| {
+            index
+                .search(query, false, 50)
+                .unwrap()
+                .into_iter()
+                .map(|hit| hit.title)
+                .collect::<std::collections::BTreeSet<_>>()
+        };
+
+        // A heading inside an answer was saved as the name of a long chat.
+        let long = archive
+            .save(titled_copy("Watering heading", 0..30, 0))
+            .unwrap();
+        sync();
+        assert_eq!(listed(""), ["Watering heading"]);
+
+        // A later save of only the last messages has the right name.
+        let short = archive
+            .save(titled_copy("Rooftop garden", 25..30, 1))
+            .unwrap();
+        assert!(!short.unchanged);
+        let chat = archive.read(&long.id, None).unwrap();
+        assert_eq!(chat.capture.messages.len(), 30, "the fuller copy stays");
+        assert_eq!(chat.summary.title, "Rooftop garden");
+        assert_eq!(
+            chat.capture.title, "Watering heading",
+            "stored copy unchanged"
+        );
+        assert_eq!(listed(""), ["Rooftop garden"]);
+        assert_eq!(listed("rooftop"), ["Rooftop garden"]);
+        assert!(listed("watering").is_empty());
+        sync();
+        assert_eq!(
+            titles_found("rooftop"),
+            ["Rooftop garden".to_owned()].into()
+        );
+        assert_eq!(
+            titles_found("synthetic"),
+            ["Rooftop garden".to_owned()].into()
+        );
+        assert!(titles_found("watering").is_empty());
+        // Reading a passage still works although the copy has another name.
+        let hit = index.search("synthetic", false, 1).unwrap().remove(0);
+        let fetched = index
+            .fetch_vault_with_check(
+                &archive,
+                &crate::FetchRequest {
+                    source_id: hit.source_id,
+                    archive_id: hit.archive_id,
+                    snapshot_id: hit.snapshot_id,
+                    message_id: Some(hit.message_id),
+                    ..Default::default()
+                },
+                || Ok(()),
+            )
+            .unwrap();
+        assert_eq!(fetched.title, "Rooftop garden");
+
+        // An older saved copy keeps its own name; the one on screen is renamed.
+        archive
+            .save(titled_copy("Rooftop garden plan", 26..30, 2))
+            .unwrap();
+        let older = archive.read(&long.id, Some(&short.snapshot_id)).unwrap();
+        assert_eq!(older.summary.title, "Rooftop garden");
+        let on_screen = archive.read(&long.id, Some(&long.snapshot_id)).unwrap();
+        assert_eq!(on_screen.summary.title, "Rooftop garden plan");
+        sync();
+        assert_eq!(listed(""), ["Rooftop garden plan"]);
+        assert!(titles_found("plan").contains("Rooftop garden plan"));
+    }
+
+    #[test]
+    fn saving_an_identical_copy_again_counts_as_the_newest_name() {
+        let (_home, _gate, _lease, _manifest, _recovery, archive, _admin, _source) = fixture();
+        let right = archive.save(titled_copy("Right name", 0..10, 0)).unwrap();
+        archive.save(titled_copy("Wrong name", 0..12, 1)).unwrap();
+        assert_eq!(archive.list("").unwrap()[0].title, "Wrong name");
+
+        let again = archive.save(titled_copy("Right name", 0..10, 2)).unwrap();
+        assert_eq!(again.snapshot_id, right.snapshot_id);
+        assert!(!again.unchanged, "the shown name changed");
+        let chat = archive.read(&right.id, None).unwrap();
+        assert_eq!(chat.summary.title, "Right name");
+        assert_eq!(chat.capture.messages.len(), 12);
+
+        let third = archive.save(titled_copy("Right name", 0..10, 3)).unwrap();
+        assert!(third.unchanged);
+        assert_eq!(
+            archive
+                .read(&right.id, None)
+                .unwrap()
+                .summary
+                .snapshot_count,
+            2
+        );
+    }
+
+    #[test]
+    fn a_fallback_name_or_an_import_never_replaces_a_real_live_name() {
+        let (_home, _gate, _lease, _manifest, _recovery, archive, _admin, _source) = fixture();
+        let fallback = "ChatGPT conversation 123e4567-e89b-12d3-a456-426614174099";
+        let import = |title: &str, range: std::ops::Range<usize>, minute: usize| {
+            let mut capture = titled_copy(title, range, minute);
+            capture.capture_method = "export-import".to_owned();
+            archive.save_internal(capture, true).unwrap()
+        };
+        let title = || archive.list("").unwrap()[0].title.clone();
+
+        import("Name from export", 0..3, 0);
+        assert_eq!(title(), "Name from export");
+        // Only a fallback name live: the imported real name is kept.
+        archive.save(titled_copy(fallback, 0..5, 1)).unwrap();
+        assert_eq!(title(), "Name from export");
+        // A real live name wins over everything imported or fallback after it.
+        archive.save(titled_copy("Live name", 0..6, 2)).unwrap();
+        assert_eq!(title(), "Live name");
+        archive.save(titled_copy(fallback, 0..8, 3)).unwrap();
+        assert_eq!(title(), "Live name");
+        import("Later export name", 0..9, 4);
+        assert_eq!(title(), "Live name");
     }
 
     #[test]

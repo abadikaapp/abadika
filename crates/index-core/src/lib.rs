@@ -191,6 +191,7 @@ pub(crate) trait CaptureArchiveReader {
                 conversation_id: summary.conversation_id,
                 current,
                 snapshots,
+                titles: BTreeMap::new(),
             });
         }
         Ok(out)
@@ -211,6 +212,9 @@ pub(crate) struct ArchiveInventory {
     /// The copy that is shown.
     pub current: String,
     pub snapshots: BTreeSet<String>,
+    /// The title the index should hold per copy. Empty when the archive does not
+    /// choose titles.
+    pub titles: BTreeMap<String, String>,
 }
 
 #[derive(Clone, Copy)]
@@ -875,11 +879,11 @@ impl IndexStore {
         let generation = generation.checked_add(1).ok_or(IndexError::InvalidIndex)?;
         // What is indexed now: (chat, copy) -> shown. Compared with the archive
         // BEFORE anything is decrypted, so an unchanged chat costs no read.
-        let mut indexed = BTreeMap::<String, BTreeMap<String, bool>>::new();
+        let mut indexed = BTreeMap::<String, BTreeMap<String, (bool, String)>>::new();
         {
             // A batch looks at its own chats only; nothing else may be pruned.
             let mut statement = tx.prepare(
-                "SELECT source_id,snapshot_id,is_current FROM revisions
+                "SELECT source_id,snapshot_id,is_current,title FROM revisions
                  WHERE (?1 IS NULL OR archive_id=?1) AND ?2=0",
             )?;
             let mut rows = statement.query(params![
@@ -890,7 +894,7 @@ impl IndexStore {
                 indexed
                     .entry(row.get(0)?)
                     .or_default()
-                    .insert(row.get(1)?, row.get(2)?);
+                    .insert(row.get(1)?, (row.get(2)?, row.get(3)?));
             }
         }
         let mut inserted = 0;
@@ -925,8 +929,21 @@ impl IndexStore {
             let mut known = indexed.remove(&source_id).unwrap_or_default();
             for snapshot_id in &chat.snapshots {
                 let current = *snapshot_id == chat.current;
-                match known.remove(snapshot_id) {
-                    Some(shown) if shown == current => continue,
+                let mut entry = known.remove(snapshot_id);
+                // A renamed copy is indexed again, so Search shows the new title.
+                if entry.as_ref().is_some_and(|(_, title)| {
+                    chat.titles
+                        .get(snapshot_id)
+                        .is_some_and(|expected| expected != title)
+                }) {
+                    tx.execute(
+                        "DELETE FROM revisions WHERE source_id=?1 AND snapshot_id=?2",
+                        params![source_id, snapshot_id],
+                    )?;
+                    entry = None;
+                }
+                match entry {
+                    Some((shown, _)) if shown == current => continue,
                     Some(_) => {
                         tx.execute(
                             "UPDATE revisions SET is_current=?3
@@ -936,9 +953,12 @@ impl IndexStore {
                     }
                     None => {
                         check()?;
-                        let stored = archive.read_capture(&chat.archive_id, Some(snapshot_id))?;
+                        let mut stored =
+                            archive.read_capture(&chat.archive_id, Some(snapshot_id))?;
+                        verify_snapshot(&stored.capture, snapshot_id)?;
+                        // Indexed under the title the archive shows for this copy.
+                        stored.capture.title = stored.summary.title;
                         let capture = &stored.capture;
-                        verify_snapshot(capture, snapshot_id)?;
                         if capture.conversation_id != chat.conversation_id
                             || capture.provider != chat.provider
                         {
