@@ -135,16 +135,76 @@ fn fts_integrity(path: &Path) {
     .unwrap();
 }
 
-fn median_us(mut action: impl FnMut()) -> u128 {
+const MIN_P95_GATE_ROUNDS: usize = 40;
+const MIN_P99_GATE_ROUNDS: usize = 200;
+const LATENCY_ROUNDS: usize = 40;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct LatencySummary {
+    rounds: usize,
+    median_us: u128,
+    p95_us: u128,
+    p99_us: u128,
+    p99_gated: bool,
+}
+
+fn percentile_us(sorted: &[u128], percentile: usize) -> u128 {
+    assert!(!sorted.is_empty(), "latency sample set cannot be empty");
+    assert!(
+        (1..=100).contains(&percentile),
+        "percentile must be within 1..=100"
+    );
+    let rank = (sorted.len() * percentile).div_ceil(100);
+    sorted[rank.saturating_sub(1).min(sorted.len() - 1)]
+}
+
+fn summarize_latency_us(mut samples: Vec<u128>) -> LatencySummary {
+    assert!(
+        samples.len() >= MIN_P95_GATE_ROUNDS,
+        "p95 latency gate requires at least {MIN_P95_GATE_ROUNDS} measured rounds, got {}",
+        samples.len()
+    );
+    samples.sort_unstable();
+    let rounds = samples.len();
+    LatencySummary {
+        rounds,
+        median_us: percentile_us(&samples, 50),
+        p95_us: percentile_us(&samples, 95),
+        p99_us: percentile_us(&samples, 99),
+        p99_gated: rounds >= MIN_P99_GATE_ROUNDS,
+    }
+}
+
+fn check_p95_gate(summary: LatencySummary, limit_us: u128) -> Result<(), String> {
+    if summary.rounds < MIN_P95_GATE_ROUNDS {
+        return Err(format!(
+            "p95 latency gate requires at least {MIN_P95_GATE_ROUNDS} measured rounds, got {}",
+            summary.rounds
+        ));
+    }
+    if summary.p95_us > limit_us {
+        return Err(format!(
+            "p95={}us > gate={}us (median={}us, p99={}us, rounds={})",
+            summary.p95_us, limit_us, summary.median_us, summary.p99_us, summary.rounds
+        ));
+    }
+    Ok(())
+}
+
+fn measure_latency_us(rounds: usize, mut action: impl FnMut()) -> LatencySummary {
+    assert!(
+        rounds >= MIN_P95_GATE_ROUNDS,
+        "p95 latency gate requires at least {MIN_P95_GATE_ROUNDS} measured rounds, got {rounds}"
+    );
+    // Warmup once, then measure every round.
     action();
-    let mut samples = Vec::with_capacity(9);
-    for _ in 0..9 {
+    let mut samples = Vec::with_capacity(rounds);
+    for _ in 0..rounds {
         let start = Instant::now();
         action();
         samples.push(start.elapsed().as_micros());
     }
-    samples.sort_unstable();
-    samples[4]
+    summarize_latency_us(samples)
 }
 
 #[test]
@@ -231,30 +291,34 @@ fn qualifies_archive_scale() {
         preset: ContextPreset::Fast,
         ..Default::default()
     };
-    let legacy_median_us = median_us(|| {
+    let legacy_latency = measure_latency_us(LATENCY_ROUNDS, || {
         assert_eq!(index.search("firstrareneedle", false, 10).unwrap().len(), 1);
     });
-    let ranked_median_us = median_us(|| {
+    let ranked_latency = measure_latency_us(LATENCY_ROUNDS, || {
         let result = index.inspect_retrieval(&ranked_query).unwrap();
         assert_eq!(result.result.hits.len(), 1);
         assert_eq!(result.result.hits[0].source_id, first_id);
         assert_eq!(result.result.hits[0].score_contributions.len(), 1);
     });
-    let context_median_us = median_us(|| {
+    let context_latency = measure_latency_us(LATENCY_ROUNDS, || {
         let result = index.inspect_context(&archive, &context_query).unwrap();
         assert_eq!(result.result.source_count, 1);
         assert_eq!(result.result.groups[0].source_id, first_id);
     });
-    let ranked_gate_us = (legacy_median_us * 20).max(50_000);
-    let context_gate_us = (legacy_median_us * 100).max(500_000);
-    assert!(
-        ranked_median_us <= ranked_gate_us,
-        "ranked inspection latency regression"
-    );
-    assert!(
-        context_median_us <= context_gate_us,
-        "context inspection latency regression"
-    );
+    let ranked_gate_us = (legacy_latency.median_us * 20).max(50_000);
+    let context_gate_us = (legacy_latency.median_us * 100).max(500_000);
+    check_p95_gate(ranked_latency, ranked_gate_us).unwrap_or_else(|detail| {
+        panic!(
+            "ranked inspection p95 latency regression: {detail} (legacy_median={}us, legacy_p95={}us)",
+            legacy_latency.median_us, legacy_latency.p95_us
+        )
+    });
+    check_p95_gate(context_latency, context_gate_us).unwrap_or_else(|detail| {
+        panic!(
+            "context inspection p95 latency regression: {detail} (legacy_median={}us, legacy_p95={}us)",
+            legacy_latency.median_us, legacy_latency.p95_us
+        )
+    });
     let ranked_before_rebuild = index.retrieve(&ranked_query).unwrap();
 
     let noop_started = Instant::now();
@@ -336,9 +400,18 @@ fn qualifies_archive_scale() {
         "initial_sync_ms": sync_ms,
         "rare_lookup_pair_ms": lookup_ms,
         "noop_sync_ms": noop_ms,
-        "phase_2d_legacy_lookup_median_us": legacy_median_us,
-        "phase_2d_ranked_inspector_median_us": ranked_median_us,
-        "phase_2d_context_inspector_median_us": context_median_us,
+        "phase_2d_latency_rounds": LATENCY_ROUNDS,
+        "phase_2d_latency_gate_metric": "p95_us",
+        "phase_2d_p99_policy": if legacy_latency.p99_gated { "gated" } else { "report_only" },
+        "phase_2d_legacy_lookup_median_us": legacy_latency.median_us,
+        "phase_2d_legacy_lookup_p95_us": legacy_latency.p95_us,
+        "phase_2d_legacy_lookup_p99_us": legacy_latency.p99_us,
+        "phase_2d_ranked_inspector_median_us": ranked_latency.median_us,
+        "phase_2d_ranked_inspector_p95_us": ranked_latency.p95_us,
+        "phase_2d_ranked_inspector_p99_us": ranked_latency.p99_us,
+        "phase_2d_context_inspector_median_us": context_latency.median_us,
+        "phase_2d_context_inspector_p95_us": context_latency.p95_us,
+        "phase_2d_context_inspector_p99_us": context_latency.p99_us,
         "phase_2d_ranked_guardrail_us": ranked_gate_us,
         "phase_2d_context_guardrail_us": context_gate_us,
         "phase_2d_inspection_regression": "pass",
@@ -359,4 +432,42 @@ fn qualifies_archive_scale() {
         }
         fs::write(output, format!("{rendered}\n")).unwrap();
     }
+}
+
+#[test]
+fn latency_gate_uses_p95_and_keeps_p99_report_only_below_200_rounds() {
+    // 40 rounds: 37 fast samples (1_000us), 1 at p95 boundary (40_000us), 2 slow tail spikes (90_000us).
+    let mut samples = vec![1_000u128; 37];
+    samples.push(40_000);
+    samples.extend([90_000, 95_000]);
+    let summary = summarize_latency_us(samples);
+    assert_eq!(summary.rounds, 40);
+    assert_eq!(summary.median_us, 1_000);
+    assert_eq!(summary.p95_us, 40_000);
+    assert_eq!(summary.p99_us, 95_000);
+    assert!(!summary.p99_gated);
+    // p95 fits 50_000us even though report-only p99 is 95_000us.
+    assert!(check_p95_gate(summary, 50_000).is_ok());
+
+    // Tail regression in p95 fails even when median stays low.
+    let mut regressed = vec![1_000u128; 35];
+    regressed.extend([60_000; 5]);
+    let regressed_summary = summarize_latency_us(regressed);
+    assert_eq!(regressed_summary.median_us, 1_000);
+    assert_eq!(regressed_summary.p95_us, 60_000);
+    assert!(check_p95_gate(regressed_summary, 50_000).is_err());
+
+    // At 200 rounds, p99 is eligible for gating and uses index 197 (198th of 200).
+    let samples_200: Vec<u128> = (1..=200).collect();
+    let summary_200 = summarize_latency_us(samples_200);
+    assert_eq!(summary_200.median_us, 100);
+    assert_eq!(summary_200.p95_us, 190);
+    assert_eq!(summary_200.p99_us, 198);
+    assert!(summary_200.p99_gated);
+}
+
+#[test]
+#[should_panic(expected = "at least 40 measured rounds")]
+fn latency_gate_rejects_fewer_than_40_rounds() {
+    let _ = summarize_latency_us(vec![1_000u128; 39]);
 }

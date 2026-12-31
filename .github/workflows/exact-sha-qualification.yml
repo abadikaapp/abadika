@@ -1,0 +1,422 @@
+# MP-CI-QUAL-01: exact-SHA on-demand qualification and nightly main matrix.
+# Read-only permissions, pinned actions, env-only inputs, no shared caches, no secrets.
+# Never replaces required PR checks and never mints MP-10C 100K provenance.
+name: Exact-SHA qualification
+
+on:
+  workflow_dispatch:
+    inputs:
+      commit_sha:
+        description: Full 40-character hexadecimal commit SHA in this repository
+        required: true
+        type: string
+      run_100k:
+        description: Also run the full 100,000-file Windows document scale tier
+        required: false
+        type: boolean
+        default: false
+  schedule:
+    - cron: '13 2 * * *'
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: exact-sha-qualification-${{ github.event_name }}-${{ inputs.commit_sha || github.sha }}
+  cancel-in-progress: false
+
+jobs:
+  resolve:
+    name: Resolve exact SHA and nightly policy
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    outputs:
+      target-sha: ${{ steps.plan.outputs.target-sha }}
+      run-matrix: ${{ steps.plan.outputs.run-matrix }}
+      run-100k: ${{ steps.plan.outputs.run-100k }}
+      skipped-already-qualified: ${{ steps.plan.outputs.skipped-already-qualified }}
+      prior-nightly-run-id: ${{ steps.plan.outputs.prior-nightly-run-id }}
+      prior-nightly-run-number: ${{ steps.plan.outputs.prior-nightly-run-number }}
+    steps:
+      - name: Checkout workflow repository history
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Validate exact commit SHA and nightly skip policy
+        id: plan
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          INPUT_COMMIT_SHA: ${{ inputs.commit_sha }}
+          INPUT_RUN_100K: ${{ inputs.run_100k }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          GITHUB_SHA: ${{ github.sha }}
+          GITHUB_REF: ${{ github.ref }}
+          GITHUB_RUN_ID: ${{ github.run_id }}
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/exact_sha_qualification.py plan --output "$GITHUB_OUTPUT"
+
+  linux:
+    name: Exact-SHA / Linux checks
+    needs: [resolve]
+    if: needs.resolve.outputs.run-matrix == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    env:
+      CARGO_INCREMENTAL: '0'
+      CARGO_BUILD_JOBS: '2'
+      EXPECTED_SHA: ${{ needs.resolve.outputs.target-sha }}
+    steps:
+      - name: Checkout exact SHA
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          ref: ${{ needs.resolve.outputs.target-sha }}
+          persist-credentials: false
+      - name: Verify checked-out exact SHA
+        shell: bash
+        run: |
+          actual="$(git rev-parse HEAD)"
+          if [ "$actual" != "$EXPECTED_SHA" ]; then
+            echo "Checked-out SHA $actual does not match expected $EXPECTED_SHA" >&2
+            exit 1
+          fi
+      - name: Setup Node.js
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+      - name: Install pinned Rust 1.90
+        shell: bash
+        run: |
+          rustup toolchain install 1.90.0 --profile minimal --component rustfmt --no-self-update
+          rustup default 1.90.0
+      - name: Install dependencies
+        run: npm ci
+      - name: Verify repository contract
+        run: npm run verify:repo
+      - name: Typecheck
+        run: npm run typecheck
+      - name: Test reader and browser contracts
+        run: npm run test:web
+      - name: Build reader
+        run: npm run build:web
+      - name: Validate qualification gate policies
+        shell: bash
+        run: |
+          python3 -m pip install --disable-pip-version-check PyYAML==6.0.3
+          python3 -m unittest discover -s scripts/tests -p 'test_mp10c_*.py' -v
+          python3 -m unittest discover -s scripts/tests -p 'test_windows_product*.py' -v
+          if [ -f scripts/tests/test_exact_sha_qualification.py ]; then
+            python3 -m unittest discover -s scripts/tests -p 'test_exact_sha_*.py' -v
+          fi
+      - name: Rust format
+        run: cargo fmt --all -- --check
+      - name: Compile production core crates
+        run: cargo check --locked -p abadika-security -p abadika-state -p abadika-index -p abadika-integration
+      - name: Compile available SQLCipher and vault features
+        run: |
+          python3 - <<'PY'
+          import json
+          import subprocess
+          data = json.loads(subprocess.check_output(
+              ["cargo", "metadata", "--no-deps", "--format-version", "1"]))
+          packages = {p["name"]: p["features"] for p in data["packages"]}
+          for package, feature in (
+              ("abadika-state", "sqlcipher-preview"),
+              ("abadika-index", "sqlcipher-preview"),
+              ("abadika-integration", "vault-mcp"),
+          ):
+              if feature in packages.get(package, {}):
+                  subprocess.run(["cargo", "check", "--locked", "-p", package,
+                                  "--features", feature], check=True)
+              else:
+                  print(f"Feature {package}/{feature} absent at this source SHA; "
+                        "normal core compilation remains mandatory")
+          PY
+      - name: Focused security tests
+        run: cargo test --locked -p abadika-security --lib
+      - name: Parser and MCP adversarial tests
+        run: cargo test --locked -p abadika-documents -p abadika-integration --tests
+      - name: Archive import and authority tests
+        run: cargo test --locked -p abadika-archive --tests
+
+  windows:
+    name: Exact-SHA / Native Windows checks
+    needs: [resolve]
+    if: needs.resolve.outputs.run-matrix == 'true'
+    runs-on: windows-latest
+    timeout-minutes: 120
+    env:
+      CARGO_BUILD_JOBS: '1'
+      CARGO_INCREMENTAL: '0'
+      EXPECTED_SHA: ${{ needs.resolve.outputs.target-sha }}
+    steps:
+      - name: Checkout exact SHA
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          ref: ${{ needs.resolve.outputs.target-sha }}
+          persist-credentials: false
+      - name: Verify checked-out exact SHA
+        shell: pwsh
+        run: |
+          $actual = (git rev-parse HEAD).Trim()
+          if ($actual -ne $env:EXPECTED_SHA) {
+            throw "Checked-out SHA $actual does not match expected $($env:EXPECTED_SHA)"
+          }
+      - name: Setup Node.js
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+      - name: Setup Rust 1.90
+        shell: pwsh
+        run: |
+          rustup toolchain install 1.90.0 --profile minimal --component rustfmt --no-self-update
+          rustup default 1.90.0
+      - name: Install dependencies
+        run: npm ci
+      - name: Check Rust formatting
+        run: cargo fmt --all -- --check
+      - name: Verify repository contract
+        run: npm run verify:repo
+      - name: Typecheck
+        run: npm run typecheck
+      - name: Visual Settings scroll and footer regression
+        run: node scripts/verify-settings-render.mjs
+      - name: Qualify bundled SQLite runtime
+        run: cargo test -p abadika-state bundled_sqlite_version_is_supported -- --nocapture
+      - name: Test
+        run: npm test
+      - name: Stage capture sidecar for native desktop tests
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          cargo build -p abadika-capture-host
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          New-Item -ItemType Directory -Force src-tauri/binaries | Out-Null
+          Copy-Item "target/debug/abadika-capture-host.exe" "src-tauri/binaries/abadika-capture-host-x86_64-pc-windows-msvc.exe"
+          node scripts/tunnel-helper.mjs
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          node scripts/generate-notices.mjs
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          npm run build:web
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Qualify Phase 3E simulated MCP and revocation boundary
+        run: cargo test -p abadika-integration --test mcp -- --nocapture
+      - name: Test hosted tunnel desktop boundaries
+        run: cargo test -p abadika --bin abadika hosted_tunnel::tests -- --nocapture
+      - name: Test owner import commands
+        shell: pwsh
+        run: |
+          $listing = & cargo test -p abadika --bin abadika import_commands::tests -- --list 2>&1
+          if ($LASTEXITCODE -ne 0) { throw 'Cannot enumerate owner import command tests' }
+          foreach ($required in @(
+            'import_commands::tests::a_source_changed_since_inspection_is_refused: test',
+            'import_commands::tests::a_source_must_be_named_by_a_backend_grant_and_grants_expire: test',
+            'import_commands::tests::a_wrong_credential_writes_nothing_and_backs_off: test',
+            'import_commands::tests::an_authorization_that_ends_mid_job_asks_for_a_rerun_that_resumes: test',
+            'import_commands::tests::cancel_and_lock_stop_the_measurement_of_a_large_source: test',
+            'import_commands::tests::cancel_while_staging_leaves_nothing_and_cancel_while_publishing_resumes: test',
+            'import_commands::tests::explicit_members_must_be_measured_files_of_the_provider: test',
+            'import_commands::tests::inputs_are_validated_before_any_read: test',
+            'import_commands::tests::inspect_then_start_imports_a_zip_and_reports_count_only_progress: test',
+            'import_commands::tests::inspection_and_import_never_run_at_the_same_time: test',
+            'import_commands::tests::locking_mid_import_stops_publication: test',
+            'import_commands::tests::locking_while_staging_stops_before_anything_is_published: test',
+            'import_commands::tests::only_one_import_runs_at_a_time_and_cancel_reaches_it: test',
+            'import_commands::tests::os_error_text_is_never_forwarded: test'
+          )) {
+            if (-not ($listing | Select-String -SimpleMatch $required)) { throw "Missing import test: $required" }
+          }
+          cargo test -p abadika --bin abadika import_commands::tests -- --nocapture
+      - name: Qualify native capture encrypted IPC and revoked owner epoch
+        if: hashFiles('.github/workflows/mp9b-sqlcipher-qualification.yml') != ''
+        shell: pwsh
+        run: |
+          $listing = & cargo test -p abadika --bin abadika native_capture_ipc::qualification -- --list 2>&1
+          if ($LASTEXITCODE -ne 0) { throw 'Cannot enumerate native encrypted IPC qualification' }
+          foreach ($required in @(
+            'native_capture_ipc::qualification::separate_process_capture_probe: test',
+            'native_capture_ipc::qualification::owner_local_capture_roundtrip_requires_unlocked_epoch: test'
+          )) {
+            if (-not ($listing | Select-String -SimpleMatch $required)) { throw "Missing qualification: $required" }
+          }
+          cargo test -p abadika --bin abadika native_capture_ipc::qualification -- --nocapture
+      - name: Build desktop app
+        run: npm run build
+      - name: Verify portable license and third-party notices
+        run: npm run verify:distribution-license
+
+  document-smoke:
+    name: Exact-SHA / Windows documents (100 files)
+    needs: [resolve]
+    if: needs.resolve.outputs.run-matrix == 'true'
+    runs-on: windows-latest
+    timeout-minutes: 90
+    env:
+      CARGO_INCREMENTAL: '0'
+      CARGO_BUILD_JOBS: '2'
+      EXPECTED_SHA: ${{ needs.resolve.outputs.target-sha }}
+      MP_10C_FILES: '100'
+      MP_10C_RECEIPT: ${{ github.workspace }}/qualification/exact-sha-document-100.json
+    steps:
+      - name: Checkout exact SHA
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.resolve.outputs.target-sha }}
+          persist-credentials: false
+      - name: Verify checked-out exact SHA
+        shell: pwsh
+        run: |
+          $actual = (git rev-parse HEAD).Trim()
+          if ($actual -ne $env:EXPECTED_SHA) {
+            throw "Checked-out SHA $actual does not match expected $($env:EXPECTED_SHA)"
+          }
+      - name: Pinned Rust 1.90
+        shell: pwsh
+        run: |
+          rustup toolchain install 1.90.0 --profile minimal --component rustfmt --no-self-update
+          rustup default 1.90.0
+      - name: Check Rust format
+        run: cargo fmt --all -- --check
+      - name: Qualify 100-file document tier
+        run: cargo test --release -p abadika-index --test document_scale_qualification qualifies_document_scale -- --ignored --exact --nocapture
+      - name: Validate 100-file document receipt
+        shell: pwsh
+        run: |
+          if (!(Test-Path -LiteralPath $env:MP_10C_RECEIPT)) { throw "Missing document receipt" }
+          $receipt = Get-Content -LiteralPath $env:MP_10C_RECEIPT -Raw | ConvertFrom-Json
+          $expected = [int]$env:MP_10C_FILES
+          $roots = [int][math]::Ceiling($expected / 10000)
+          if ($receipt.target_files -ne $expected -or
+              $receipt.indexed_files -ne $expected -or
+              $receipt.extracted_chunks -ne ($expected * 10) -or
+              $receipt.approved_roots -ne $roots -or
+              $receipt.production_files_per_root_cap -ne 10000 -or
+              $receipt.sqlite_and_fts_integrity -ne "pass" -or
+              $receipt.raw_bytes_unchanged -ne $true -or
+              $receipt.fixture_sha256 -notmatch '^[0-9a-f]{64}$') {
+            throw "Document receipt did not meet exact-tier qualification"
+          }
+      - name: Upload 100-file document report
+        if: success()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: exact-sha-document-100-run-${{ github.run_id }}-attempt-${{ github.run_attempt }}
+          path: qualification/exact-sha-document-100.json
+          if-no-files-found: error
+          retention-days: 30
+
+  document-scale:
+    name: Exact-SHA / Windows documents (100000 files)
+    needs: [resolve, document-smoke]
+    if: needs.resolve.outputs.run-matrix == 'true' && needs.resolve.outputs.run-100k == 'true'
+    runs-on: windows-latest
+    timeout-minutes: 360
+    env:
+      CARGO_INCREMENTAL: '0'
+      CARGO_BUILD_JOBS: '2'
+      EXPECTED_SHA: ${{ needs.resolve.outputs.target-sha }}
+      MP_10C_FILES: '100000'
+      MP_10C_RECEIPT: ${{ github.workspace }}/qualification/exact-sha-document-100000.json
+    steps:
+      - name: Checkout exact SHA
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.resolve.outputs.target-sha }}
+          persist-credentials: false
+      - name: Verify checked-out exact SHA
+        shell: pwsh
+        run: |
+          $actual = (git rev-parse HEAD).Trim()
+          if ($actual -ne $env:EXPECTED_SHA) {
+            throw "Checked-out SHA $actual does not match expected $($env:EXPECTED_SHA)"
+          }
+      - name: Pinned Rust 1.90
+        shell: pwsh
+        run: |
+          rustup toolchain install 1.90.0 --profile minimal --component rustfmt --no-self-update
+          rustup default 1.90.0
+      - name: Check Rust format
+        run: cargo fmt --all -- --check
+      - name: Qualify 100000-file document tier
+        run: cargo test --release -p abadika-index --test document_scale_qualification qualifies_document_scale -- --ignored --exact --nocapture
+      - name: Validate 100000-file document receipt
+        shell: pwsh
+        run: |
+          if (!(Test-Path -LiteralPath $env:MP_10C_RECEIPT)) { throw "Missing document receipt" }
+          $receipt = Get-Content -LiteralPath $env:MP_10C_RECEIPT -Raw | ConvertFrom-Json
+          $expected = [int]$env:MP_10C_FILES
+          $roots = [int][math]::Ceiling($expected / 10000)
+          if ($receipt.target_files -ne $expected -or
+              $receipt.indexed_files -ne $expected -or
+              $receipt.extracted_chunks -ne ($expected * 10) -or
+              $receipt.approved_roots -ne $roots -or
+              $receipt.production_files_per_root_cap -ne 10000 -or
+              $receipt.sqlite_and_fts_integrity -ne "pass" -or
+              $receipt.raw_bytes_unchanged -ne $true -or
+              $receipt.fixture_sha256 -notmatch '^[0-9a-f]{64}$') {
+            throw "Document receipt did not meet exact-tier qualification"
+          }
+      - name: Upload 100000-file document report (non-provenance)
+        if: success()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: exact-sha-document-100000-run-${{ github.run_id }}-attempt-${{ github.run_attempt }}
+          path: qualification/exact-sha-document-100000.json
+          if-no-files-found: error
+          retention-days: 30
+
+  receipt:
+    name: Exact-SHA / Qualification receipt
+    needs: [resolve, linux, windows, document-smoke, document-scale]
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Checkout workflow tooling
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build exact-SHA qualification receipt
+        id: build
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          GITHUB_RUN_ID: ${{ github.run_id }}
+          GITHUB_RUN_NUMBER: ${{ github.run_number }}
+          GITHUB_RUN_ATTEMPT: ${{ github.run_attempt }}
+          TARGET_SHA: ${{ needs.resolve.outputs.target-sha }}
+          RUN_100K_REQUESTED: ${{ needs.resolve.outputs.run-100k }}
+          SKIPPED_ALREADY_QUALIFIED: ${{ needs.resolve.outputs.skipped-already-qualified }}
+          PRIOR_NIGHTLY_RUN_ID: ${{ needs.resolve.outputs.prior-nightly-run-id }}
+          PRIOR_NIGHTLY_RUN_NUMBER: ${{ needs.resolve.outputs.prior-nightly-run-number }}
+          RESOLVE_RESULT: ${{ needs.resolve.result }}
+          LINUX_RESULT: ${{ needs.linux.result }}
+          WINDOWS_RESULT: ${{ needs.windows.result }}
+          DOCUMENT_SMOKE_RESULT: ${{ needs.document-smoke.result }}
+          DOCUMENT_SCALE_RESULT: ${{ needs.document-scale.result }}
+        run: >-
+          python3 scripts/exact_sha_qualification.py receipt
+          --output qualification/exact-sha-qualification-receipt.json
+          --github-output "$GITHUB_OUTPUT"
+          --defer-exit
+      - name: Upload exact-SHA qualification receipt
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: exact-sha-qualification-receipt-${{ github.run_id }}-${{ github.run_attempt }}
+          path: qualification/exact-sha-qualification-receipt.json
+          if-no-files-found: error
+          retention-days: 30
+      - name: Enforce qualification verdict
+        env:
+          RECEIPT_EXIT_CODE: ${{ steps.build.outputs.exit-code }}
+          OVERALL_STATUS: ${{ steps.build.outputs.overall-status }}
+        shell: bash
+        run: |
+          if [ "$RECEIPT_EXIT_CODE" != "0" ]; then
+            echo "::error::Exact-SHA qualification did not pass (overall_status=${OVERALL_STATUS:-UNKNOWN})."
+            exit 1
+          fi
