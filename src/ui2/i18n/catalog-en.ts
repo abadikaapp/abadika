@@ -36,6 +36,7 @@ export const EN_CATALOG = {
   "constellation.controls.zoomIn": "Zoom in",
   "constellation.controls.zoomOut": "Zoom out",
   "constellation.controls.fitAll": "Show all",
+  "constellation.controls.about": "About the map",
   "constellation.kind.filterSummary": "Filter by kind",
   "constellation.kind.filterSummaryActive": "Filter by kind: {kind}",
   "constellation.kind.all": "All kinds",

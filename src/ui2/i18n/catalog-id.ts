@@ -38,6 +38,7 @@ export const ID_CATALOG: Record<Ui2TranslationKey, string> = {
   "constellation.controls.zoomIn": "Perbesar",
   "constellation.controls.zoomOut": "Perkecil",
   "constellation.controls.fitAll": "Tampilkan semua",
+  "constellation.controls.about": "Tentang peta",
   "constellation.kind.filterSummary": "Saring menurut jenis",
   "constellation.kind.filterSummaryActive": "Saring menurut jenis: {kind}",
   "constellation.kind.all": "Semua jenis",

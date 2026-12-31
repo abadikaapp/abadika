@@ -16,6 +16,8 @@ export interface LayoutNode {
   title: string;
   status: CuratedStatus;
   degree: number;
+  /** Fixed star brightness in [0.5, 1] from the key hash; gives loose notes depth. */
+  brightness: number;
   x: number;
   y: number;
   r: number;
@@ -82,10 +84,10 @@ export interface LayoutJob {
 const BASE_SPACING = 34;
 const BASE_STEP_RADIUS = 56;
 const STEP_FACTOR = 1.18;
-const TOPIC_PACK_SCALE = 0.87;
-const TOPIC_PAD = 18;
-const TOPIC_TITLE_HEADROOM = 96;
-const GRAVITY_ASPECT = 1.82;
+const TOPIC_PACK_SCALE = 0.92;
+const TOPIC_PAD = 10;
+/** Landscape shape of the whole map (the window is wider than high). */
+const GRAVITY_ASPECT = 1.6;
 const RELAX_ITERATIONS = 26;
 const POLISH_PASSES = 14;
 const MAX_GRID_CELLS_PER_AXIS = 64;
@@ -150,12 +152,15 @@ export function topicStepRadius(count: number): number {
 function organicContourFactor(theta: number, phase1: number, phase2: number): number {
   const wave =
     1 +
-    0.08 * Math.cos(3 * theta + phase1) +
-    0.05 * Math.sin(5 * theta + phase2);
-  // Gently flatten the top crown slightly so topic titles breathe cleanly above dots.
-  const topSin = Math.max(0, -Math.sin(theta));
-  const crownFlatten = 0.05 * topSin * topSin * topSin;
-  return Math.max(0.82, Math.min(1.06, wave - crownFlatten));
+    0.09 * Math.cos(2 * theta + phase1) +
+    0.07 * Math.cos(3 * theta + phase2) +
+    0.03 * Math.sin(5 * theta - phase1);
+  return Math.max(0.81, Math.min(1.07, wave));
+}
+
+/** How far a topic's notes may reach from its centre in one direction. */
+function topicExtent(work: { stepRadius: number; phase1: number; phase2: number }, theta: number): number {
+  return work.stepRadius * Math.min(TOPIC_PACK_SCALE, 0.85 * organicContourFactor(theta, work.phase1, work.phase2) + 0.05);
 }
 
 interface ComponentBody {
@@ -911,9 +916,9 @@ function runTopicPolishPass(work: TopicWork): void {
   }
 
   if (work.polishPass < POLISH_PASSES - 1) {
-    const hardMaxR = stepRadius * 0.88;
     for (let i = 0; i < n; i += 1) {
       const radial = Math.hypot(x[i], y[i]);
+      const hardMaxR = topicExtent(work, Math.atan2(y[i], x[i])) - 4;
       if (radial > hardMaxR && radial > 0) {
         const s = hardMaxR / radial;
         x[i] *= s;
@@ -949,144 +954,54 @@ function runTopicPolishPass(work: TopicWork): void {
   }
 }
 
-interface PlacedTopicBox {
+interface PlacedTopic {
   x: number;
   y: number;
   packR: number;
-  titleX1: number;
-  titleY1: number;
-  titleX2: number;
-  titleY2: number;
-}
-
-function rectIntersectsRect(
-  ax1: number,
-  ay1: number,
-  ax2: number,
-  ay2: number,
-  bx1: number,
-  by1: number,
-  bx2: number,
-  by2: number,
-): boolean {
-  return ax1 < bx2 && ax2 > bx1 && ay1 < by2 && ay2 > by1;
-}
-
-function rectIntersectsCircle(
-  x1: number,
-  y1: number,
-  x2: number,
-  y2: number,
-  cx: number,
-  cy: number,
-  r: number,
-): boolean {
-  const closestX = Math.max(x1, Math.min(cx, x2));
-  const closestY = Math.max(y1, Math.min(cy, y2));
-  const dx = cx - closestX;
-  const dy = cy - closestY;
-  return dx * dx + dy * dy < r * r;
+  work: TopicWork;
 }
 
 /**
  * Owner decision (2026-12-31): incremental deterministic landscape-gravity packing.
- * Each topic takes the room it needs (quantized by stepRadius), and is pulled toward
- * the centre with landscape aspect gravity until it nearly touches placed topics,
- * keeping clean headroom for its title so titles never touch dots or other titles.
- * Adding a new topic moves no existing topic; growing inside a step moves no other topic.
+ * Each topic takes the room it needs (quantized by stepRadius) and sinks toward the
+ * centre, into the gap between already placed topics. Titles live inside the topic,
+ * so no room is reserved above it. A new topic moves no existing topic; growth inside
+ * a size step moves no other topic.
  */
 function packTopics(works: TopicWork[], allEdges: readonly GraphEdge[]): MapLayout {
-  const placed: PlacedTopicBox[] = [];
+  const placed: PlacedTopic[] = [];
   const centers = new Map<string, [number, number]>();
 
-  const titleHalfWidth = (w: TopicWork, packR: number): number => {
-    const est = Math.max(76, w.name.length * 9.5 + 24);
-    return Math.min(Math.max(packR * 1.12, 92), est);
-  };
+  const clearance = (other: PlacedTopic, w: TopicWork, theta: number): number =>
+    topicExtent(other.work, theta) + topicExtent(w, theta + Math.PI) + TOPIC_PAD;
 
-  const makeBox = (cx: number, cy: number, packR: number, halfW: number): PlacedTopicBox => ({
-    x: cx,
-    y: cy,
-    packR,
-    titleX1: cx - halfW,
-    titleY1: cy - packR - TOPIC_TITLE_HEADROOM,
-    titleX2: cx + halfW,
-    titleY2: cy - packR - 4,
-  });
-
-  const isValidCandidate = (cand: PlacedTopicBox): boolean => {
-    for (let m = 0; m < placed.length; m += 1) {
-      const other = placed[m];
-      const minD = cand.packR + other.packR + TOPIC_PAD;
-      const dx = cand.x - other.x;
-      const dy = cand.y - other.y;
-      if (dx * dx + dy * dy < (minD - 0.5) * (minD - 0.5)) return false;
-
-      // Candidate's title must not touch other's dots or title.
-      if (
-        rectIntersectsCircle(
-          cand.titleX1,
-          cand.titleY1,
-          cand.titleX2,
-          cand.titleY2,
-          other.x,
-          other.y,
-          other.packR + 4,
-        )
-      ) {
-        return false;
-      }
-      if (
-        rectIntersectsRect(
-          cand.titleX1,
-          cand.titleY1,
-          cand.titleX2,
-          cand.titleY2,
-          other.titleX1,
-          other.titleY1,
-          other.titleX2,
-          other.titleY2,
-        )
-      ) {
-        return false;
-      }
-      // Other's title must not touch candidate's dots.
-      if (
-        rectIntersectsCircle(
-          other.titleX1,
-          other.titleY1,
-          other.titleX2,
-          other.titleY2,
-          cand.x,
-          cand.y,
-          cand.packR + 4,
-        )
-      ) {
-        return false;
-      }
+  const isFree = (x: number, y: number, w: TopicWork): boolean => {
+    for (const other of placed) {
+      const dx = x - other.x;
+      const dy = y - other.y;
+      const minD = clearance(other, w, Math.atan2(dy, dx)) - 0.5;
+      if (dx * dx + dy * dy < minD * minD) return false;
     }
     return true;
   };
 
-  const gravityScore = (cx: number, cy: number): number => {
-    const gx = cx / GRAVITY_ASPECT;
-    return gx * gx + cy * cy;
+  // Distance of the topic's far edge from the centre of a wide ellipse, blended with
+  // its centre distance so small topics fill the valleys between large ones.
+  const gravityScore = (x: number, y: number, packR: number): number => {
+    const edge = Math.hypot((Math.abs(x) + packR) / GRAVITY_ASPECT, Math.abs(y) + packR);
+    return 0.6 * edge + 0.4 * Math.hypot(x / GRAVITY_ASPECT, y);
   };
 
-  for (let i = 0; i < works.length; i += 1) {
-    const w = works[i];
+  for (const w of works) {
     const packR = w.stepRadius * TOPIC_PACK_SCALE;
-    const halfW = titleHalfWidth(w, packR);
-
     if (placed.length === 0) {
-      const first = makeBox(0, 0, packR, halfW);
-      placed.push(first);
+      placed.push({ x: 0, y: 0, packR, work: w });
       centers.set(w.slug, [0, 0]);
       continue;
     }
 
     const candidates: Array<[number, number]> = [];
-    // 1. Exact circle-circle tangent points for pairs of placed topics.
+    // 1. Points tangent to two placed topics (the valleys).
     for (let j = 0; j < placed.length; j += 1) {
       const a = placed[j];
       const r1 = a.packR + packR + TOPIC_PAD;
@@ -1100,65 +1015,42 @@ function packTopics(works: TopicWork[], allEdges: readonly GraphEdge[]): MapLayo
         const ex = dx / d;
         const ey = dy / d;
         const along = (r1 * r1 - r2 * r2 + d * d) / (2 * d);
-        const h2 = r1 * r1 - along * along;
-        if (h2 < 0) continue;
-        const h = Math.sqrt(h2);
+        const h = Math.sqrt(Math.max(0, r1 * r1 - along * along));
         const mx = a.x + ex * along;
         const my = a.y + ey * along;
-        candidates.push([mx - ey * h, my + ex * h]);
-        if (h > 1e-4) candidates.push([mx + ey * h, my - ex * h]);
+        candidates.push([mx - ey * h, my + ex * h], [mx + ey * h, my - ex * h]);
       }
     }
-
-    // 2. Angular samples around every placed topic (tight ring + title-cleared vertical ring).
-    const samples = 48;
-    for (let j = 0; j < placed.length; j += 1) {
-      const a = placed[j];
-      const rTight = a.packR + packR + TOPIC_PAD;
-      const rTitle = rTight + TOPIC_TITLE_HEADROOM + 4;
+    // 2. Samples around every placed topic.
+    const samples = 144;
+    for (const a of placed) {
       for (let s = 0; s < samples; s += 1) {
         const theta = (s * Math.PI * 2) / samples;
-        const ct = Math.cos(theta);
-        const st = Math.sin(theta);
-        candidates.push([a.x + ct * rTight, a.y + st * rTight]);
-        // Vertical / near-vertical slots also test title-headroom clearance.
-        if (Math.abs(st) > 0.55) {
-          candidates.push([a.x + ct * rTitle, a.y + st * rTitle]);
-        }
+        const ring = clearance(a, w, theta);
+        candidates.push([a.x + Math.cos(theta) * ring, a.y + Math.sin(theta) * ring]);
       }
     }
 
-    let bestBox: PlacedTopicBox | null = null;
+    let best: [number, number] | null = null;
     let bestScore = Number.POSITIVE_INFINITY;
-
-    for (let c = 0; c < candidates.length; c += 1) {
-      const [cx, cy] = candidates[c];
-      const cand = makeBox(cx, cy, packR, halfW);
-      if (!isValidCandidate(cand)) continue;
-      const score = gravityScore(cx, cy);
+    for (const [x, y] of candidates) {
+      if (!isFree(x, y, w)) continue;
+      const score = gravityScore(x, y, packR);
       if (
-        bestBox === null ||
         score < bestScore - 1e-3 ||
-        (Math.abs(score - bestScore) <= 1e-3 &&
-          (Math.abs(cy) < Math.abs(bestBox.y) - 1e-3 ||
-            (Math.abs(Math.abs(cy) - Math.abs(bestBox.y)) <= 1e-3 && cx < bestBox.x)))
+        (best !== null && score <= bestScore + 1e-3 && (y < best[1] || (y === best[1] && x < best[0])))
       ) {
-        bestBox = cand;
+        best = [x, y];
         bestScore = score;
       }
     }
-
-    if (!bestBox) {
-      // Fallback: place to the right of the rightmost placed topic.
+    if (!best) {
       let maxRight = 0;
-      for (const p of placed) {
-        if (p.x + p.packR > maxRight) maxRight = p.x + p.packR;
-      }
-      bestBox = makeBox(maxRight + packR + TOPIC_PAD + 8, 0, packR, halfW);
+      for (const p of placed) maxRight = Math.max(maxRight, p.x + p.packR);
+      best = [maxRight + packR + TOPIC_PAD + 8, 0];
     }
-
-    placed.push(bestBox);
-    centers.set(w.slug, [bestBox.x, bestBox.y]);
+    placed.push({ x: best[0], y: best[1], packR, work: w });
+    centers.set(w.slug, best);
   }
 
   const nodes: LayoutNode[] = [];
@@ -1182,6 +1074,7 @@ function packTopics(works: TopicWork[], allEdges: readonly GraphEdge[]): MapLayo
       const r = w.r[i];
       if (wy - r < topWorldY) topWorldY = wy - r;
       if (wy + r > bottomWorldY) bottomWorldY = wy + r;
+      const brightness = 0.5 + (hash32(src.key, 0x2545f491) / 4294967296) * 0.5;
       const placedNode: LayoutNode = {
         index: nodes.length,
         key: src.key,
@@ -1191,6 +1084,7 @@ function packTopics(works: TopicWork[], allEdges: readonly GraphEdge[]): MapLayo
         title: src.title,
         status: src.status,
         degree: src.degree,
+        brightness,
         x: wx,
         y: wy,
         r,
@@ -1219,8 +1113,6 @@ function packTopics(works: TopicWork[], allEdges: readonly GraphEdge[]): MapLayo
     };
     topics.push(topic);
     topicBySlug.set(topic.slug, topic);
-    // Include title headroom in map bounds so fitAll never clips top topic titles.
-    if (topicTopY - TOPIC_TITLE_HEADROOM < minY) minY = topicTopY - TOPIC_TITLE_HEADROOM;
   }
 
   // Sort edges by Decision 13 priority: maxDegree DESC, then key ASC.

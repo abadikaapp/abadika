@@ -162,6 +162,20 @@ const PAGE_HTML = `<!DOCTYPE html>
           widthOverHeight: Number(aspect.toFixed(2)),
         };
       },
+      // Where a topic sits on the fitted map, and the zoom factor that makes it
+      // "share" of the shorter side of the map.
+      topicAim(canvasRect, slug, share) {
+        const layout = computeMapLayout(fullData);
+        const vp = { width: canvasRect.width, height: canvasRect.height };
+        const cam = fitBounds(layout.bounds, vp, computeZoomLimits(layout.bounds, vp));
+        const topic = layout.topicBySlug.get(slug);
+        const pt = worldToScreen(cam, vp, topic.x, topic.y);
+        return {
+          x: canvasRect.x + pt.x,
+          y: canvasRect.y + pt.y,
+          factor: (share * Math.min(vp.width, vp.height)) / (topic.radius * cam.zoom),
+        };
+      },
       screenPointOfTopHub(canvasRect, topicSlug = null) {
         const layout = computeMapLayout(fullData);
         const pool = topicSlug
@@ -402,6 +416,7 @@ const viewports = [
   { name: "wide", width: 1440, height: 900 },
   { name: "laptop", width: 1280, height: 720 },
   { name: "narrow", width: 390, height: 844 },
+  { name: "full-hd", width: 1920, height: 1080 },
 ];
 
 fs.mkdirSync(outDir, { recursive: true });
@@ -455,6 +470,7 @@ try {
   for (const theme of ["dark", "light"]) {
     for (const locale of ["en", "id"]) {
       for (const vp of viewports) {
+        if (vp.name === "full-hd" && locale === "id") continue;
         const { context, page, problems } = await openFresh(theme, locale, vp);
         if (vp.name === "narrow") {
           await page.waitForSelector(".ui2-constellation-list-wrap .ui2-list-row", { timeout: 60000 });
@@ -478,91 +494,120 @@ try {
     }
   }
 
-  // 2. Hover + Selected with aside + Zoom levels (far, middle, close) + Search + Focus on BOTH dark & light wide.
+  // 2. The three title levels, in a dense and a loose topic, without hovering.
+  //    `share` is the topic radius as a share of the map's shorter side.
+  const levels = [
+    ["half-to-subtopics", 0.36],
+    ["subtopics", 0.47],
+    ["half-to-notes", 0.72],
+    ["notes", 1.0],
+  ];
+  const zoomToTopic = async (page, slug, share) => {
+    const box = await page.locator("canvas.ui2-constellation-canvas").boundingBox();
+    const aim = await page.evaluate(
+      ([rect, topic, s]) => window.__WP16_HELPERS.topicAim(rect, topic, s),
+      [box, slug, share],
+    );
+    await page.mouse.move(aim.x, aim.y);
+    let left = Math.log(aim.factor) / 0.0015;
+    while (left > 1) {
+      const step = Math.min(190, left);
+      await page.mouse.wheel(0, -step);
+      left -= step;
+      await page.waitForTimeout(30);
+    }
+    // Bring the topic to the middle of the map.
+    await page.mouse.down();
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2, { steps: 6 });
+    await page.mouse.up();
+    await page.mouse.move(4, 4);
+    await page.waitForTimeout(420);
+  };
+  for (const theme of ["dark", "light"]) {
+    for (const [kind, slug] of [["dense", "sibambo"], ["loose", "kesehatan"]]) {
+      for (const [name, share] of levels) {
+        const { context, page, problems } = await openFresh(theme, "en", viewports[0]);
+        await waitForMapReady(page);
+        await zoomToTopic(page, slug, share);
+        await shot(page, `level-${kind}-${name}-${theme}.png`);
+        if (problems.length > 0) throw new Error(`Browser errors (levels): ${problems.join(" | ")}`);
+        await context.close();
+      }
+    }
+  }
+
+  // 3. Hub hovered, hub selected, search and Focus.
   for (const theme of ["dark", "light"]) {
     const { context, page, problems } = await openFresh(theme, "en", viewports[0]);
-    const t0 = Date.now();
     await waitForMapReady(page);
-    if (theme === "light") perf.open1200Ms = Date.now() - t0;
-    await shot(page, `zoom-far-${theme}-en-wide.png`);
-
-    // Hover over the largest hub in Sibambo -> verifies full title, bright neighborhood, ~15% faded rest!
     const canvasBox = await page.locator("canvas.ui2-constellation-canvas").boundingBox();
     const hubPt = await page.evaluate(
       (rect) => window.__WP16_HELPERS.screenPointOfTopHub(rect, "sibambo"),
       canvasBox,
     );
     await page.mouse.move(hubPt.x, hubPt.y);
-    await page.waitForTimeout(220); // past 120 ms hover fade
-    await shot(page, `hover-${theme}-en-wide.png`);
+    await page.waitForTimeout(360);
+    await shot(page, `hover-${theme}.png`);
 
-    // Click the hub -> opens aside on the right without jumping map, keeps clicked note in view!
     await page.mouse.click(hubPt.x, hubPt.y);
     await page.waitForSelector(".ui2-constellation-aside:not([hidden]) .ui2-tag", { timeout: 15000 });
-    await page.mouse.move(canvasBox.x + 12, canvasBox.y + 12); // clear hover so selected state is shown cleanly
-    await page.waitForTimeout(260);
-    await shot(page, `selected-aside-${theme}-en-wide.png`);
+    await page.mouse.move(4, 4);
+    await page.waitForTimeout(360);
+    await shot(page, `selected-${theme}.png`);
 
-    // Close aside before middle/close zoom shots.
-    await page.keyboard.press("Escape");
-    await page.waitForTimeout(160);
-
-    // Pick Sibambo -> middle zoom showing fading-in note labels centred under dots.
-    await page.locator('[data-ui2-chip="sibambo"]').click();
-    await page.waitForTimeout(340);
-    await shot(page, `zoom-middle-${theme}-en-wide.png`);
-
-    // Zoom in close via zoom-in button 5 times, then move pointer off button so resting state is shown.
-    for (let i = 0; i < 5; i += 1) {
-      await page.locator('[data-ui2-map-control="zoom-in"]').click();
-    }
-    await page.mouse.move(10, 10);
-    await page.evaluate(() => (document.activeElement)?.blur?.());
-    await page.waitForTimeout(280);
-    await shot(page, `zoom-close-${theme}-en-wide.png`);
-
+    await page.locator('[data-ui2-control="focus-node"]').click();
+    await page.waitForSelector('[data-ui2-control="focus-bar"]', { timeout: 10000 });
+    await page.mouse.move(4, 4);
+    await page.waitForTimeout(520);
+    await shot(page, `focus-1-step-${theme}.png`);
+    await page.locator('[data-ui2-control="focus-bar"]').getByRole("radio", { name: "2 steps" }).click();
+    await page.mouse.move(4, 4);
+    await page.waitForTimeout(520);
+    await shot(page, `focus-2-steps-${theme}.png`);
     if (theme === "light") {
-      // Search + Focus (map & list) + Pan/Zoom measurement on light EN wide.
-      await page.locator('[data-ui2-chip=""]').first().click();
-      await page.waitForTimeout(280);
-      const searchInput = page.locator(".ui2-constellation-controls input.ui2-input");
-      await searchInput.fill("rangka baja");
-      await page.waitForTimeout(180);
-      await shot(page, "search-light-en-wide.png");
-      await searchInput.press("Enter");
-      await page.waitForSelector(".ui2-constellation-aside:not([hidden]) .ui2-tag", { timeout: 15000 });
-      await page.waitForTimeout(260);
-
-      await page.locator('[data-ui2-control="focus-node"]').click();
-      await page.waitForSelector('[data-ui2-control="focus-bar"]', { timeout: 10000 });
-      await searchInput.fill("");
-      await page.waitForTimeout(280);
-      await shot(page, "focus-map-light-en-wide.png");
-
       await page.getByRole("radio", { name: "List" }).click();
       await page.waitForTimeout(160);
-      await shot(page, "focus-list-light-en-wide.png");
-
-      await page.locator('[data-ui2-control="focus-bar-exit"]').click();
-      await searchInput.fill("");
+      await shot(page, "focus-list-light.png");
       await page.getByRole("radio", { name: "Map" }).click();
-      await waitForMapReady(page);
-      perf.panZoom1200 = await measurePanZoom(page);
     }
-
+    await page.locator('[data-ui2-control="focus-bar-exit"]').click();
+    await page.keyboard.press("Escape");
+    await page.locator('[data-ui2-map-control="fit-all"]').click();
+    await page.locator(".ui2-constellation-controls input.ui2-input").fill("rangka baja");
+    await page.mouse.move(4, 4);
+    await page.waitForTimeout(420);
+    await shot(page, `search-${theme}.png`);
+    await page.locator(".ui2-constellation-controls input.ui2-input").fill("");
+    await page.locator('[data-ui2-map-control="about"]').click();
+    await page.waitForTimeout(200);
+    await shot(page, `legend-${theme}.png`);
+    await page.locator('[data-ui2-map-control="about"]').click();
+    if (theme === "light") perf.panZoom1200 = await measurePanZoom(page);
     if (problems.length > 0) throw new Error(`Browser errors (${theme} interactions): ${problems.join(" | ")}`);
     await context.close();
   }
 
-  // 3. Indonesian dense middle zoom (dark mode) & 150% DPI sharpness shot.
-  {
-    const { context, page, problems } = await openFresh("dark", "id", viewports[0], "", 1.5);
-    await waitForMapReady(page);
-    await page.locator('[data-ui2-chip="sibambo"]').click();
-    await page.waitForTimeout(340);
-    await shot(page, "zoom-middle-dense-dark-id-150dpi.png");
-    if (problems.length > 0) throw new Error(`Browser errors (id 150dpi): ${problems.join(" | ")}`);
-    await context.close();
+  // 4. Real 150% display scaling (not Playwright's emulation, which misreports the
+  //    canvas device pixels).
+  const scaled = await chromium.launch({
+    headless: true,
+    args: ["--force-device-scale-factor=1.5", "--window-size=1440,900"],
+    ...(process.env.CHROMIUM_PATH ? { executablePath: process.env.CHROMIUM_PATH } : {}),
+  });
+  try {
+    for (const theme of ["dark", "light"]) {
+      for (const [name, slug, share] of [["open", null, 0], ["subtopics", "sibambo", 0.47], ["notes", "sibambo", 1.0]]) {
+        const context = await scaled.newContext({ viewport: null });
+        const page = await context.newPage();
+        await page.goto(`${base}?theme=${theme}&locale=id`, { waitUntil: "domcontentloaded", timeout: 120000 });
+        await waitForMapReady(page);
+        if (slug) await zoomToTopic(page, slug, share);
+        await shot(page, `scale150-${name}-${theme}.png`);
+        await context.close();
+      }
+    }
+  } finally {
+    await scaled.close();
   }
 
   // 4. Uneven dataset (1 topic of 1,000 notes + 20 topics of 10 notes).

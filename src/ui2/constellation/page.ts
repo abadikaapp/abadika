@@ -154,6 +154,9 @@ export function createConstellationPage(deps: ConstellationPageDeps): Ui2PageHan
   searchHintEl.className = "ui2-field-hint";
   searchHintEl.hidden = true;
 
+  const focusBarHost = doc.createElement("div");
+  focusBarHost.hidden = true;
+
   const topicChipsHost = doc.createElement("div");
   topicChipsHost.className = "ui2-constellation-topics";
 
@@ -162,10 +165,7 @@ export function createConstellationPage(deps: ConstellationPageDeps): Ui2PageHan
   kindStripHost.dataset.ui2Control = "kind-filter";
   kindStripHost.hidden = true;
 
-  controlsBar.append(controlsRow, searchHintEl, topicChipsHost, kindStripHost);
-
-  const focusBarHost = doc.createElement("div");
-  focusBarHost.hidden = true;
+  controlsBar.append(controlsRow, searchHintEl, topicChipsHost, focusBarHost, kindStripHost);
 
   const layoutEl = doc.createElement("div");
   layoutEl.className = "ui2-constellation-layout";
@@ -184,7 +184,7 @@ export function createConstellationPage(deps: ConstellationPageDeps): Ui2PageHan
   asideHost.className = "ui2-constellation-aside-host";
   asideHost.hidden = true;
   layoutEl.append(stageEl, asideHost);
-  workspaceEl.append(controlsBar, focusBarHost, layoutEl);
+  workspaceEl.append(controlsBar, layoutEl);
 
   const reviewHost = doc.createElement("div");
   reviewHost.className = "ui2-constellation-prose";
@@ -636,7 +636,8 @@ export function createConstellationPage(deps: ConstellationPageDeps): Ui2PageHan
       topicChipsHost.replaceChildren();
       return;
     }
-    topicChipsHost.hidden = false;
+    // In Focus the Focus bar takes this row, so the map does not move down.
+    topicChipsHost.hidden = focus !== null;
     topicChipsHost.dataset.expanded = String(allTopics);
     topicChipsHost.replaceChildren(
       createTopicChips({
@@ -712,6 +713,7 @@ export function createConstellationPage(deps: ConstellationPageDeps): Ui2PageHan
   }
 
   function paintFocusBar(): void {
+    topicChipsHost.hidden = !graph || graph.topics.length <= 1 || focus !== null;
     if (!focus || !layout) {
       focusBarHost.hidden = true;
       focusBarHost.replaceChildren();

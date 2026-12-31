@@ -66,11 +66,7 @@
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: var(--s3);
-  padding: var(--s2) var(--s3);
-  border-radius: var(--r-sm);
-  border: var(--hairline) solid var(--line-strong);
-  background: var(--sunken);
+  gap: var(--s2);
   flex: 0 0 auto;
 }
 
@@ -250,19 +246,21 @@
 
 .ui2-constellation-map-legend {
   position: absolute;
-  left: var(--s2);
-  bottom: var(--s2);
+  right: var(--s3);
+  bottom: calc(var(--s7) + var(--s2));
+  max-width: calc(100% - var(--s3) - var(--s3));
+  width: max-content;
   margin: var(--s0);
-  padding: var(--s0) var(--s2);
+  padding: var(--s2) var(--s3);
   border-radius: var(--r-sm);
+  border: var(--hairline) solid var(--line);
   background: var(--bg);
   font-size: var(--t-xs);
-  color: var(--fg-3);
-  pointer-events: none;
-  max-width: calc(100% - 196px);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  color: var(--fg-2);
+}
+
+.ui2-constellation-map-legend[hidden] {
+  display: none;
 }
 
 .ui2-constellation-map-controls {
@@ -326,10 +324,6 @@
     min-height: 400px;
     height: 440px;
     flex: 0 0 auto;
-  }
-
-  .ui2-constellation-map-legend {
-    display: none;
   }
 
   .ui2-constellation-search {

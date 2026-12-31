@@ -1,3 +1,5 @@
+import { findSubTopics, titleLevels, wrapWords } from "../src/ui2/constellation/map/titles.js";
+import { computeFocusArrangement } from "../src/ui2/constellation/map/focus-layout.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { ConstellationGraph, CuratedKind, GraphEdge, GraphNode } from "../src/ui2/constellation/types.js";
@@ -214,13 +216,12 @@ test("topic gravity packing never overlaps; new topics and same-step growth move
   ]);
   const lTen = computeMapLayout(ten);
 
-  // Pairwise non-overlap check across all topic areas.
-  for (let i = 0; i < lTen.topics.length; i += 1) {
-    for (let j = i + 1; j < lTen.topics.length; j += 1) {
-      const a = lTen.topics[i];
-      const b = lTen.topics[j];
-      const d = Math.hypot(a.x - b.x, a.y - b.y);
-      assert.ok(d > a.radius + b.radius, `topics ${a.slug} and ${b.slug} overlap (${d} <= ${a.radius + b.radius})`);
+  // Outlines may follow each other's edge (not circles), but notes of two topics never mingle.
+  for (const p of lTen.nodes) {
+    for (const q of lTen.nodes) {
+      if (p.topicSlug >= q.topicSlug) continue;
+      const d = Math.hypot(p.x - q.x, p.y - q.y);
+      assert.ok(d > 20, `${p.topicSlug} and ${q.topicSlug} mingle (${d.toFixed(1)})`);
     }
   }
 
@@ -297,12 +298,10 @@ test("topic gravity packing never overlaps; new topics and same-step growth move
     })),
   ]);
   const lUneven = computeMapLayout(uneven);
-  for (let i = 0; i < lUneven.topics.length; i += 1) {
-    for (let j = i + 1; j < lUneven.topics.length; j += 1) {
-      const a = lUneven.topics[i];
-      const b = lUneven.topics[j];
-      const d = Math.hypot(a.x - b.x, a.y - b.y);
-      assert.ok(d > a.radius + b.radius, `uneven topics ${a.slug} and ${b.slug} overlap`);
+  for (const p of lUneven.nodes) {
+    for (const q of lUneven.nodes) {
+      if (p.topicSlug >= q.topicSlug) continue;
+      assert.ok(Math.hypot(p.x - q.x, p.y - q.y) > 20, `uneven topics ${p.topicSlug} and ${q.topicSlug} mingle`);
     }
   }
 });
@@ -556,7 +555,7 @@ test("hovered or selected note always shows its full wrapped title even in a den
     selectedKey: null,
     hoveredKey: null,
   });
-  const farLabels = placeLabels(layout, fit, viewport, idleVis, measure, { fitZoom: fit.zoom });
+  const farLabels = placeLabels(layout, fit, viewport, idleVis, measure, { noteAlpha: new Float32Array(layout.nodes.length) });
   assert.equal(farLabels.length, 0, "no ambient note titles on far view");
 
   // 2. Hovering a dense hub in Sibambo ALWAYS displays its full title (wrapped to <= 2 lines)
@@ -573,7 +572,7 @@ test("hovered or selected note always shows its full wrapped title even in a den
     selectedKey: null,
     hoveredKey: hub.key,
   });
-  const hoverLabels = placeLabels(layout, fit, viewport, hoverVis, measure, { fitZoom: fit.zoom });
+  const hoverLabels = placeLabels(layout, fit, viewport, hoverVis, measure, { noteAlpha: new Float32Array(layout.nodes.length) });
   const primary = hoverLabels.find((l) => l.nodeIndex === hub.index);
   assert.ok(primary, "hovered dense hub must ALWAYS show its title");
   assert.equal(primary.text, hub.title, "hovered note must show its FULL untruncated title");
@@ -590,7 +589,7 @@ test("hovered or selected note always shows its full wrapped title even in a den
     selectedKey: null,
     hoveredKey: denseLoose.key,
   });
-  const looseLabels = placeLabels(layout, fit, viewport, looseVis, measure, { fitZoom: fit.zoom });
+  const looseLabels = placeLabels(layout, fit, viewport, looseVis, measure, { noteAlpha: new Float32Array(layout.nodes.length) });
   const loosePrimary = looseLabels.find((l) => l.nodeIndex === denseLoose.index);
   assert.ok(loosePrimary, "hovered loose note in dense cluster must ALWAYS show its title");
   assert.equal(loosePrimary.text, denseLoose.title);
@@ -726,4 +725,85 @@ test("resumable layout slices on 1,200 notes stay well below the 50 ms main-thre
   assert.ok(slices >= 1);
   assert.ok(maxSliceMs < 50, `longest slice ${maxSliceMs.toFixed(2)} ms >= 50 ms`);
   assert.equal(job.result()?.nodes.length, 1200);
+});
+
+test("the three title levels follow the size on screen and never leave a topic without a title", () => {
+  const layout = computeMapLayout(buildRealisticConstellationFixture());
+  const groups = findSubTopics(layout);
+  const viewport = { width: 1160, height: 685 };
+  const topic = layout.topics.findIndex((t) => t.slug === "sibambo");
+  const own = groups.map((g, i) => ({ g, i })).filter(({ g }) => g.topicSlug === "sibambo");
+  assert.ok(own.length >= 2, "the big topic breaks into sub-topics");
+  assert.ok(groups.every((g) => g.members.length >= 3), "pairs and loose notes get no title");
+
+  const at = (screenRadius: number) =>
+    titleLevels(layout, groups, screenRadius / layout.topics[topic].radius, viewport);
+  const far = at(90);
+  assert.equal(far.main[topic], 1);
+  assert.ok(own.every(({ i }) => far.sub[i] === 0));
+  const middle = at(300);
+  assert.equal(middle.main[topic], 0);
+  assert.ok(own.some(({ i }) => middle.sub[i] > 0.9));
+  const close = at(900);
+  assert.ok(own.every(({ i }) => close.sub[i] === 0));
+  assert.ok(own.every(({ g }) => g.members.every((m) => close.note[m] === 1)));
+
+  for (let r = 40; r <= 900; r += 5) {
+    const levels = at(r);
+    for (const { g, i } of own) {
+      assert.ok(Math.abs(levels.main[topic] + levels.sub[i] + levels.note[g.members[0]] - 1) < 1e-6, `radius ${r}`);
+    }
+    layout.topics.forEach((t, ti) => {
+      if (groups.some((g) => g.topicSlug === t.slug)) return;
+      const node = layout.nodes.findIndex((n) => n.topicSlug === t.slug);
+      assert.ok(Math.abs(levels.main[ti] + levels.note[node] - 1) < 1e-6, `plain topic at radius ${r}`);
+    });
+  }
+});
+
+test("sub-topic groups are the same for shuffled input, and titles break at spaces", () => {
+  const graph = buildRealisticConstellationFixture();
+  const shuffled = {
+    ...graph,
+    nodes: graph.nodes.slice().reverse(),
+    edges: graph.edges.slice().reverse(),
+  };
+  const describe = (input: typeof graph) => {
+    const layout = computeMapLayout(input);
+    return findSubTopics(layout).map((g) => [g.name, g.members.map((m) => layout.nodes[m].key)]);
+  };
+  assert.deepEqual(describe(shuffled), describe(graph));
+
+  const measure = (text: string) => text.length * 10;
+  assert.deepEqual(wrapWords("satu dua tiga empat lima enam tujuh", measure, 100), ["satu dua", "tiga…"]);
+  assert.deepEqual(wrapWords("satu dua", measure, 100), ["satu dua"]);
+});
+
+test("Focus rings keep the focused note in place and put second steps further out", () => {
+  const layout = computeMapLayout(buildRealisticConstellationFixture());
+  const hub = layout.nodes.slice().sort((a, b) => b.degree - a.degree)[0];
+  const visibility = computeVisibility(layout, {
+    search: "",
+    topicSlug: null,
+    topicIsServerFiltered: false,
+    kind: null,
+    focus: { key: hub.key, depth: 2 },
+    selectedKey: hub.key,
+    hoveredKey: null,
+  });
+  const rings = computeFocusArrangement(layout, visibility, 1.7)!;
+  const distance = (depth: number) =>
+    [...rings.positions.values()]
+      .filter((p) => p.depth === depth)
+      .map((p) => Math.hypot((p.x - hub.x) / 1.4, p.y - hub.y));
+  assert.equal(rings.positions.get(hub.index)?.x, hub.x);
+  assert.ok(Math.min(...distance(2)) > Math.max(...distance(1)));
+});
+
+test("topics nestle: their discs fill at least 55% of the map's box", () => {
+  const layout = computeMapLayout(buildRealisticConstellationFixture());
+  const { minX, minY, maxX, maxY } = layout.bounds;
+  const discs = layout.topics.reduce((sum, t) => sum + Math.PI * t.radius ** 2, 0);
+  const cover = discs / ((maxX - minX) * (maxY - minY));
+  assert.ok(cover >= 0.55, `cover ${cover.toFixed(2)}`);
 });
