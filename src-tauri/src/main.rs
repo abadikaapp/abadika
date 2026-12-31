@@ -14,6 +14,7 @@ mod hosted_tunnel;
 mod import_commands;
 mod mcp_commands;
 mod native_capture_ipc;
+mod rebuild_job;
 mod search_state;
 mod sign_in_notice;
 mod startup;
@@ -563,31 +564,36 @@ async fn refresh_archive_index(state: State<'_, AppState>) -> Result<IndexStats,
 
 #[tauri::command]
 async fn rebuild_archive_index(state: State<'_, AppState>) -> Result<IndexStats, String> {
-    let vault = owner_vault(&state);
-    let archive = if vault.is_none() {
-        Some(legacy_archive(&state)?)
-    } else {
-        None
-    };
+    let write_gate = state.archive_index_write_gate.clone();
+    // The encrypted archive rebuilds as a background job (MP-JOB-01).
+    if let Some(vault) = owner_vault(&state) {
+        return index_task(&state, move |lease, security| {
+            SEARCH.update(true, || {
+                rebuild_job::run(
+                    &vault,
+                    &write_gate,
+                    &security,
+                    lease,
+                    rebuild_job::Start::Requested,
+                )
+            })
+        })
+        .await;
+    }
+    let archive = legacy_archive(&state)?;
     let state_path = state.state_path.clone();
     let index_path = state.index_path.clone();
-    let write_gate = state.archive_index_write_gate.clone();
     index_task(&state, move |lease, security| {
         SEARCH.update(true, || {
-            let _privacy = disclosure_fence(&vault)?;
             serialized_archive_index_writer(&write_gate, &security, lease, || {
-                let authority = open_owner_state(&vault, &state_path)?;
-                let index = open_owner_index(&vault, &index_path)?;
+                let authority = StateStore::open(&state_path)?;
+                let index = IndexStore::open(&index_path)?;
                 let check = || {
                     security
                         .validate_lease(lease)
                         .map_err(|_| IndexError::Revoked)
                 };
-                match (vault.as_ref(), archive.as_ref()) {
-                    (Some(vault), _) => index.rebuild_vault_with_check(vault, &authority, check),
-                    (None, Some(archive)) => index.rebuild_with_check(archive, &authority, check),
-                    _ => Err(IndexError::Revoked),
-                }
+                index.rebuild_with_check(&archive, &authority, check)
             })
         })
     })
@@ -1240,6 +1246,7 @@ async fn unlock_security(
             }
             // Serialize startup, no-clobber publication and installation with
             // the same gate used by owner shutdown and filesystem grants.
+            let resume = adapter.clone();
             if let Err(error) = publish_owner_capture(
                 archive_root,
                 adapter,
@@ -1255,6 +1262,12 @@ async fn unlock_security(
                 security.lock_if_lease(lease);
                 return Err(error);
             }
+            rebuild_job::resume_after_unlock(
+                resume,
+                index_write_gate.clone(),
+                security.clone(),
+                lease,
+            );
             Ok(status)
         })
         .await

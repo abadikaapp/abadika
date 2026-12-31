@@ -246,6 +246,8 @@ impl VaultOnlineBackup {
                 {
                     // New manifest already persisted. Lock and schema sentinels
                     // have no authoritative content to capture.
+                } else if meta.is_file() && abadika_security::vault_backup::is_job_file(name) {
+                    // Job progress is disposable and is not backed up.
                 } else if DB_DOMAINS.iter().any(|(n, _)| {
                     ["-wal", "-shm", "-journal"]
                         .iter()
