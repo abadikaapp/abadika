@@ -1,5 +1,7 @@
 # MP-9A — measured encryption-at-rest architecture and backup impact
 
+> **Superseded threat model:** For Abadika 1.0.0 as implemented today, see [docs/security/THREAT-MODEL.md](../security/THREAT-MODEL.md).
+
 Status: **cloud-only prototype / architecture proposal; NOT a production encryption migration**. Owner issue [#102](https://github.com/KaisAbiyyi/mind-place/issues/102). Resource lock: `security-architecture`. Prerequisite MP-8F merged [#95](https://github.com/KaisAbiyyi/mind-place/pull/95). Direct successor: MP-9B; production changes require a separate authorization and migration gate.
 
 ## Current verified boundaries (read from source)

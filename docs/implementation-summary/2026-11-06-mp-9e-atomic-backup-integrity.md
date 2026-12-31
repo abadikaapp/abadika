@@ -1,5 +1,7 @@
 # MP-9E — Atomic portable backup / restore integrity hardening
 
+> **Superseded threat model:** For Abadika 1.0.0 as implemented today, see [docs/security/THREAT-MODEL.md](../security/THREAT-MODEL.md).
+
 **Task:** MP-9E · [#149](https://github.com/KaisAbiyyi/mind-place/issues/149). **Execution:** ChatGPT GPT-6 Cloud, exclusive `backup` lock. **Original source baseline:** `main` at `24648c74f3f59e176974d3878049b882478db69b`; **reconciled with main** `428cb2df6c931024ff13fe58494f33e2640a787e` without rewriting prior MP-9E commits.
 
 ## Architecture and boundaries

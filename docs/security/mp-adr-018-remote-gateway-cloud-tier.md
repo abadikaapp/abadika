@@ -1,5 +1,7 @@
 # MP-ADR-018 — Remote gateway for the cloud tier (amends Phase 3D)
 
+> **Superseded threat model:** For Abadika 1.0.0 as implemented today, see [THREAT-MODEL.md](THREAT-MODEL.md).
+
 **Status: ACCEPTED (owner decision, 2026-12-05).** Date: 2026-12-05. Work package: `MP-R1-WP08` step 1 (absorbs `MP-NET-01`, `MP-NET-02`). Lock: `remote-gateway`.
 **Owner decisions D1–D7 below were taken on 2026-12-05 and are recorded as decisions, not options.** The owner accepted the ADR as a whole on 2026-12-05, after independent review of the `MP-R1-WP08` stack. It amends the [Phase 3D](../implementation-plan/phase-3d-hosted-tunnel.md) rule "no public Mind Place endpoint, no OAuth authorization server" only for the cloud tier described here, and only once it reaches `main` through the owner's manual merge. Acceptance does not merge any gateway code: each implementation PR still needs gate C, IR on its exact SHA, gate L, and the owner's own merge.
 

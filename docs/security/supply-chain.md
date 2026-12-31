@@ -1,5 +1,7 @@
 # MP-SEC-12 — supply-chain security gate
 
+> **Superseded threat model:** For Abadika 1.0.0 as implemented today, see [THREAT-MODEL.md](THREAT-MODEL.md).
+
 Claim: `mp-sec-12-20261115-codex-01`, generation 1, Codex / ChatGPT Work.
 Exclusive logical resource: `ci-supply-chain`. Base main:
 `fa2e6b7e8b8ce919067e6e0def28032261646050`. Task: [#177](https://github.com/KaisAbiyyi/mind-place/issues/177).

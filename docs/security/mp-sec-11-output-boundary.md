@@ -1,5 +1,7 @@
 # MP-SEC-11: retrieval-output injection boundary and anti-poisoning
 
+> **Superseded threat model:** For Abadika 1.0.0 as implemented today, see [THREAT-MODEL.md](THREAT-MODEL.md).
+
 Task: MP-SEC-11 | Lock: `mcp-output-boundary` | Prerequisite of MP-7MCP-03 (local write) and MP-7MCP-05 (cloud write) | Requires independent review.
 
 Status: implemented as a labelling-and-confinement contract with executable tests. It enables no write endpoint. Production MCP stays read-only (MP-7MCP-01 contract section 1).

@@ -1,5 +1,7 @@
 # MP-R1-WP01 phase 2 — design note: in-app import into the encrypted vault
 
+> **Superseded threat model:** For Abadika 1.0.0 as implemented today, see [docs/security/THREAT-MODEL.md](../security/THREAT-MODEL.md).
+
 Status: **DESIGN, revision 3** (consolidates two independent reviews; see the review log in §18). Implementation starts from this text. Not acceptance; the owner merges.
 
 - Card: Notion "MP-R1-WP01 · Import trio" (phase 2, reopened 2026-11-29).

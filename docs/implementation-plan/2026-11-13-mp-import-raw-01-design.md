@@ -1,5 +1,7 @@
 # MP-IMPORT-RAW-01 — design note: atomic raw-evidence and projection publication
 
+> **Superseded threat model:** For Abadika 1.0.0 as implemented today, see [docs/security/THREAT-MODEL.md](../security/THREAT-MODEL.md).
+
 Status: **DESIGN, for independent review before implementation is accepted.** Not acceptance, not a merge request. Only the repository owner merges.
 
 - Card: Notion "MP-IMPORT-RAW-01 · Atomic raw-evidence and projection publication with independent source manifest".

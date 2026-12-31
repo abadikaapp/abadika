@@ -1,5 +1,7 @@
 # MP-9D — Cloud parser and connector attack hardening
 
+> **Superseded threat model:** For Abadika 1.0.0 as implemented today, see [docs/security/THREAT-MODEL.md](../security/THREAT-MODEL.md).
+
 Date: 2026-11-07 (Asia/Jakarta). Claim: ChatGPT GPT-6 Cloud, generation 2 (reclaim). Tracking: [Issue #150](https://github.com/KaisAbiyyi/mind-place/issues/150), [Notion execution task](https://app.notion.com/p/400c4a6aaf7381808bfac7eea41bc76d).
 
 ## Boundaries

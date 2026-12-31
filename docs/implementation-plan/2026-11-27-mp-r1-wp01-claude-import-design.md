@@ -1,5 +1,7 @@
 # MP-R1-WP01 — design note: Claude.ai export importer (import trio)
 
+> **Superseded threat model:** For Abadika 1.0.0 as implemented today, see [docs/security/THREAT-MODEL.md](../security/THREAT-MODEL.md).
+
 Status: design for the claimed work package. Synthetic fixtures only. Not an acceptance claim; only the owner merges.
 
 - Card: Notion "MP-R1-WP01 · Import trio: ChatGPT, Gemini and Claude exports". Lock: `capture-import`. Gate: C + L.

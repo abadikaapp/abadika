@@ -23,3 +23,5 @@ AI tools can read the archive only after the owner approves each one. Tools on t
 A link in a saved chat opens in the default browser, and only for `http` and `https`. The local log `abadika.log` holds times and error codes, never chat text, titles, passwords or keys.
 
 Abadika does not protect against malware that runs while the archive is unlocked.
+
+For the full Abadika 1.0.0 threat model, verified test proofs, known limits, and open gaps, see [docs/security/THREAT-MODEL.md](docs/security/THREAT-MODEL.md).

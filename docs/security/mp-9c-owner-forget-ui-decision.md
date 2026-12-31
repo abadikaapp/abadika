@@ -1,5 +1,7 @@
 # MP-9C Slice 1: owner-facing forget UI — decision record
 
+> **Superseded threat model:** For Abadika 1.0.0 as implemented today, see [THREAT-MODEL.md](THREAT-MODEL.md).
+
 Status: **DECIDED (owner, 15 November 2026): Option 1, backend/native-only Slice 1 acceptance.** The UI is moved to the separately governed successor **MP-UI2-FORGET-01**. No UI is implemented in PR #151.
 
 ## Owner decision

@@ -1,5 +1,7 @@
 # MP-ADR-019: Browser capture parity for Claude and Gemini (manual scroll, per-provider opt-in auto-save, and safe attachments)
 
+> **Superseded threat model:** For Abadika 1.0.0 as implemented today, see [THREAT-MODEL.md](THREAT-MODEL.md).
+
 - **Status:** **ACCEPTED by the owner (2026-12-16)** — D1–D5 and D7 accepted 2026-12-15; D6 (user verbatim `plain`, assistant escaped `markdown` with verbatim fenced code/Mermaid/HTML, matching PR #296) and full ADR accepted 2026-12-16.
 - **Author:** Antigravity · Gemini 4 Neon (planner-class, 2026-12-15).
 - **Work package:** `MP-R1-WP09.5` (absorbs `MP-PAR-03`).

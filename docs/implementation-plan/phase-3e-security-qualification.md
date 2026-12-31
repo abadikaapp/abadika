@@ -1,5 +1,7 @@
 # Phase 3E — MCP and hosted tunnel cloud security qualification
 
+> **Superseded threat model:** For Abadika 1.0.0 as implemented today, see [docs/security/THREAT-MODEL.md](../security/THREAT-MODEL.md).
+
 **Status:** merged in PR #14 at `55465041cf9f2e2df05eeeccec9ac3249df1cc0c`, with Windows CI PASS. MP-3F now adds bundled-helper packaging before local qualification. No real remote ChatGPT or user-device proof.
 
 ## Threat model and security invariants
