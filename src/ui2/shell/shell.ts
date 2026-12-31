@@ -368,6 +368,9 @@ export function mountUi2Shell(root: HTMLElement, options: Ui2ShellOptions): Ui2S
     const main = doc.createElement("main");
     main.id = "ui2-main";
     main.className = "ui2-shell-view";
+    if (route.recognized && route.destination === "constellation") {
+      main.classList.add("ui2-shell-view-wide");
+    }
     main.tabIndex = -1;
     const header = doc.createElement("header");
     header.className = "ui2-header";
