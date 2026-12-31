@@ -176,6 +176,31 @@ fn a_rebuild_in_batches_ends_like_a_whole_one() {
 }
 
 #[test]
+fn a_rebuild_in_batches_indexes_the_title_archive_shows() {
+    let f = fixture(3, 2);
+    // A long copy with a wrong name, then a shorter save with the right one:
+    // the long copy stays on screen under the newer name.
+    let mut long = chat(7, 6);
+    long.title = "Wrong synthetic name".into();
+    f.archive.save(long).unwrap();
+    let mut short = chat(7, 2);
+    short.title = "Right synthetic name".into();
+    f.archive.save(short).unwrap();
+    let (jobs, id) = f.new_job();
+    rebuild(&f.archive, &jobs, id, 2, || {}, || Ok(())).unwrap();
+    let titles: std::collections::BTreeSet<String> = f
+        .archive
+        .open_index_store()
+        .unwrap()
+        .search("chat7", false, 50)
+        .unwrap()
+        .into_iter()
+        .map(|hit| hit.title)
+        .collect();
+    assert_eq!(titles, ["Right synthetic name".to_owned()].into());
+}
+
+#[test]
 fn a_missing_damaged_or_foreign_job_file_is_made_again() {
     let f = fixture(2, 1);
     let path = f.root().join(JOBS_FILE);
