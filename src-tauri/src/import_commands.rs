@@ -229,6 +229,22 @@ pub(crate) struct ProgressEvent {
     pub phase: &'static str,
     pub done: u64,
     pub total: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub file: Option<usize>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub files: Option<usize>,
+}
+
+impl ProgressEvent {
+    fn new(phase: &'static str, done: u64, total: Option<u64>) -> Self {
+        Self {
+            phase,
+            done,
+            total,
+            file: None,
+            files: None,
+        }
+    }
 }
 
 fn coded(code: &str, detail: &str) -> String {
@@ -572,30 +588,23 @@ impl ImportProgress for CommandProgress<'_> {
             stop_reason(self.gate, self.lease, self.cancel)?;
         }
         let event = match point {
-            ImportPoint::Staged { seq } if seq % EVENT_EVERY == 0 => Some(ProgressEvent {
-                phase: "staging",
-                done: seq + 1,
-                total: None,
-            }),
-            ImportPoint::Verified => Some(ProgressEvent {
-                phase: "verified",
-                done: 0,
-                total: None,
-            }),
+            ImportPoint::Staged { seq } if seq % EVENT_EVERY == 0 => {
+                Some(ProgressEvent::new("staging", seq + 1, None))
+            }
+            ImportPoint::Verified => Some(ProgressEvent::new("verified", 0, None)),
             ImportPoint::AfterItem { seq } => {
                 let total = self.total.get();
                 let last = total.is_some_and(|total| seq + 1 == total);
-                (seq % EVENT_EVERY == 0 || last).then_some(ProgressEvent {
-                    phase: "publishing",
-                    done: seq + 1,
+                (seq % EVENT_EVERY == 0 || last).then_some(ProgressEvent::new(
+                    "publishing",
+                    seq + 1,
                     total,
-                })
+                ))
             }
-            ImportPoint::BeforeComplete => Some(ProgressEvent {
-                phase: "finishing",
-                done: self.total.get().unwrap_or(0),
-                total: self.total.get(),
-            }),
+            ImportPoint::BeforeComplete => {
+                let total = self.total.get();
+                Some(ProgressEvent::new("finishing", total.unwrap_or(0), total))
+            }
             _ => None,
         };
         if let Some(event) = event {
@@ -610,11 +619,7 @@ impl ImportProgress for CommandProgress<'_> {
 
     fn items_total(&self, total: u64) {
         self.total.set(Some(total));
-        (self.sink)(ProgressEvent {
-            phase: "publishing",
-            done: 0,
-            total: Some(total),
-        });
+        (self.sink)(ProgressEvent::new("publishing", 0, Some(total)));
     }
 }
 
@@ -1009,8 +1014,9 @@ fn run_import_batch_inner(
     let job_ids: Vec<&str> = capabilities.iter().map(|cap| cap.job_id()).collect();
     on_authorized(&job_ids);
 
-    let mut results = Vec::with_capacity(prepared.len());
-    for (part, cap) in prepared.iter().zip(capabilities.iter()) {
+    let total_files = prepared.len();
+    let mut results = Vec::with_capacity(total_files);
+    for (index, (part, cap)) in prepared.iter().zip(capabilities.iter()).enumerate() {
         if gate.validate_lease(lease).is_err() {
             results.push(BatchPartResult {
                 selection: part.selection.clone(),
@@ -1057,7 +1063,15 @@ fn run_import_batch_inner(
             }
             continue;
         }
-        match execute_authorized_target(target, gate, lease, cap, &part.members, sink, cancel) {
+        let part_sink = |mut event: ProgressEvent| {
+            if total_files > 1 {
+                event.file = Some(index + 1);
+                event.files = Some(total_files);
+            }
+            sink(event);
+        };
+        match execute_authorized_target(target, gate, lease, cap, &part.members, &part_sink, cancel)
+        {
             Ok(receipt) => results.push(BatchPartResult {
                 selection: part.selection.clone(),
                 ok: true,
@@ -2887,5 +2901,164 @@ mod tests {
         assert!(mid_resumed.resumed);
         assert_eq!(mid_resumed.projected, 4);
         assert!(VaultManifest::read(&vault_root).is_ok());
+    }
+
+    #[test]
+    fn progress_events_include_file_counts_only_for_multi_file_batches_and_never_paths_or_names() {
+        let _serial = SELECTION_TESTS.lock().unwrap_or_else(|e| e.into_inner());
+        clear_selections();
+
+        let fx = Fx::new();
+        let lease = fx.gate.require_unlocked().unwrap();
+        let secret_title = "PrivateSyntheticTitle991";
+        let make_part = |name: &str, id: &str| {
+            let path = fx.home.path().join(name);
+            let body = format!("[{}]", conv(id, secret_title));
+            std::fs::write(&path, zip(&[("conversations.json", body.as_bytes())])).unwrap();
+            let path_str = path.to_string_lossy().into_owned();
+            let insp = fx.inspect(&path_str).unwrap();
+            let sel = grant_selection(&path, lease.epoch()).unwrap();
+            ResolvedBatchPart {
+                selection: sel,
+                path: path_str,
+                source_token: insp.source_token,
+                members: None,
+            }
+        };
+
+        // 1. Single-file import: file/files are omitted from ProgressEvent JSON.
+        let single_path = fx.home.path().join("single-secret-export.zip");
+        let single_body = format!(
+            "[{}]",
+            conv("10000001-aaaa-4aaa-8aaa-aaaaaaaaaaaa", secret_title)
+        );
+        std::fs::write(
+            &single_path,
+            zip(&[("conversations.json", single_body.as_bytes())]),
+        )
+        .unwrap();
+        let single_insp = fx.inspect(single_path.to_str().unwrap()).unwrap();
+        let single_events = Mutex::new(Vec::new());
+        fx.start(
+            single_path.to_str().unwrap(),
+            &single_insp.source_token,
+            CRED,
+            None,
+            &AtomicBool::new(false),
+            &single_events,
+        )
+        .unwrap();
+        let single_events = single_events.into_inner().unwrap();
+        assert!(!single_events.is_empty());
+        for ev in &single_events {
+            assert_eq!(ev.file, None);
+            assert_eq!(ev.files, None);
+            let json = serde_json::to_string(ev).unwrap();
+            assert!(!json.contains("\"file\""), "{json}");
+            assert!(!json.contains("\"files\""), "{json}");
+            assert!(!json.contains("single-secret-export"), "{json}");
+            assert!(!json.contains(secret_title), "{json}");
+        }
+
+        // 2. Single-file batch: still omits file/files.
+        let target = ImportTarget::Legacy(fx.store.clone());
+        let one_part = make_part(
+            "batch-solo-secret.zip",
+            "20000001-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+        );
+        let one_events = Mutex::new(Vec::new());
+        let one_res = run_import_batch_with_ttl(
+            &target,
+            &fx.gate,
+            lease,
+            Zeroizing::new(String::from_utf8(CRED.to_vec()).unwrap()),
+            "chatgpt",
+            &[one_part],
+            &|ev| one_events.lock().unwrap().push(ev),
+            &AtomicBool::new(false),
+            CAPABILITY_TTL,
+        )
+        .unwrap();
+        assert_eq!(one_res.len(), 1);
+        assert!(one_res[0].ok);
+        let one_events = one_events.into_inner().unwrap();
+        assert!(!one_events.is_empty());
+        assert!(one_events
+            .iter()
+            .all(|ev| ev.file.is_none() && ev.files.is_none()));
+
+        // 3. Multi-file batch (3 files): each file's events carry 1-based file & total files,
+        // and serialized JSON carries counts only (never paths, filenames or titles).
+        let parts = vec![
+            make_part("alpha-secret.zip", "30000001-aaaa-4aaa-8aaa-aaaaaaaaaaaa"),
+            make_part("beta-secret.zip", "30000002-aaaa-4aaa-8aaa-aaaaaaaaaaaa"),
+            make_part("gamma-secret.zip", "30000003-aaaa-4aaa-8aaa-aaaaaaaaaaaa"),
+        ];
+        let batch_events = Mutex::new(Vec::new());
+        let batch_res = run_import_batch_with_ttl(
+            &target,
+            &fx.gate,
+            lease,
+            Zeroizing::new(String::from_utf8(CRED.to_vec()).unwrap()),
+            "chatgpt",
+            &parts,
+            &|ev| batch_events.lock().unwrap().push(ev),
+            &AtomicBool::new(false),
+            CAPABILITY_TTL,
+        )
+        .unwrap();
+        assert_eq!(batch_res.len(), 3);
+        assert!(batch_res.iter().all(|r| r.ok));
+        let batch_events = batch_events.into_inner().unwrap();
+        for expected_file in 1..=3usize {
+            let matching: Vec<_> = batch_events
+                .iter()
+                .filter(|ev| ev.file == Some(expected_file) && ev.files == Some(3))
+                .collect();
+            assert!(
+                matching.iter().any(|ev| ev.phase == "staging"),
+                "file {expected_file} missing staging event"
+            );
+            assert!(
+                matching.iter().any(|ev| ev.phase == "verified"),
+                "file {expected_file} missing verified event"
+            );
+            assert!(
+                matching.iter().any(|ev| ev.phase == "publishing"),
+                "file {expected_file} missing publishing event"
+            );
+            assert!(
+                matching.iter().any(|ev| ev.phase == "finishing"),
+                "file {expected_file} missing finishing event"
+            );
+        }
+        assert!(batch_events
+            .iter()
+            .all(|ev| ev.files == Some(3) && matches!(ev.file, Some(1..=3))));
+        for ev in &batch_events {
+            let value = serde_json::to_value(ev).unwrap();
+            let keys: std::collections::BTreeSet<&str> = value
+                .as_object()
+                .unwrap()
+                .keys()
+                .map(|k| k.as_str())
+                .collect();
+            assert!(
+                keys.is_subset(&std::collections::BTreeSet::from([
+                    "phase", "done", "total", "file", "files",
+                ])),
+                "unexpected keys in ProgressEvent: {keys:?}"
+            );
+            let json = value.to_string();
+            for forbidden in [
+                "alpha-secret",
+                "beta-secret",
+                "gamma-secret",
+                "conversations.json",
+                secret_title,
+            ] {
+                assert!(!json.contains(forbidden), "{json} leaked {forbidden}");
+            }
+        }
     }
 }

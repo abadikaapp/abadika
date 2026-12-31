@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 import { JSDOM } from "jsdom";
 import type { Capture, CaptureSnapshot, Conversation, ConversationSummary, Message } from "../src/contracts.js";
 import type { Invoke } from "../src/reader.js";
-import { createArchivePage } from "../src/ui2/chats/page.js";
+import { createArchivePage, type ImportProgressEvent, type ImportProgressUpdates } from "../src/ui2/chats/page.js";
 import { createI18nController } from "../src/ui2/i18n/index.js";
 import { fenceUi2EpochInvoke, mountUi2Shell } from "../src/ui2/shell/shell.js";
 import { createUi2Pages } from "../src/ui2/shell/pages.js";
@@ -71,6 +71,7 @@ interface RigOptions {
   withShellHooks?: boolean;
   open?: Ui2OpenRequest;
   archiveUpdates?: (listener: () => void) => () => void;
+  importProgress?: ImportProgressUpdates;
   /** Extra command handlers (import commands and status). */
   extra?: Record<string, (args: Record<string, unknown>) => Promise<unknown> | unknown>;
 }
@@ -129,6 +130,7 @@ function rig(options: RigOptions = {}) {
     i18n,
     invoke,
     ...(options.archiveUpdates ? { archiveUpdates: options.archiveUpdates } : {}),
+    ...(options.importProgress ? { importProgress: options.importProgress } : {}),
     ...(options.open ? { open: options.open } : {}),
     ...(options.clipboard === "missing"
       ? {}
@@ -1193,4 +1195,283 @@ test("Info shows no web-apps switch for a chat no app can read", async () => {
   await r.settle();
   assert.equal(r.page.element.querySelector("[data-ui2-web-private]"), null);
   r.page.destroy();
+});
+
+function createProgressChannel() {
+  let listener: ((event: ImportProgressEvent) => void) | null = null;
+  let unsubscribed = 0;
+  const subscribe: ImportProgressUpdates = (fn) => {
+    listener = fn;
+    return () => {
+      unsubscribed += 1;
+      if (listener === fn) listener = null;
+    };
+  };
+  return {
+    subscribe,
+    emit: (event: ImportProgressEvent) => { listener?.(event); },
+    unsubscribed: () => unsubscribed,
+  };
+}
+
+test("Import progress shows each phase in place, keeps focus on Stop, handles unknown/zero totals and never reaches 100%", async () => {
+  const channel = createProgressChannel();
+  let finish!: (value: unknown) => void;
+  const r = importRig(
+    { start_import: () => new Promise((resolve) => { finish = resolve; }) },
+    { importProgress: channel.subscribe },
+  );
+
+  // Events while no import is running are ignored.
+  channel.emit({ phase: "publishing", done: 50, total: 100 });
+  await toReview(r);
+  typePass(r, "synthetic-pass");
+  dialogButton(r, "Import")!.click();
+  await r.settle();
+
+  const dlg = dialogEl(r);
+  const statusEl = () => dlg.querySelector<HTMLElement>('[role="status"]')!;
+  const tagEl = () => dlg.querySelector<HTMLElement>("[data-ui2-import-progress-tag]")!;
+  const fileEl = () => dlg.querySelector<HTMLElement>("[data-ui2-import-progress-file]")!;
+
+  // Before any event arrives, the plain running text stays visible and no tag is shown.
+  assert.match(statusEl().textContent ?? "", /Importing your conversations/);
+  assert.equal(tagEl().hidden, true);
+  assert.equal(fileEl().hidden, true);
+  assert.equal(dlg.querySelector('progress, [role="progressbar"]'), null, "no progress bar in catalog");
+
+  const stopBefore = dialogButton(r, "Stop import")!;
+  stopBefore.focus();
+  assert.equal(r.doc.activeElement, stopBefore);
+
+  // Staging (reading): count so far without a percentage.
+  channel.emit({ phase: "staging", done: 1, total: null });
+  assert.equal(statusEl().textContent, "Reading the file");
+  assert.equal(tagEl().hidden, false);
+  assert.equal(tagEl().textContent, "1 item");
+  assert.equal(tagEl().textContent?.includes("%"), false);
+  assert.equal(dialogButton(r, "Stop import"), stopBefore, "in-place update keeps DOM node");
+  assert.equal(r.doc.activeElement, stopBefore, "focus stays on Stop");
+
+  channel.emit({ phase: "staging", done: 1240, total: null });
+  assert.equal(statusEl().textContent, "Reading the file");
+  assert.equal(tagEl().textContent, "1,240 items");
+  assert.equal(tagEl().textContent?.includes("%"), false);
+
+  // Verified (checked).
+  channel.emit({ phase: "verified", done: 0, total: null });
+  assert.equal(statusEl().textContent, "Checked");
+  assert.equal(tagEl().hidden, true);
+
+  // Publishing with zero total (no division by zero) and unknown total.
+  channel.emit({ phase: "publishing", done: 0, total: 0 });
+  assert.equal(statusEl().textContent, "Saving chats");
+  assert.equal(tagEl().hidden, false);
+  assert.equal(tagEl().textContent, "0 items");
+  assert.doesNotMatch(tagEl().textContent ?? "", /NaN|Infinity|%/);
+
+  channel.emit({ phase: "publishing", done: 12, total: null });
+  assert.equal(tagEl().textContent, "12 items");
+  assert.equal(tagEl().textContent?.includes("%"), false);
+
+  // Publishing with known total: formatted count and percentage outside the live status region.
+  channel.emit({ phase: "publishing", done: 1240, total: 2729 });
+  assert.equal(statusEl().textContent, "Saving chats");
+  assert.equal(statusEl().contains(tagEl()), false, "counts stay outside role=status");
+  assert.equal(tagEl().textContent, "1,240 of 2,729 (45%)");
+  assert.equal(dialogButton(r, "Stop import"), stopBefore);
+  assert.equal(r.doc.activeElement, stopBefore);
+
+  // Reaching done === total while publishing never displays 100%.
+  channel.emit({ phase: "publishing", done: 2729, total: 2729 });
+  assert.equal(tagEl().textContent, "2,729 of 2,729 (99%)");
+  assert.equal(tagEl().textContent?.includes("100%"), false);
+
+  // Finishing phase hides the percentage tag and never shows 100%.
+  channel.emit({ phase: "finishing", done: 2729, total: 2729 });
+  assert.equal(statusEl().textContent, "Finishing");
+  assert.equal(tagEl().hidden, true);
+  assert.doesNotMatch(dlg.textContent ?? "", /100%/);
+  assert.equal(dialogButton(r, "Stop import"), stopBefore);
+  assert.equal(r.doc.activeElement, stopBefore);
+
+  // After completion, a late event is ignored.
+  finish(receipt({ imported: 2729 }));
+  await r.settle();
+  assert.match(dlg.textContent ?? "", /Import finished/);
+  channel.emit({ phase: "publishing", done: 50, total: 100 });
+  assert.match(dlg.textContent ?? "", /Import finished/);
+  assert.doesNotMatch(dlg.textContent ?? "", /Saving chats/);
+
+  // Closing the page removes the listener.
+  assert.equal(channel.unsubscribed(), 0);
+  r.page.destroy();
+  assert.equal(channel.unsubscribed(), 1);
+});
+
+test("Import progress shows File X of Y for multi-file batches in English and Indonesian", async () => {
+  const channel = createProgressChannel();
+  const sel2 = "sel:v1:" + "c".repeat(48);
+  let finish!: (value: unknown) => void;
+  const r = importRig(
+    {
+      pick_import_source: () => ({ selections: [
+        { selection: SELECTION, label: "claude-part-1.zip" },
+        { selection: sel2, label: "claude-part-2.zip" },
+      ] }),
+      inspect_import_source: () => inspection({ provider: "claude" }),
+      start_import_batch: () => new Promise((resolve) => { finish = resolve; }),
+    },
+    { importProgress: channel.subscribe },
+  );
+  await toReview(r, "claude");
+  typePass(r, "synthetic-pass");
+  dialogButton(r, "Import")!.click();
+  await r.settle();
+
+  const dlg = dialogEl(r);
+  channel.emit({ phase: "staging", done: 65, total: null, file: 1, files: 5 });
+  assert.equal(dlg.querySelector('[role="status"]')?.textContent, "Reading the file");
+  assert.equal(dlg.querySelector("[data-ui2-import-progress-tag]")?.textContent, "65 items");
+  assert.equal(dlg.querySelector<HTMLElement>("[data-ui2-import-progress-file]")?.hidden, false);
+  assert.equal(dlg.querySelector("[data-ui2-import-progress-file]")?.textContent, "File 1 of 5");
+
+  channel.emit({ phase: "publishing", done: 1240, total: 2729, file: 2, files: 5 });
+  assert.equal(dlg.querySelector('[role="status"]')?.textContent, "Saving chats");
+  assert.equal(dlg.querySelector("[data-ui2-import-progress-tag]")?.textContent, "1,240 of 2,729 (45%)");
+  assert.equal(dlg.querySelector("[data-ui2-import-progress-file]")?.textContent, "File 2 of 5");
+
+  // Switching to Indonesian formats both labels and numbers in Indonesian.
+  r.i18n.setLocale("id");
+  assert.equal(dlg.querySelector('[role="status"]')?.textContent, "Menyimpan percakapan");
+  assert.equal(dlg.querySelector("[data-ui2-import-progress-tag]")?.textContent, "1.240 dari 2.729 (45%)");
+  assert.equal(dlg.querySelector("[data-ui2-import-progress-file]")?.textContent, "File 2 dari 5");
+
+  // A 1-of-1 payload does not display the multi-file counter.
+  channel.emit({ phase: "publishing", done: 5, total: 10, file: 1, files: 1 });
+  assert.equal(dlg.querySelector<HTMLElement>("[data-ui2-import-progress-file]")?.hidden, true);
+
+  finish([
+    { selection: SELECTION, ok: true, receipt: receipt({ imported: 1 }), error: null, needsConfirmationAgain: false },
+    { selection: sel2, ok: true, receipt: receipt({ imported: 2 }), error: null, needsConfirmationAgain: false },
+  ]);
+  await r.settle();
+  r.page.destroy();
+  assert.equal(channel.unsubscribed(), 1);
+});
+
+test("closing and reopening the Import dialog shows the last known progress, and a new run clears it", async () => {
+  const channel = createProgressChannel();
+  let finish!: (value: unknown) => void;
+  let runs = 0;
+  const r = importRig(
+    {
+      start_import: () => {
+        runs += 1;
+        return new Promise((resolve) => { finish = resolve; });
+      },
+    },
+    { importProgress: channel.subscribe },
+  );
+  await toReview(r);
+  typePass(r, "synthetic-pass");
+  dialogButton(r, "Import")!.click();
+  await r.settle();
+
+  channel.emit({ phase: "publishing", done: 500, total: 1000 });
+  // Close while running; events received while closed are remembered.
+  r.key(dialogEl(r), "Escape");
+  assert.equal(dialogEl(r).closest(".ui2-backdrop")?.hasAttribute("hidden"), true);
+  channel.emit({ phase: "publishing", done: 750, total: 1000, file: 2, files: 4 });
+
+  // Reopen: shows the last known progress.
+  r.button("Import")!.click();
+  assert.equal(dialogEl(r).querySelector('[role="status"]')?.textContent, "Saving chats");
+  assert.equal(dialogEl(r).querySelector("[data-ui2-import-progress-tag]")?.textContent, "750 of 1,000 (75%)");
+  assert.equal(dialogEl(r).querySelector("[data-ui2-import-progress-file]")?.textContent, "File 2 of 4");
+
+  // Finish run 1, close, and start run 2: stale progress is cleared.
+  finish(receipt({ imported: 10 }));
+  await r.settle();
+  dialogButton(r, "Done")!.click();
+  await toReview(r);
+  typePass(r, "synthetic-pass");
+  dialogButton(r, "Import")!.click();
+  await r.settle();
+  assert.equal(runs, 2);
+  assert.match(dialogEl(r).querySelector('[role="status"]')?.textContent ?? "", /Importing your conversations/);
+  assert.equal(dialogEl(r).querySelector<HTMLElement>("[data-ui2-import-progress-tag]")?.hidden, true);
+  assert.equal(dialogEl(r).querySelector<HTMLElement>("[data-ui2-import-progress-file]")?.hidden, true);
+
+  finish(receipt({ imported: 1 }));
+  await r.settle();
+  r.page.destroy();
+});
+
+test("Stopping stays visible when more events arrive, and failure ignores late events", async () => {
+  const channel = createProgressChannel();
+  let fail!: (e: Error) => void;
+  const r = importRig(
+    {
+      start_import: () => new Promise((_, reject) => { fail = reject; }),
+      cancel_import: () => true,
+    },
+    { importProgress: channel.subscribe },
+  );
+  await toReview(r);
+  typePass(r, "synthetic-pass");
+  dialogButton(r, "Import")!.click();
+  await r.settle();
+
+  const dlg = dialogEl(r);
+  channel.emit({ phase: "publishing", done: 400, total: 1000, file: 2, files: 3 });
+  assert.equal(dlg.querySelector('[role="status"]')?.textContent, "Saving chats");
+
+  // Click Stop: "Stopping…" appears and stays visible even if another event arrives.
+  dialogButton(r, "Stop import")!.click();
+  await r.settle();
+  assert.equal(dlg.querySelector('[role="status"]')?.textContent, "Stopping…");
+  assert.equal(dialogButton(r, "Stop import")!.disabled, true);
+  assert.equal(dlg.querySelector<HTMLElement>("[data-ui2-import-progress-tag]")?.hidden, true);
+  channel.emit({ phase: "publishing", done: 500, total: 1000, file: 2, files: 3 });
+  assert.equal(dlg.querySelector('[role="status"]')?.textContent, "Stopping…");
+  assert.equal(dlg.querySelector<HTMLElement>("[data-ui2-import-progress-tag]")?.hidden, true);
+
+  // Closing and reopening while stopping still shows "Stopping…".
+  r.key(dlg, "Escape");
+  r.button("Import")!.click();
+  assert.equal(dlg.querySelector('[role="status"]')?.textContent, "Stopping…");
+  assert.equal(dialogButton(r, "Stop import")!.disabled, true);
+
+  // Rejecting with a storage failure shows the failure screen and ignores late events.
+  fail(new Error("E_STORAGE_IO: disk full"));
+  await r.settle();
+  assert.match(dlg.textContent ?? "", /Import did not finish/);
+  channel.emit({ phase: "finishing", done: 1000, total: 1000 });
+  assert.match(dlg.textContent ?? "", /Import did not finish/);
+  assert.doesNotMatch(dlg.textContent ?? "", /Finishing/);
+  r.page.destroy();
+  assert.equal(channel.unsubscribed(), 1);
+});
+
+test("leaving the Archive page in the shell unsubscribes the import-progress listener", async () => {
+  const channel = createProgressChannel();
+  const dom = new JSDOM('<!doctype html><body><div id="root"></div></body>', { pretendToBeVisual: true });
+  const doc = dom.window.document;
+  Object.assign(globalThis, { document: doc, window: dom.window });
+  const invoke: Invoke = async <T>(command: string) => {
+    if (command === "list_conversations") return [] as T;
+    return undefined as T;
+  };
+  const i18n = createI18nController({ initialLocale: "en", storage: { getItem: () => null, setItem: () => {} } });
+  const shell = mountUi2Shell(doc.getElementById("root")!, {
+    onLock: () => {},
+    i18n,
+    pages: createUi2Pages({ invoke, importProgress: channel.subscribe }),
+  });
+  shell.navigate("/archive");
+  assert.equal(channel.unsubscribed(), 0);
+  shell.navigate("/memory");
+  assert.equal(channel.unsubscribed(), 1, "leaving Archive removes the import-progress listener");
+  shell.destroy();
 });
