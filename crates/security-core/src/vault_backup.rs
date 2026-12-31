@@ -681,6 +681,8 @@ fn inventory_with_limits(root: &Path, limits: InventoryLimits) -> Result<Vec<Pat
             // In-progress staging spool holds ciphertext-only scratch data and is
             // excluded from backups; restored staging/verified jobs become restage_required.
             name if name == crate::vault_spool::IMPORT_SPOOL_DIR && meta.is_dir() => {}
+            // Background job progress is disposable and not part of a backup.
+            name if meta.is_file() && is_job_file(name) => {}
             // Unknown/unmigrated state, WAL, plaintext cache, directory, or
             // unclassified app-owned file makes the backup unsafe/incomplete.
             _ => return Err(SecurityError::InvalidConfig),
@@ -691,6 +693,14 @@ fn inventory_with_limits(root: &Path, limits: InventoryLimits) -> Result<Vec<Pat
     }
     files.sort();
     Ok(files)
+}
+/// The background job file of a vault and its SQLite side files. Backups leave
+/// them out: losing them only loses job progress.
+pub fn is_job_file(name: &str) -> bool {
+    matches!(
+        name,
+        "jobs.sqlite3" | "jobs.sqlite3-wal" | "jobs.sqlite3-shm" | "jobs.sqlite3-journal"
+    )
 }
 fn valid_relative(path: &Path) -> Result<()> {
     if !allowed(path)

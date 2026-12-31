@@ -120,6 +120,7 @@ pub(crate) fn index_error(error: IndexError) -> String {
         IndexError::Revoked => "operation cancelled by security boundary",
         IndexError::InvalidQuery => "invalid query",
         IndexError::StaleGeneration => "stale derived generation",
+        IndexError::InvalidJob => "invalid background job",
     };
     format!("{}:{}", error.code(), detail)
 }

@@ -304,10 +304,14 @@ impl IndexStore {
         // A filename is not proof that its contents match the requested revision.
         verify_snapshot(&conversation.capture, snapshot_id)?;
         let capture = &conversation.capture;
+        // The index holds the title the archive shows, which may come from a newer
+        // saved copy. One that is neither means the index is behind.
+        if title != capture.title && title != conversation.summary.title {
+            return Err(IndexError::StaleGeneration);
+        }
         if conversation.snapshot_id != snapshot_id
             || capture.provider != provider
             || capture.conversation_id != conversation_id
-            || capture.title != title
             || capture.source_url != source_url
             || capture.captured_at != captured_at
             || capture.completeness != completeness
@@ -346,6 +350,7 @@ impl IndexStore {
         mut check: impl FnMut() -> Result<()>,
         view: Option<TextView<'_>>,
     ) -> Result<FetchResponse> {
+        let _interactive = crate::jobs::interactive();
         let started = Instant::now();
         let cap = request.budget.text_cap()?;
         if request.before > MAX_WINDOW

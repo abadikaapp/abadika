@@ -14,6 +14,7 @@ mod hosted_tunnel;
 mod import_commands;
 mod mcp_commands;
 mod native_capture_ipc;
+mod rebuild_job;
 mod search_state;
 mod sign_in_notice;
 mod startup;
@@ -563,31 +564,36 @@ async fn refresh_archive_index(state: State<'_, AppState>) -> Result<IndexStats,
 
 #[tauri::command]
 async fn rebuild_archive_index(state: State<'_, AppState>) -> Result<IndexStats, String> {
-    let vault = owner_vault(&state);
-    let archive = if vault.is_none() {
-        Some(legacy_archive(&state)?)
-    } else {
-        None
-    };
+    let write_gate = state.archive_index_write_gate.clone();
+    // The encrypted archive rebuilds as a background job (MP-JOB-01).
+    if let Some(vault) = owner_vault(&state) {
+        return index_task(&state, move |lease, security| {
+            SEARCH.update(true, || {
+                rebuild_job::run(
+                    &vault,
+                    &write_gate,
+                    &security,
+                    lease,
+                    rebuild_job::Start::Requested,
+                )
+            })
+        })
+        .await;
+    }
+    let archive = legacy_archive(&state)?;
     let state_path = state.state_path.clone();
     let index_path = state.index_path.clone();
-    let write_gate = state.archive_index_write_gate.clone();
     index_task(&state, move |lease, security| {
         SEARCH.update(true, || {
-            let _privacy = disclosure_fence(&vault)?;
             serialized_archive_index_writer(&write_gate, &security, lease, || {
-                let authority = open_owner_state(&vault, &state_path)?;
-                let index = open_owner_index(&vault, &index_path)?;
+                let authority = StateStore::open(&state_path)?;
+                let index = IndexStore::open(&index_path)?;
                 let check = || {
                     security
                         .validate_lease(lease)
                         .map_err(|_| IndexError::Revoked)
                 };
-                match (vault.as_ref(), archive.as_ref()) {
-                    (Some(vault), _) => index.rebuild_vault_with_check(vault, &authority, check),
-                    (None, Some(archive)) => index.rebuild_with_check(archive, &authority, check),
-                    _ => Err(IndexError::Revoked),
-                }
+                index.rebuild_with_check(&archive, &authority, check)
             })
         })
     })
@@ -1240,6 +1246,7 @@ async fn unlock_security(
             }
             // Serialize startup, no-clobber publication and installation with
             // the same gate used by owner shutdown and filesystem grants.
+            let resume = adapter.clone();
             if let Err(error) = publish_owner_capture(
                 archive_root,
                 adapter,
@@ -1255,6 +1262,12 @@ async fn unlock_security(
                 security.lock_if_lease(lease);
                 return Err(error);
             }
+            rebuild_job::resume_after_unlock(
+                resume,
+                index_write_gate.clone(),
+                security.clone(),
+                lease,
+            );
             Ok(status)
         })
         .await
@@ -1732,6 +1745,27 @@ fn get_setup(state: State<'_, AppState>) -> Result<SetupInfo, String> {
     Ok(info)
 }
 
+/// Opens the folder a browser loads the extension from. Takes no input, so only
+/// this installation's own folder can be opened; a missing one is not created.
+#[tauri::command]
+async fn open_extension_folder(state: State<'_, AppState>) -> Result<(), String> {
+    show_extension_folder(&state, startup::open_folder)
+}
+
+fn show_extension_folder(
+    state: &AppState,
+    open: impl FnOnce(&Path) -> Result<(), &'static str>,
+) -> Result<(), String> {
+    let lease = begin_unlocked(state)?;
+    let present = state.extension_path.is_dir();
+    finish_unlocked(state, lease)?;
+    if !present {
+        return Err("MP_EXTENSION_FOLDER_MISSING:The extension folder is missing".into());
+    }
+    open(&state.extension_path)
+        .map_err(|code| format!("{code}:The extension folder could not be opened"))
+}
+
 #[tauri::command]
 fn register_extension(state: State<'_, AppState>, browser: String) -> Result<SetupInfo, String> {
     change_registration(&state, &browser, None)
@@ -1785,6 +1819,64 @@ fn change_registration(
         let _ = replace;
         let _lease = begin_unlocked(state)?;
         Err("Browser native-host registration is currently implemented for Windows Chrome, Edge and Brave".into())
+    }
+}
+
+#[cfg(test)]
+mod extension_folder_tests {
+    use super::shutdown_race_regression_tests::Fixture;
+    use super::*;
+    use std::cell::RefCell;
+
+    fn show(
+        state: &AppState,
+        answer: Result<(), &'static str>,
+    ) -> (Result<(), String>, Vec<PathBuf>) {
+        let opened = RefCell::new(Vec::new());
+        let result = show_extension_folder(state, |folder| {
+            opened.borrow_mut().push(folder.to_path_buf());
+            answer
+        });
+        (result, opened.into_inner())
+    }
+
+    #[test]
+    fn opens_only_this_installations_folder_and_only_while_unlocked() {
+        let mut fixture = Fixture::new();
+        fixture.state.authority_ready.store(true, Ordering::Release);
+        let home = tempfile::tempdir().unwrap();
+        let folder = home.path().join("extension");
+
+        fixture.state.extension_path = folder.clone();
+        let (missing, opened) = show(&fixture.state, Ok(()));
+        assert!(missing
+            .unwrap_err()
+            .starts_with("MP_EXTENSION_FOLDER_MISSING:"));
+        assert!(opened.is_empty());
+        assert!(!folder.exists(), "the folder is never created");
+
+        std::fs::write(&folder, b"not a folder").unwrap();
+        let (file, opened) = show(&fixture.state, Ok(()));
+        assert!(file
+            .unwrap_err()
+            .starts_with("MP_EXTENSION_FOLDER_MISSING:"));
+        assert!(opened.is_empty(), "a file is never handed to the shell");
+        std::fs::remove_file(&folder).unwrap();
+
+        std::fs::create_dir(&folder).unwrap();
+        let (present, opened) = show(&fixture.state, Ok(()));
+        present.unwrap();
+        assert_eq!(opened, vec![folder.clone()]);
+        let (failed, _) = show(&fixture.state, Err("MP_EXTENSION_FOLDER_NOT_OPENED"));
+        let failed = failed.unwrap_err();
+        assert!(failed.starts_with("MP_EXTENSION_FOLDER_NOT_OPENED:"));
+        assert!(!failed.contains("extension_"), "errors never carry a path");
+        assert!(!failed.contains(home.path().to_str().unwrap()));
+
+        fixture.state.security.lock();
+        let (locked, opened) = show(&fixture.state, Ok(()));
+        assert!(locked.is_err());
+        assert!(opened.is_empty());
     }
 }
 
@@ -2096,6 +2188,7 @@ fn main() {
             export_markdown,
             get_asset,
             get_setup,
+            open_extension_folder,
             register_extension,
             replace_extension_registration,
             import_legacy,
