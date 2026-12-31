@@ -1,5 +1,9 @@
 import type { ClipboardWriter, Invoke } from "../../reader.js";
-import { createArchivePage, type ArchiveUpdates } from "../chats/page.js";
+import {
+  createArchivePage,
+  type ArchiveUpdates,
+  type ImportProgressUpdates,
+} from "../chats/page.js";
 import { createConnectionsPage } from "../connections/page.js";
 import { createConstellationPage } from "../constellation/page.js";
 import { createMemoryPage } from "../memory/page.js";
@@ -14,6 +18,8 @@ export interface Ui2PageServices {
   clipboard?: ClipboardWriter;
   /** "A chat was just saved" signal from the desktop. */
   archiveUpdates?: ArchiveUpdates;
+  /** Live count-only progress events emitted by the desktop during an import. */
+  importProgress?: ImportProgressUpdates;
 }
 
 /** Pages the shell can mount. Destinations not listed keep the "not ready" placeholder. */
@@ -27,6 +33,7 @@ export function createUi2Pages(services: Ui2PageServices): Ui2PageMap {
         invoke: services.invoke,
         ...(services.clipboard ? { clipboard: services.clipboard } : {}),
         ...(services.archiveUpdates ? { archiveUpdates: services.archiveUpdates } : {}),
+        ...(services.importProgress ? { importProgress: services.importProgress } : {}),
       }),
     constellation: ({ doc, i18n, open }) =>
       createConstellationPage({ doc, i18n, invoke: services.invoke, ...(open ? { open } : {}) }),
