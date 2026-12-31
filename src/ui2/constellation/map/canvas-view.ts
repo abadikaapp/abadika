@@ -16,7 +16,8 @@ import {
   type ZoomLimits,
 } from "./camera.js";
 import { computeFocusArrangement, type FocusArrangement } from "./focus-layout.js";
-import { boxesIntersect, placeLabels, type PlacedLabel, type ScreenBox } from "./label-placement.js";
+import { boxesIntersect, placeLabels, type ScreenBox } from "./label-placement.js";
+import { noteTitle, planFocusTitles, planTitles, type Measure, type PlannedTitle } from "./title-plan.js";
 import {
   dotScreenRadius,
   type Bounds,
@@ -31,7 +32,7 @@ import {
   type PickIndex,
   type TopicHitTarget,
 } from "./pick.js";
-import { findSubTopics, titleLevels, wrapWords, zoomForGroup, type SubTopic, type TitleLevels } from "./titles.js";
+import { findSubTopics, zoomForNotes, type SubTopic } from "./titles.js";
 import type { VisibilityState } from "./visibility.js";
 
 export interface CanvasMapViewDeps {
@@ -39,7 +40,6 @@ export interface CanvasMapViewDeps {
   i18n: Ui2I18nController;
   onSelectNode(node: LayoutNode, opener: HTMLElement): void;
   onSelectTopic(slug: string): void;
-  onHoverChange?(key: string | null): void;
   onEscape?(): void;
   /** Test seam for jsdom where HTMLCanvasElement.getContext returns null. */
   getContext?: (canvas: HTMLCanvasElement) => CanvasRenderingContext2D | null;
@@ -216,6 +216,14 @@ export function createCanvasMapView(deps: CanvasMapViewDeps): CanvasMapView {
   let pendingHover: string | null = null;
   let haloSprite: HTMLCanvasElement | null = null;
   let hoveredKey: string | null = null;
+  /** The note whose highlight is drawn (kept while it fades out). */
+  let overlayKey: string | null = null;
+  let hoverLabels: { id: string; titles: PlannedTitle[] } | null = null;
+  // The resting picture is kept, so that hovering only draws the highlight on top of it.
+  let baseValid = false;
+  let canvasIsBase = false;
+  let baseCache: HTMLCanvasElement | null = null;
+  let baseCached = false;
   let palette: ThemePalette = readPalette();
   const textWidthCache = new Map<string, number>();
 
@@ -315,10 +323,14 @@ export function createCanvasMapView(deps: CanvasMapViewDeps): CanvasMapView {
     return sprite;
   }
 
-  /** Star light (dark mode only): a small bright core and a wide faint halo. */
+  /** Star light: a bright core and wide halo in dark mode, a faint soft halo in light mode. */
   function ensureGlowSprite(): HTMLCanvasElement | null {
-    if (!palette.isDark) return null;
-    glowSprite ??= softSprite(palette.fg, (t) => 0.72 * Math.pow(Math.max(0, 1 - t / 0.42), 2) + 0.3 * Math.pow(1 - t, 2.2));
+    glowSprite ??= softSprite(
+      palette.fg,
+      palette.isDark
+        ? (t) => 0.72 * Math.pow(Math.max(0, 1 - t / 0.42), 2) + 0.3 * Math.pow(1 - t, 2.2)
+        : (t) => 0.24 * Math.pow(1 - t, 1.3),
+    );
     return glowSprite;
   }
 
@@ -332,25 +344,24 @@ export function createCanvasMapView(deps: CanvasMapViewDeps): CanvasMapView {
     if (hoverTimer !== null) clearTimeout(hoverTimer);
     hoverTimer = null;
     pendingHover = null;
-    if (hoveredKey === null) return;
     hoveredKey = null;
+    overlayKey = null;
     hoverFadeAnim = null;
     hoverFadeMix = 0;
-    deps.onHoverChange?.(null);
   }
 
   function setHover(key: string | null): void {
     if (key === hoveredKey) return;
     hoveredKey = key;
+    if (key !== null) overlayKey = key;
     startHoverFade(key !== null ? 1 : 0);
-    deps.onHoverChange?.(key);
     scheduleFrame();
   }
 
   /** Move the drawn notes toward the Focus rings, or back to their places. */
   function arrange(): void {
     if (!layout || !shown || !visibility) return;
-    arrangement = computeFocusArrangement(layout, visibility, viewport.width / viewport.height);
+    arrangement = computeFocusArrangement(layout, visibility, viewport);
     const n = shown.nodes.length;
     const from = new Float64Array(n * 2);
     const to = new Float64Array(n * 2);
@@ -416,6 +427,10 @@ export function createCanvasMapView(deps: CanvasMapViewDeps): CanvasMapView {
   }
 
   function invalidateEdgeLayer(): void {
+    baseValid = false;
+    baseCached = false;
+    canvasIsBase = false;
+    hoverLabels = null;
     edgeLayerCursor = 0;
     edgeLayerDone = !layout || layout.edges.length <= MAX_MOVING_EDGES;
     if (edgeLayerCtx && edgeLayerCanvas) {
@@ -573,8 +588,7 @@ export function createCanvasMapView(deps: CanvasMapViewDeps): CanvasMapView {
 
     const dimmed = vis.mapDimmed[edge.fromIndex] === 1 || vis.mapDimmed[edge.toIndex] === 1;
     const baseAlpha = palette.isDark ? 0.26 : 0.24;
-    const dimAlpha = hoveredKey !== null ? baseAlpha * (1 - 0.84 * hoverFadeMix) : 0.05;
-    ctx.globalAlpha = dimmed ? dimAlpha : baseAlpha;
+    ctx.globalAlpha = dimmed ? 0.05 : softSelection() ? baseAlpha * 0.55 : baseAlpha;
     ctx.setLineDash(edge.rel === "supersedes" ? [4, 4] : []);
     // Straight thin line ending cleanly at each dot's edge (never on top of dots).
     ctx.beginPath();
@@ -590,7 +604,7 @@ export function createCanvasMapView(deps: CanvasMapViewDeps): CanvasMapView {
     nodes: readonly LayoutNode[],
     reservedBoxes: readonly ScreenBox[],
     activeDotBoxes: readonly ScreenBox[],
-    style: { close: boolean; named: boolean; around: readonly ScreenBox[] },
+    style: { close: boolean; named: boolean; around: readonly ScreenBox[]; alpha?: number },
   ): ScreenBox | null {
     const a = nodes[edge.fromIndex];
     const b = nodes[edge.toIndex];
@@ -618,7 +632,7 @@ export function createCanvasMapView(deps: CanvasMapViewDeps): CanvasMapView {
     ctx.strokeStyle = palette.accent;
     ctx.fillStyle = palette.accent;
     ctx.lineWidth = style.close ? 1.5 : 1;
-    ctx.globalAlpha = style.close ? 0.9 : 0.6;
+    ctx.globalAlpha = (style.close ? 0.9 : 0.6) * (style.alpha ?? 1);
     ctx.setLineDash(edge.rel === "supersedes" ? [5, 4] : []);
     strokeAround(ctx, x1, y1, x2, y2, style.around);
     ctx.setLineDash([]);
@@ -713,188 +727,123 @@ export function createCanvasMapView(deps: CanvasMapViewDeps): CanvasMapView {
     ctx.stroke();
   }
 
-  interface TitleItem {
-    id: string;
-    text: string;
-    count: string;
-    cx: number;
-    cy: number;
-    room: number;
-    size: number;
-    alpha: number;
-    accent: boolean;
-    keep: boolean;
+  const measureText = (ctx: CanvasRenderingContext2D): Measure => (text, size, weight) => {
+    ctx.font = `${weight} ${size}px ${palette.font}`;
+    return measureCached(ctx, text);
+  };
+
+  /** The zoom controls in the bottom-right corner. */
+  function controlsBox(): ScreenBox {
+    return { x1: Math.max(0, viewport.width - 204), y1: Math.max(0, viewport.height - 48), x2: viewport.width, y2: viewport.height };
   }
 
-  /** Topic and sub-topic titles, centred on their stars, never overlapping their own level. */
-  function drawTitles(
+  /** A selected note dims the rest a little, so that its links stand out. */
+  function softSelection(): boolean {
+    return Boolean(
+      visibility &&
+        visibility.focusRootIndex < 0 &&
+        visibility.activeEdgeNodeIndex >= 0 &&
+        visibility.searchMatches.length === 0,
+    );
+  }
+
+  function drawTitle(ctx: CanvasRenderingContext2D, title: PlannedTitle, alpha: number): void {
+    const { box } = title;
+    ctx.save();
+    ctx.textAlign = title.align;
+    ctx.textBaseline = "middle";
+    ctx.lineJoin = "round";
+    ctx.strokeStyle = palette.bg;
+    if (title.kind === "topic") {
+      const halo = ensureHaloSprite();
+      const pad = title.size * 1.6;
+      ctx.globalAlpha = alpha;
+      if (halo) ctx.drawImage(halo, box.x1 - pad, box.y1 - pad, box.x2 - box.x1 + pad * 2, box.y2 - box.y1 + pad * 2);
+    } else if (title.backed) {
+      ctx.globalAlpha = alpha * 0.92;
+      ctx.fillStyle = palette.bg;
+      ctx.fillRect(box.x1 - 2, box.y1, box.x2 - box.x1 + 4, box.y2 - box.y1);
+    }
+    ctx.font = `${title.weight} ${title.size}px ${palette.font}`;
+    const lineY = (i: number): number => title.y + title.lineHeight * i;
+    if (title.kind === "group") {
+      // Stars fade only right behind the letters.
+      ctx.globalAlpha = alpha * 0.45;
+      ctx.lineWidth = 9;
+      title.lines.forEach((line, i) => ctx.strokeText(line, title.x, lineY(i)));
+    }
+    ctx.globalAlpha = alpha;
+    ctx.lineWidth = title.kind === "note" && title.priority > 0 ? 3.5 : 4;
+    const loud = title.kind === "topic" || title.priority === 0 || title.size > 14.5;
+    ctx.fillStyle = title.kind === "topic" && title.priority === 1 ? palette.accent : loud ? palette.fg : palette.fg2;
+    title.lines.forEach((line, i) => {
+      ctx.strokeText(line, title.x, lineY(i));
+      ctx.fillText(line, title.x, lineY(i));
+    });
+    if (title.count) {
+      ctx.font = `400 12px ${palette.font}`;
+      ctx.lineWidth = 3;
+      ctx.fillStyle = palette.fg3;
+      const y = lineY(title.lines.length - 1) + title.lineHeight / 2 + 8;
+      ctx.strokeText(title.count, title.x, y);
+      ctx.fillText(title.count, title.x, y);
+    }
+    ctx.restore();
+  }
+
+  /** Light around a note with links: stronger for more of them. */
+  function drawGlow(ctx: CanvasRenderingContext2D, glow: HTMLCanvasElement, node: LayoutNode, alpha: number): void {
+    const sr = dotScreenRadius(node.r, camera.zoom);
+    const weight = Math.min(1, Math.sqrt(node.degree / 24));
+    const glowR = palette.isDark ? sr * (3.5 + 4 * weight) + 16 * weight : sr * (2.2 + weight) + 6 * weight;
+    const pt = worldToScreen(camera, viewport, node.x, node.y);
+    if (pt.x < -glowR || pt.x > viewport.width + glowR || pt.y < -glowR || pt.y > viewport.height + glowR) return;
+    ctx.globalAlpha = alpha * (0.3 + 0.7 * weight);
+    ctx.drawImage(glow, pt.x - glowR, pt.y - glowR, glowR * 2, glowR * 2);
+  }
+
+  /** Solid dot; replaced notes stay hollow with a dashed outline; unlinked ones are smaller and quiet. */
+  function drawDot(
     ctx: CanvasRenderingContext2D,
-    items: TitleItem[],
-    targets: TopicHitTarget[],
-    spare: ScreenBox | null,
-  ): number {
-    const taken: ScreenBox[] = [];
-    const halo = ensureHaloSprite();
-    let drawn = 0;
-    for (const item of items) {
-      // Where room is short, a topic title gets smaller and loses its count.
-      const attempts: Array<[number, boolean]> = item.keep
-        ? [[item.size, true], [Math.min(16, item.size), true], [13, false]]
-        : [[item.size, true]];
-      let box: ScreenBox | null = null;
-      let size = item.size;
-      let lines: string[] = [];
-      let count = item.count;
-      for (let attempt = 0; attempt < attempts.length && !box; attempt += 1) {
-        let withCount: boolean;
-        [size, withCount] = attempts[attempt];
-        count = withCount ? item.count : "";
-        ctx.font = `600 ${size}px ${palette.font}`;
-        const measure = (text: string): number => measureCached(ctx, text);
-        const room = withCount ? item.room : Math.max(item.room, 160);
-        lines = wrapWords(item.text, measure, room);
-        if (lines.some((line) => measure(line) > room * 1.15)) {
-          size -= 3;
-          ctx.font = `600 ${size}px ${palette.font}`;
-          lines = wrapWords(item.text, measure, room * 1.15);
-        }
-        const lineH = size + 4;
-        let width = Math.max(...lines.map(measure));
-        if (count) {
-          ctx.font = `400 12px ${palette.font}`;
-          width = Math.max(width, measure(count));
-        }
-        const height = lines.length * lineH + (count ? 16 : 0);
-        const at = (dx: number, dy: number): ScreenBox => {
-          // A topic title stays inside the map; a sub-topic title moves with its group.
-          const half = width / 2 + 4;
-          const x = item.keep
-            ? Math.max(half, Math.min(viewport.width - half, item.cx + dx))
-            : item.cx + dx;
-          return {
-            x1: x - half,
-            y1: item.cy + dy - height / 2 - 2,
-            x2: x + half,
-            y2: item.cy + dy + height / 2 + 2,
-          };
-        };
-        for (const [fx, fy] of [[0, 0], [0, -0.6], [0, 0.6], [0, -1.1], [0, 1.1], [-0.5, 0], [0.5, 0], [-0.5, -1], [0.5, 1]] as const) {
-          const candidate = at(fx * width, fy * height);
-          if (taken.some((t) => boxesIntersect(candidate, t))) continue;
-          // A title never sits on the note being looked at.
-          if (spare && boxesIntersect(candidate, spare)) continue;
-          box = candidate;
-          break;
-        }
-      }
-      if (!box) continue;
-      const lineH = size + 4;
-      taken.push(box);
-      const x = (box.x1 + box.x2) / 2;
-      const top = box.y1 + 2;
-      ctx.save();
-      if (halo) {
-        const pad = size * 1.6;
-        ctx.globalAlpha = item.alpha;
-        ctx.drawImage(halo, box.x1 - pad, box.y1 - pad, box.x2 - box.x1 + pad * 2, box.y2 - box.y1 + pad * 2);
-      }
-      ctx.globalAlpha = item.alpha;
-      ctx.textAlign = "center";
-      ctx.textBaseline = "middle";
-      ctx.lineJoin = "round";
-      ctx.strokeStyle = palette.bg;
-      ctx.lineWidth = 4;
-      ctx.font = `600 ${size}px ${palette.font}`;
-      ctx.fillStyle = item.accent ? palette.accent : palette.fg;
-      lines.forEach((line, i) => {
-        const y = top + lineH * (i + 0.5);
-        ctx.strokeText(line, x, y);
-        ctx.fillText(line, x, y);
-      });
-      if (count) {
-        ctx.font = `400 12px ${palette.font}`;
-        ctx.lineWidth = 3;
-        ctx.fillStyle = palette.fg3;
-        const y = top + lines.length * lineH + 8;
-        ctx.strokeText(count, x, y);
-        ctx.fillText(count, x, y);
-      }
-      ctx.restore();
-      if (item.alpha >= 0.35) targets.push({ slug: item.id, box });
-      drawn += 1;
+    node: LayoutNode,
+    alpha: number,
+    state: { selected: boolean; hovered: boolean; highlighted: boolean; ringed: boolean },
+  ): void {
+    const pt = worldToScreen(camera, viewport, node.x, node.y);
+    const sr = dotScreenRadius(node.r, camera.zoom);
+    ctx.globalAlpha = alpha;
+    ctx.beginPath();
+    ctx.arc(pt.x, pt.y, sr, 0, Math.PI * 2);
+    if (node.status === "superseded") {
+      ctx.fillStyle = palette.bg;
+      ctx.fill();
+      ctx.lineWidth = state.selected || state.hovered ? 1.75 : 1.3;
+      ctx.strokeStyle = state.selected ? palette.accent : state.hovered || state.highlighted ? palette.fg : palette.fg3;
+      ctx.setLineDash([3, 2.5]);
+      ctx.stroke();
+      ctx.setLineDash([]);
+    } else {
+      ctx.fillStyle = state.selected
+        ? palette.accent
+        : node.degree === 0 && !state.hovered && !state.highlighted
+          ? palette.fg3
+          : palette.fg;
+      ctx.fill();
     }
-    return drawn;
+    if (state.ringed) {
+      ctx.beginPath();
+      ctx.arc(pt.x, pt.y, sr + 5, 0, Math.PI * 2);
+      ctx.lineWidth = 1;
+      ctx.strokeStyle = palette.accent;
+      ctx.stroke();
+    }
   }
 
-  /** How loud each title level is now, after search, hover, selection and Focus. */
-  function currentLevels(vis: VisibilityState): TitleLevels {
-    const levels = titleLevels(layout!, groups, camera.zoom, viewport, fitZoom);
-    if (vis.focusRootIndex >= 0) {
-      levels.main.fill(0);
-      levels.sub.fill(0);
-      levels.note.fill(1);
-    }
-    return levels;
-  }
-
-  function titleItems(vis: VisibilityState, levels: TitleLevels): { main: TitleItem[]; sub: TitleItem[] } {
-    const map = layout!;
-    const visibleTopic = new Map<string, boolean>();
-    for (let n = 0; n < map.nodes.length; n += 1) {
-      if (vis.mapHidden[n]) continue;
-      const slug = map.nodes[n].topicSlug;
-      visibleTopic.set(slug, (visibleTopic.get(slug) ?? false) || !vis.mapDimmed[n]);
-    }
-    const busy = hoveredKey !== null || vis.activeEdgeNodeIndex >= 0 || vis.searchMatches.length > 0;
-    const inView = (x: number, y: number): boolean =>
-      x > -40 && x < viewport.width + 40 && y > -20 && y < viewport.height + 20;
-
-    const main: TitleItem[] = [];
-    map.topics.forEach((topic, i) => {
-      const strong = visibleTopic.get(topic.slug);
-      if (strong === undefined) return;
-      const matched = vis.matchedTopicSlugs.has(topic.slug);
-      const alpha = levels.main[i] * (matched ? 1 : busy || !strong ? 0.22 : 1);
-      const c = worldToScreen(camera, viewport, topic.x, topic.y);
-      if (alpha <= 0.03 || !inView(c.x, c.y)) return;
-      main.push({
-        id: topic.slug,
-        text: topic.name,
-        count: i18n.t(
-          topic.activeCount === 1 ? "constellation.topic.notes.one" : "constellation.topic.notes.other",
-          { count: i18n.formatNumber(topic.activeCount) },
-        ),
-        cx: c.x,
-        cy: c.y,
-        room: Math.max(110, topic.radius * camera.zoom * 1.7),
-        size: viewport.width < 500 ? 14 : 20,
-        alpha,
-        accent: matched,
-        keep: true,
-      });
-    });
-
-    const sub: TitleItem[] = [];
-    groups.forEach((group, i) => {
-      if (group.members.every((m) => vis.mapHidden[m])) return;
-      const strong = group.members.some((m) => !vis.mapDimmed[m]);
-      const alpha = levels.sub[i] * (busy || !strong ? 0.22 : 1);
-      const c = worldToScreen(camera, viewport, group.x, group.y);
-      if (alpha <= 0.03 || !inView(c.x, c.y)) return;
-      sub.push({
-        id: group.hubKey,
-        text: group.name,
-        count: "",
-        cx: c.x,
-        cy: c.y,
-        room: Math.max(150, Math.min(230, group.radius * camera.zoom * 1.6)),
-        size: 16,
-        alpha,
-        accent: false,
-        keep: false,
-      });
-    });
-    return { main, sub };
+  /** Arrows and relation names appear once the topic is large enough on screen. */
+  function isClose(map: MapLayout, index: number): boolean {
+    if (visibility!.focusRootIndex >= 0 || camera.zoom >= 1.2) return true;
+    const topic = map.topicBySlug.get(map.nodes[index].topicSlug);
+    return (topic?.radius ?? 0) * camera.zoom > Math.min(viewport.width, viewport.height) * SHOW_ARROWS_AT;
   }
 
   function measureCached(ctx: CanvasRenderingContext2D, text: string): number {
@@ -956,22 +905,152 @@ export function createCanvasMapView(deps: CanvasMapViewDeps): CanvasMapView {
 
   function draw(): void {
     if (destroyed || !layout || !shown || !visibility) return;
-    const map = shown;
     const started = nowMs();
     if (!palette.bg) palette = readPalette();
     syncCanvasSize(false);
     const ctx = getCtx();
     if (!ctx) return;
 
+    const reusable = baseValid && !deps.getContext && (canvasIsBase || baseCached);
+    if (!reusable) {
+      drawBase(ctx);
+      baseValid = !moving && !anim && !morph && !introAnim && edgeLayerDone;
+      canvasIsBase = true;
+      baseCached = false;
+    } else if (!canvasIsBase || (overlayKey !== null && !baseCached)) {
+      if (!baseCached) {
+        baseCache ??= doc.createElement("canvas");
+        baseCache.width = canvas.width;
+        baseCache.height = canvas.height;
+        getCtx(baseCache)?.drawImage(canvas, 0, 0);
+        baseCached = true;
+      }
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.globalAlpha = 1;
+      ctx.drawImage(baseCache!, 0, 0);
+      canvasIsBase = true;
+    }
+
+    if (overlayKey !== null && hoverFadeMix > 0) {
+      // Keep a clean copy before the highlight goes on top of it.
+      if (baseValid && !baseCached && !deps.getContext) {
+        baseCache ??= doc.createElement("canvas");
+        baseCache.width = canvas.width;
+        baseCache.height = canvas.height;
+        getCtx(baseCache)?.drawImage(canvas, 0, 0);
+        baseCached = true;
+      }
+      drawHover(ctx);
+      canvasIsBase = false;
+    }
+
+    drawCount += 1;
+    lastDrawMs = nowMs() - started;
+  }
+
+  function scaleContext(ctx: CanvasRenderingContext2D): { scaleX: number; scaleY: number } {
+    const scaleX = canvas.width > 0 && viewport.width > 0 ? canvas.width / viewport.width : dpr;
+    const scaleY = canvas.height > 0 && viewport.height > 0 ? canvas.height / viewport.height : dpr;
+    ctx.setTransform(scaleX, 0, 0, scaleY, 0, 0);
+    return { scaleX, scaleY };
+  }
+
+  /** The hovered note, its links and its neighbours over the dimmed resting picture. */
+  function drawHover(ctx: CanvasRenderingContext2D): void {
+    const map = shown!;
+    const vis = visibility!;
+    const node = map.nodeByKey.get(overlayKey!);
+    if (!node || vis.mapHidden[node.index]) return;
+    const index = node.index;
+    const focused = vis.focusRootIndex >= 0;
+    const near = new Set<number>([index]);
+    for (const ei of map.edgesByNode[index]) {
+      const edge = map.edges[ei];
+      const other = edge.fromIndex === index ? edge.toIndex : edge.fromIndex;
+      if (!vis.mapHidden[other]) near.add(other);
+    }
+    const mix = hoverFadeMix;
+
+    scaleContext(ctx);
+    ctx.save();
+    ctx.globalAlpha = (focused ? 0.6 : 0.8) * mix;
+    ctx.fillStyle = palette.bg;
+    ctx.fillRect(0, 0, viewport.width, viewport.height);
+    ctx.restore();
+
+    const id = `${index}:${camera.x}:${camera.y}:${camera.zoom}`;
+    if (hoverLabels?.id !== id) {
+      const measure = measureText(ctx);
+      let titles: PlannedTitle[];
+      if (focused) {
+        titles = planFocusTitles({
+          layout: map,
+          camera,
+          viewport,
+          visibility: vis,
+          measure,
+          dotRadius: (r) => dotScreenRadius(r, camera.zoom),
+          only: near,
+        });
+      } else {
+        const mapHighlighted = new Uint8Array(map.nodes.length);
+        const mapDimmed = new Uint8Array(map.nodes.length);
+        for (const i of near) mapHighlighted[i] = 1;
+        titles = placeLabels(
+          map,
+          camera,
+          viewport,
+          { ...vis, activeEdgeNodeIndex: index, mapHighlighted, mapDimmed },
+          (text) => measure(text, 13, 500),
+          { candidatesOnly: near, reservedBoxes: [controlsBox()] },
+        ).map((label) => ({ ...noteTitle(label, map.nodes[label.nodeIndex].key), backed: true }));
+      }
+      hoverLabels = { id, titles };
+    }
+    const titles = hoverLabels.titles;
+
+    const close = isClose(map, index);
+    const dotBoxes: ScreenBox[] = [];
+    for (const i of near) {
+      const pt = worldToScreen(camera, viewport, map.nodes[i].x, map.nodes[i].y);
+      const sr = dotScreenRadius(map.nodes[i].r, camera.zoom) + 3;
+      dotBoxes.push({ x1: pt.x - sr, y1: pt.y - sr, x2: pt.x + sr, y2: pt.y + sr });
+    }
+    const reserved = titles.map((title) => title.box);
+    const boxes = [...reserved];
+    for (const ei of map.edgesByNode[index]) {
+      const edge = map.edges[ei];
+      if (vis.mapHidden[edge.fromIndex] || vis.mapHidden[edge.toIndex]) continue;
+      const relBox = drawActiveEdge(ctx, edge, map.nodes, boxes, dotBoxes, {
+        close,
+        named: close || focused,
+        around: focused ? reserved : [],
+        alpha: mix,
+      });
+      if (relBox) boxes.push(relBox);
+    }
+
+    ctx.save();
+    const glow = ensureGlowSprite();
+    for (const i of near) {
+      const other = map.nodes[i];
+      if (glow && other.degree >= (palette.isDark ? 2 : 4)) drawGlow(ctx, glow, other, mix);
+      const hovered = i === index;
+      drawDot(ctx, other, mix, { selected: false, hovered, highlighted: true, ringed: hovered });
+    }
+    ctx.restore();
+    for (const title of titles) drawTitle(ctx, title, mix * title.alpha);
+  }
+
+  function drawBase(ctx: CanvasRenderingContext2D): void {
+    const map = shown!;
+    const vis = visibility!;
     const vw = viewport.width;
     const vh = viewport.height;
-    const scaleX = canvas.width > 0 && vw > 0 ? canvas.width / vw : dpr;
-    const scaleY = canvas.height > 0 && vh > 0 ? canvas.height / vh : dpr;
-    const vis = visibility;
+    const { scaleX, scaleY } = scaleContext(ctx);
     const worldBox = visibleWorldBounds(camera, viewport, 60);
     const effectiveLineWidth = 1 / Math.max(1, scaleX);
 
-    ctx.setTransform(scaleX, 0, 0, scaleY, 0, 0);
     ctx.globalAlpha = 1;
     ctx.fillStyle = palette.bg;
     ctx.fillRect(0, 0, vw, vh);
@@ -979,40 +1058,45 @@ export function createCanvasMapView(deps: CanvasMapViewDeps): CanvasMapView {
     // Apply first-open fade-in cleanly over the canvas content.
     ctx.save();
     const contentAlpha = introAlpha;
-
-    const reservedBoxes: ScreenBox[] = [
-      // Bottom-right corner zoom controls.
-      { x1: Math.max(0, vw - 204), y1: Math.max(0, vh - 48), x2: vw, y2: vh },
-    ];
-
     const focused = vis.focusRootIndex >= 0;
-    const levels = currentLevels(vis);
-    const titles = focused ? { main: [], sub: [] } : titleItems(vis, levels);
+    const measure = measureText(ctx);
 
-    // Note titles are placed first, so that lines in Focus can go around them.
-    // Loud big titles reserve their room.
-    const labelReserved = reservedBoxes.slice();
-    for (const item of [...titles.main, ...titles.sub]) {
-      if (item.alpha < 0.5) continue;
-      labelReserved.push({ x1: item.cx - 60, y1: item.cy - 16, x2: item.cx + 60, y2: item.cy + 16 });
-    }
-    ctx.font = `500 13px ${palette.font}`;
-    const root = focused ? map.nodes[vis.focusRootIndex] : null;
-    const placed: PlacedLabel[] = placeLabels(map, camera, viewport, vis, (text) => measureCached(ctx, text), {
-      maxLabels: moving ? 60 : 180,
-      fontSizePx: 13,
-      noteAlpha: levels.note,
-      reservedBoxes: labelReserved,
-      radialFrom: root ? worldToScreen(camera, viewport, root.x, root.y) : undefined,
-    });
-    reservedBoxes.push(...placed.map((label) => label.box));
-    const around = focused ? placed.map((label) => label.box) : [];
+    // Titles are placed first, so that lines in Focus can go around them.
+    const titles = focused
+      ? planFocusTitles({
+          layout: map,
+          camera,
+          viewport,
+          visibility: vis,
+          measure,
+          dotRadius: (r) => dotScreenRadius(r, camera.zoom),
+        })
+      : planTitles({
+          layout: map,
+          groups,
+          camera,
+          viewport,
+          visibility: vis,
+          fitZoom,
+          measure,
+          countLabel: (count) =>
+            i18n.t(count === 1 ? "constellation.topic.notes.one" : "constellation.topic.notes.other", {
+              count: i18n.formatNumber(count),
+            }),
+          reservedBoxes: [controlsBox()],
+          maxNotes: moving ? 60 : 180,
+        });
+    // Relation names keep clear of note titles and of any big title that is still loud.
+    const reservedBoxes: ScreenBox[] = [
+      controlsBox(),
+      ...titles.filter((title) => title.kind === "note" || title.alpha >= 0.5).map((title) => title.box),
+    ];
+    const around = focused ? titles.map((title) => title.box) : [];
 
     // 1. Base edges (thin, straight, --fg at ~25%, trimmed to dot edges, drawn BEFORE dots).
     let drawnEdges = 0;
     const totalEdges = map.edges.length;
-    const useLargeRestCache =
-      !focused && !moving && hoveredKey === null && hoverFadeMix === 0 && totalEdges > MAX_MOVING_EDGES;
+    const useLargeRestCache = !focused && !moving && totalEdges > MAX_MOVING_EDGES;
     const activeNode = vis.activeEdgeNodeIndex;
     const activeEdgeSet = new Set<number>();
     // In Focus the focused note's links stay marked while a neighbour is hovered.
@@ -1111,42 +1195,34 @@ export function createCanvasMapView(deps: CanvasMapViewDeps): CanvasMapView {
       for (const ei of activeEdgeSet) {
         const edge = map.edges[ei];
         if (vis.mapHidden[edge.fromIndex] || vis.mapHidden[edge.toIndex]) continue;
-        const topic = map.topicBySlug.get(map.nodes[markedNode].topicSlug);
-        const close = focused || camera.zoom >= 1.2 || (topic?.radius ?? 0) * camera.zoom > Math.min(vw, vh) * SHOW_ARROWS_AT;
-        const other = edge.fromIndex === markedNode ? edge.toIndex : edge.fromIndex;
-        const named = focused
-          ? activeEdgeSet.size <= FOCUS_NAMED_LINKS || map.nodes[other].key === hoveredKey
-          : close;
+        const close = isClose(map, markedNode);
+        const named = focused ? activeEdgeSet.size <= FOCUS_NAMED_LINKS : close;
         const relBox = drawActiveEdge(ctx, edge, map.nodes, reservedBoxes, activeDotBoxes, { close, named, around });
         if (relBox) reservedBoxes.push(relBox);
         drawnEdges += 1;
       }
     }
 
-    // 3. Star light in dark mode: stronger for notes with more links.
+    const soft = softSelection();
+    const nodeDim = (i: number): number =>
+      vis.mapDimmed[i] === 1 ? 0.16 : soft && !vis.activeNeighborSet.has(i) ? 0.5 : 1;
+
+    // 3. Star light: stronger for notes with more links.
     const glow = ensureGlowSprite();
     if (glow) {
       ctx.save();
+      // In light mode only the hubs carry it; while a very large map moves, only the bigger stars.
+      const least = moving && map.nodes.length > 2_500 ? 8 : palette.isDark ? 2 : 4;
       for (let i = 0; i < map.nodes.length; i += 1) {
-        if (vis.mapHidden[i]) continue;
-        const node = map.nodes[i];
-        // While a very large map moves, only the bigger stars keep their light.
-        if (node.degree < (moving && map.nodes.length > 2_500 ? 8 : 2)) continue;
-        const sr = dotScreenRadius(node.r, camera.zoom);
-        const weight = Math.min(1, Math.sqrt(node.degree / 24));
-        const glowR = sr * (3.5 + 4 * weight) + 16 * weight;
-        const pt = worldToScreen(camera, viewport, node.x, node.y);
-        if (pt.x < -glowR || pt.x > vw + glowR || pt.y < -glowR || pt.y > vh + glowR) continue;
-        const dimScale = vis.mapDimmed[i] !== 1 ? 1 : hoveredKey !== null ? 1 - 0.85 * hoverFadeMix : 0.16;
-        ctx.globalAlpha = contentAlpha * dimScale * (0.3 + 0.7 * weight);
-        ctx.drawImage(glow, pt.x - glowR, pt.y - glowR, glowR * 2, glowR * 2);
+        if (vis.mapHidden[i] || map.nodes[i].degree < least) continue;
+        drawGlow(ctx, glow, map.nodes[i], contentAlpha * nodeDim(i));
       }
       ctx.restore();
     }
 
-    // 4. Solid dots (unlinked smaller in --fg-3; linked solid --fg growing with degree;
-    //    superseded hollow with dashed outline).
+    // 4. Dots.
     let drawnNodes = 0;
+    ctx.save();
     for (let i = 0; i < map.nodes.length; i += 1) {
       if (vis.mapHidden[i]) continue;
       const node = map.nodes[i];
@@ -1158,114 +1234,45 @@ export function createCanvasMapView(deps: CanvasMapViewDeps): CanvasMapView {
       ) {
         continue;
       }
-      const pt = worldToScreen(camera, viewport, node.x, node.y);
-      const sr = dotScreenRadius(node.r, camera.zoom);
-      const isSelected = i === vis.activeEdgeNodeIndex && hoveredKey === null;
-      const isHovered = hoveredKey !== null && node.key === hoveredKey;
-      const isHighlighted = vis.mapHighlighted[i] === 1;
-      const isDimmed = vis.mapDimmed[i] === 1;
-      const isSuperseded = node.status === "superseded";
-      const isUnlinked = node.degree === 0;
-
-      let nodeAlpha = isUnlinked && !isHighlighted && !isSelected && !isHovered ? node.brightness : 1;
-      if (isDimmed) {
-        nodeAlpha =
-          hoveredKey !== null
-            ? nodeAlpha * (1 - 0.85 * hoverFadeMix) + 0.15 * hoverFadeMix * (isUnlinked ? 0.85 : 1)
-            : 0.16;
-      }
-
-      ctx.save();
-      ctx.globalAlpha = contentAlpha * nodeAlpha;
-
-      ctx.beginPath();
-      ctx.arc(pt.x, pt.y, sr, 0, Math.PI * 2);
-      if (isSuperseded) {
-        // Replaced notes stay hollow with a dashed outline.
-        ctx.fillStyle = palette.bg;
-        ctx.fill();
-        ctx.lineWidth = isSelected || isHovered ? 1.75 : 1.3;
-        ctx.strokeStyle = isSelected ? palette.accent : isHovered || isHighlighted ? palette.fg : palette.fg3;
-        ctx.setLineDash([3, 2.5]);
-        ctx.stroke();
-      } else {
-        ctx.fillStyle = isSelected
-          ? palette.accent
-          : isUnlinked && !isHovered && !isHighlighted
-            ? palette.fg3
-            : palette.fg;
-        ctx.fill();
-      }
-
-      if (isSelected || isHovered || (vis.searchMatches.length > 0 && isHighlighted)) {
-        ctx.setLineDash([]);
-        ctx.beginPath();
-        ctx.arc(pt.x, pt.y, sr + 5, 0, Math.PI * 2);
-        ctx.lineWidth = 1;
-        ctx.strokeStyle = palette.accent;
-        ctx.stroke();
-      }
-      ctx.restore();
+      const selected = i === vis.activeEdgeNodeIndex;
+      const highlighted = vis.mapHighlighted[i] === 1;
+      const own = node.degree === 0 && !highlighted && !selected ? node.brightness : 1;
+      drawDot(ctx, node, contentAlpha * own * nodeDim(i), {
+        selected,
+        hovered: false,
+        highlighted,
+        ringed: selected || (vis.searchMatches.length > 0 && highlighted),
+      });
       drawnNodes += 1;
     }
-
-    // 5. Note titles.
-    ctx.save();
-    ctx.textBaseline = "middle";
-    ctx.lineJoin = "round";
-    for (let i = 0; i < placed.length; i += 1) {
-      const label = placed[i];
-      if (label.alpha <= 0.01) continue;
-      ctx.font = label.priority === 0 ? `600 13px ${palette.font}` : `500 13px ${palette.font}`;
-      ctx.textAlign = label.align;
-
-      // Crisp background pill when a primary hovered/selected label sits over dense stars.
-      if (label.priority === 0 && label.forced) {
-        ctx.save();
-        ctx.globalAlpha = contentAlpha * 0.92;
-        ctx.fillStyle = palette.bg;
-        ctx.fillRect(
-          label.box.x1,
-          label.box.y1,
-          label.box.x2 - label.box.x1,
-          label.box.y2 - label.box.y1,
-        );
-        ctx.restore();
-      }
-
-      ctx.globalAlpha = contentAlpha * label.alpha;
-      ctx.strokeStyle = palette.bg;
-      ctx.lineWidth = label.priority === 0 ? 4.5 : 3.5;
-      ctx.fillStyle = label.priority === 0 ? palette.fg : palette.fg2;
-      for (let li = 0; li < label.lines.length; li += 1) {
-        const ly = label.y + li * label.lineHeight;
-        ctx.strokeText(label.lines[li], label.x, ly);
-        ctx.fillText(label.lines[li], label.x, ly);
-      }
-    }
     ctx.restore();
 
-    // 6. Topic and sub-topic titles, over the stars.
+    // 5. Titles, over the stars.
     topicHitTargets = [];
     groupHitTargets = [];
-    let spare: ScreenBox | null = null;
-    if (activeNode >= 0) {
-      const p = worldToScreen(camera, viewport, map.nodes[activeNode].x, map.nodes[activeNode].y);
-      const reach = dotScreenRadius(map.nodes[activeNode].r, camera.zoom) + 28;
-      spare = { x1: p.x - reach, y1: p.y - reach, x2: p.x + reach, y2: p.y + reach };
+    let labels = 0;
+    let topics = 0;
+    let subs = 0;
+    for (const title of titles) {
+      drawTitle(ctx, title, contentAlpha * title.alpha);
+      if (title.kind === "note") labels += 1;
+      else if (title.kind === "topic") {
+        topics += 1;
+        if (title.alpha >= 0.35) topicHitTargets.push({ slug: title.id, box: title.box });
+      } else {
+        subs += 1;
+        // Once it has arrived at its note it is a note title, not a way into the group.
+        if (title.alpha >= 0.35 && title.size > 14.5) groupHitTargets.push({ slug: title.id, box: title.box });
+      }
     }
-    const drawnTopicTitles = drawTitles(ctx, titles.main, topicHitTargets, spare);
-    const drawnSubTitles = drawTitles(ctx, titles.sub, groupHitTargets, spare);
 
     ctx.restore();
 
-    drawCount += 1;
-    lastDrawMs = nowMs() - started;
     lastEdgeCount = drawnEdges;
-    lastLabelCount = placed.length;
+    lastLabelCount = labels;
     lastNodeCount = drawnNodes;
-    lastTopicTitleCount = drawnTopicTitles;
-    lastSubTitleCount = drawnSubTitles;
+    lastTopicTitleCount = topics;
+    lastSubTitleCount = subs;
   }
 
   function pointerCoords(event: PointerEvent | WheelEvent): { x: number; y: number } {
@@ -1406,8 +1413,9 @@ export function createCanvasMapView(deps: CanvasMapViewDeps): CanvasMapView {
 
   function focusOnGroup(hubKey: string): void {
     const group = groups.find((g) => g.hubKey === hubKey);
-    if (!group) return;
-    const zoom = Math.min(limits.maxZoom, Math.max(camera.zoom, zoomForGroup(group, viewport)));
+    const topic = group && layout?.topicBySlug.get(group.topicSlug);
+    if (!group || !topic) return;
+    const zoom = Math.min(limits.maxZoom, Math.max(camera.zoom, zoomForNotes(topic.radius, viewport)));
     moveCameraTo({ x: group.x, y: group.y, zoom });
   }
 
@@ -1577,19 +1585,13 @@ export function createCanvasMapView(deps: CanvasMapViewDeps): CanvasMapView {
     const topic = layout.topicBySlug.get(slug);
     if (!topic) return;
     syncCanvasSize(false);
-    const pad = topic.radius + 36;
-    const target = fitBounds(
-      {
-        minX: topic.x - pad,
-        minY: Math.min(topic.y - pad, topic.topY - 60),
-        maxX: topic.x + pad,
-        maxY: topic.y + pad,
-      },
-      viewport,
-      limits,
-      FIT_PADDING,
+    // The topic fills about 85% of the map's height (or width, when the window is narrow).
+    const zoom = Math.min(
+      (viewport.height * 0.85) / Math.max(1, topic.bottomY - topic.topY),
+      (viewport.width * 0.85) / Math.max(1, topic.radius * 2.2),
+      limits.maxZoom,
     );
-    moveCameraTo(target, instant);
+    moveCameraTo({ x: topic.x, y: (topic.topY + topic.bottomY) / 2, zoom }, instant);
   }
 
   function focusOnNode(key: string, instant = false): void {
@@ -1678,6 +1680,7 @@ export function createCanvasMapView(deps: CanvasMapViewDeps): CanvasMapView {
   }
 
   function refreshLabels(): void {
+    invalidateEdgeLayer();
     hint.textContent = i18n.t("constellation.map.hint");
     canvas.setAttribute("aria-label", i18n.t("constellation.map.label"));
     legend.textContent = i18n.t("constellation.legend");
@@ -1795,13 +1798,15 @@ export function createCanvasMapView(deps: CanvasMapViewDeps): CanvasMapView {
       }
       edgeLayerCanvas = null;
       edgeLayerCtx = null;
-      for (const sprite of [glowSprite, haloSprite]) {
+      for (const sprite of [glowSprite, haloSprite, baseCache]) {
         if (!sprite) continue;
         sprite.width = 0;
         sprite.height = 0;
       }
       glowSprite = null;
       haloSprite = null;
+      baseCache = null;
+      hoverLabels = null;
       if (hoverTimer !== null) clearTimeout(hoverTimer);
       hoverTimer = null;
       groups = [];

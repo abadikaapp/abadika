@@ -85,7 +85,7 @@ const BASE_SPACING = 34;
 const BASE_STEP_RADIUS = 56;
 const STEP_FACTOR = 1.18;
 const TOPIC_PACK_SCALE = 0.92;
-const TOPIC_PAD = 10;
+const TOPIC_PAD = 6;
 /** Landscape shape of the whole map (the window is wider than high). */
 const GRAVITY_ASPECT = 1.6;
 const RELAX_ITERATIONS = 26;
@@ -929,6 +929,7 @@ function runTopicPolishPass(work: TopicWork): void {
 
   work.polishPass += 1;
   if (work.polishPass >= POLISH_PASSES) {
+    scatterLooseNotes(work);
     // Recenter topic notes to their centroid so topics pack tightly with zero drift.
     let sumX = 0;
     let sumY = 0;
@@ -951,6 +952,33 @@ function runTopicPolishPass(work: TopicWork): void {
     work.actualRadius = Math.max(20, p98);
     work.topY = Number.isFinite(topY) ? topY : -work.actualRadius;
     work.finished = true;
+  }
+}
+
+/**
+ * Loose notes settle into a near-regular grid. Shift each by a small amount fixed by
+ * its key so they read as a star field, never closer to a neighbour than the minimum.
+ */
+function scatterLooseNotes(work: TopicWork): void {
+  const { x, y, isLinked, spacing, nodes } = work;
+  const n = nodes.length;
+  const keep = (spacing * 0.86) ** 2;
+  for (let i = 0; i < n; i += 1) {
+    if (isLinked[i]) continue;
+    const [h1, h2] = keyHashPair(`${nodes[i].key}~`);
+    for (const scale of [1, 0.6, 0.35]) {
+      const nx = x[i] + (h1 - 0.5) * spacing * 0.8 * scale;
+      const ny = y[i] + (h2 - 0.5) * spacing * 0.8 * scale;
+      if (Math.hypot(nx, ny) > topicExtent(work, Math.atan2(ny, nx)) - 4) continue;
+      let clear = true;
+      for (let j = 0; j < n && clear; j += 1) {
+        if (j !== i && (x[j] - nx) ** 2 + (y[j] - ny) ** 2 < keep) clear = false;
+      }
+      if (!clear) continue;
+      x[i] = nx;
+      y[i] = ny;
+      break;
+    }
   }
 }
 
@@ -985,18 +1013,20 @@ function packTopics(works: TopicWork[], allEdges: readonly GraphEdge[]): MapLayo
     return true;
   };
 
-  // Distance of the topic's far edge from the centre of a wide ellipse, blended with
-  // its centre distance so small topics fill the valleys between large ones.
-  const gravityScore = (x: number, y: number, packR: number): number => {
-    const edge = Math.hypot((Math.abs(x) + packR) / GRAVITY_ASPECT, Math.abs(y) + packR);
-    return 0.6 * edge + 0.4 * Math.hypot(x / GRAVITY_ASPECT, y);
-  };
+  // Distance from the middle of what is already placed, measured on a wide ellipse, so
+  // topics fill the gaps nearest to it and the whole stays one rounded, wide shape.
+  let massX = 0;
+  let massY = 0;
+  let mass = 0;
+  const gravityScore = (x: number, y: number): number =>
+    Math.hypot((x - massX / mass) / GRAVITY_ASPECT, y - massY / mass);
 
   for (const w of works) {
     const packR = w.stepRadius * TOPIC_PACK_SCALE;
     if (placed.length === 0) {
       placed.push({ x: 0, y: 0, packR, work: w });
       centers.set(w.slug, [0, 0]);
+      mass = packR * packR;
       continue;
     }
 
@@ -1035,7 +1065,7 @@ function packTopics(works: TopicWork[], allEdges: readonly GraphEdge[]): MapLayo
     let bestScore = Number.POSITIVE_INFINITY;
     for (const [x, y] of candidates) {
       if (!isFree(x, y, w)) continue;
-      const score = gravityScore(x, y, packR);
+      const score = gravityScore(x, y);
       if (
         score < bestScore - 1e-3 ||
         (best !== null && score <= bestScore + 1e-3 && (y < best[1] || (y === best[1] && x < best[0])))
@@ -1051,6 +1081,9 @@ function packTopics(works: TopicWork[], allEdges: readonly GraphEdge[]): MapLayo
     }
     placed.push({ x: best[0], y: best[1], packR, work: w });
     centers.set(w.slug, best);
+    massX += best[0] * packR * packR;
+    massY += best[1] * packR * packR;
+    mass += packR * packR;
   }
 
   const nodes: LayoutNode[] = [];

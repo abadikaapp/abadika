@@ -36,9 +36,11 @@ export interface LabelPlacementOptions {
   labelPadPx?: number;
   /** Per node, how strongly its own title may show at this zoom (0 hides it). */
   noteAlpha?: Float32Array;
-  /** In Focus: the point titles point away from, so no link runs through them. */
-  radialFrom?: { x: number; y: number };
   reservedBoxes?: readonly ScreenBox[];
+  /** Only these notes get a title (all dots are still avoided). */
+  candidatesOnly?: ReadonlySet<number>;
+  /** Give every candidate a place: the one that covers the fewest dots when none is free. */
+  force?: boolean;
 }
 
 const GRID_CELL_PX = 48;
@@ -211,6 +213,7 @@ export function placeLabels(
     }
 
     if (pt.x < 4 || pt.x > vw - 4 || pt.y < 4 || pt.y > vh - 4) continue;
+    if (options.candidatesOnly && !options.candidatesOnly.has(i)) continue;
 
     let priority = 2;
     if (i === visibility.activeEdgeNodeIndex || i === visibility.focusRootIndex) {
@@ -354,7 +357,7 @@ export function placeLabels(
     const lines =
       c.priority === 0
         ? wrapFullTitle(node.title, measureText, 240)
-        : wrapWords(node.title, measureText, options.radialFrom ? 170 : ambientWidth, c.priority === 1 || node.degree >= 4 ? 2 : 1);
+        : wrapWords(node.title, measureText, ambientWidth, c.priority === 1 || node.degree >= 4 ? 2 : 1);
     if (lines.length === 0 || !lines[0]) continue;
     const text = lines.join(" ");
     let width = 8;
@@ -367,18 +370,11 @@ export function placeLabels(
     // Priority 0/1 ignore faded dots; ambient labels avoid every dot.
     const dotGrid = c.priority <= 1 ? solidDotGrid : allDotGrid;
     const tries = buildSlots(c, width, totalH, c.priority === 0);
-    if ((c.priority === 2 && c.degree >= 2) || (c.priority > 0 && options.radialFrom)) {
+    if (c.priority === 2 && c.degree >= 2) {
       tries.push(...diagonalSlots(c, width, totalH, 4));
       for (const extra of c.degree >= 4 ? [12, 24, 40] : [12]) {
         tries.push(...buildSlots(c, width, totalH, false, extra), ...diagonalSlots(c, width, totalH, extra));
       }
-    }
-    if (options.radialFrom) {
-      // Outermost position first: away from the focused note.
-      const dx = c.sx - options.radialFrom.x;
-      const dy = c.sy - options.radialFrom.y;
-      const first = Math.abs(dy) > Math.abs(dx) * 0.7 ? (dy < 0 ? 1 : 0) : dx < 0 ? 3 : 2;
-      tries.unshift(tries[first]);
     }
 
     let chosen: SlotAttempt | null = null;
@@ -395,7 +391,7 @@ export function placeLabels(
     }
 
     // Bug fix: hovered or selected note MUST ALWAYS show its full title, even in dense clusters.
-    if (!chosen && c.priority === 0) {
+    if (!chosen && (c.priority === 0 || options.force)) {
       const ownDot: ScreenBox = {
         x1: c.sx - c.sr - 2,
         y1: c.sy - c.sr - 2,
@@ -414,7 +410,7 @@ export function placeLabels(
           chosen = attempt;
         }
       }
-      forced = true;
+      forced = c.priority === 0;
     }
 
     if (!chosen) continue;

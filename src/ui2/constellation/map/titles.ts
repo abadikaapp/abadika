@@ -20,9 +20,11 @@ export interface SubTopic {
 export interface TitleLevels {
   /** Per topic, in layout.topics order. */
   main: number[];
-  /** Per sub-topic, in the given order. */
+  /** Per sub-topic, in the given order: how strongly its title shows. */
   sub: number[];
-  /** Per node: how strongly its own title may show. */
+  /** Per sub-topic: 0 = over its area, 1 = it has become its lead note's own title. */
+  travel: number[];
+  /** Per node: how strongly its own title may show (lead notes use `sub`). */
   note: Float32Array;
 }
 
@@ -30,12 +32,19 @@ export const SPLIT_GROUP_SIZE = 15;
 const MIN_GROUP_SIZE = 3;
 const HUB_MIN_LINKS = 4;
 const MIN_GROUP_RADIUS = 44;
+const MAX_SUB_TOPICS = 7;
 
-/** Screen sizes as a share of the shorter side of the map: [fade starts, fade ends]. */
-const SPLIT_AT: readonly [number, number] = [0.33, 0.41];
-const GROUP_CLOSE_AT: readonly [number, number] = [0.37, 0.48];
-const TOPIC_CLOSE_AT: readonly [number, number] = [0.72, 0.92];
-const PLAIN_NOTES_AT: readonly [number, number] = [0.34, 0.5];
+/**
+ * Topic radius on screen as a share of the shorter side of the map: [starts, ends].
+ * The main title is nearly gone before the sub-topic titles are clearly readable.
+ */
+const MAIN_OUT: readonly [number, number] = [0.3, 0.37];
+const SUB_IN: readonly [number, number] = [0.32, 0.4];
+const TRAVEL_AT: readonly [number, number] = [0.56, 0.9];
+const PLAIN_OUT: readonly [number, number] = [0.32, 0.42];
+const PLAIN_IN: readonly [number, number] = [0.34, 0.42];
+/** Other note titles come in only when the sub-topic title has mostly left. */
+const NOTES_AFTER_TRAVEL: readonly [number, number] = [0.7, 1];
 /** Zoom relative to the whole map: there, even a huge topic keeps its main title. */
 const LEAVING_WHOLE_MAP: readonly [number, number] = [1.05, 1.4];
 
@@ -66,8 +75,15 @@ export function findSubTopics(layout: MapLayout): SubTopic[] {
     members.slice().sort((a, b) => adj[b].length - adj[a].length || byKey(a, b));
 
   const result: SubTopic[] = [];
+  const found = new Map<string, number[][]>();
   const add = (members: number[]): void => {
     if (members.length < MIN_GROUP_SIZE) return;
+    const slug = nodes[members[0]].topicSlug;
+    const list = found.get(slug);
+    if (list) list.push(members);
+    else found.set(slug, [members]);
+  };
+  const build = (members: number[]): void => {
     const lead = members
       .slice()
       .sort((a, b) => nodes[b].degree - nodes[a].degree || byKey(a, b))[0];
@@ -155,14 +171,48 @@ export function findSubTopics(layout: MapLayout): SubTopic[] {
     for (const members of parts) add(members);
   }
 
+  const middle = (members: number[]): [number, number] => {
+    let x = 0;
+    let y = 0;
+    for (const m of members) {
+      x += nodes[m].x;
+      y += nodes[m].y;
+    }
+    return [x / members.length, y / members.length];
+  };
+  for (const topic of layout.topics) {
+    const list = found.get(topic.slug);
+    if (!list) continue;
+    const limit = Math.max(2, Math.min(MAX_SUB_TOPICS, Math.round(Math.sqrt(topic.drawnCount) / 1.8)));
+    const order = (a: number[], b: number[]): number => b.length - a.length || byKey(rank(a)[0], rank(b)[0]);
+    list.sort(order);
+    // The smallest group joins whichever group lies nearest on the map.
+    while (list.length > limit) {
+      const small = list.pop()!;
+      const [sx, sy] = middle(small);
+      let best = 0;
+      let bestD = Number.POSITIVE_INFINITY;
+      list.forEach((other, i) => {
+        const [x, y] = middle(other);
+        const d = Math.hypot(x - sx, y - sy);
+        if (d < bestD) {
+          best = i;
+          bestD = d;
+        }
+      });
+      list[best] = list[best].concat(small);
+      list.sort(order);
+    }
+    for (const members of list) build(members);
+  }
+
   result.sort((a, b) => b.members.length - a.members.length || compareCodeUnits(a.hubKey, b.hubKey));
   return result;
 }
 
 /**
  * How strongly each level shows at this zoom. It depends only on how large the topic
- * or group is on screen. For every group the three shares add up to one, so there is
- * never a moment without a title.
+ * is on screen, so zooming out reverses zooming in exactly.
  */
 export function titleLevels(
   layout: MapLayout,
@@ -173,35 +223,37 @@ export function titleLevels(
 ): TitleLevels {
   const away = fitZoom > 0 ? smooth(zoom / fitZoom, LEAVING_WHOLE_MAP) : 1;
   const ref = Math.max(1, Math.min(viewport.width, viewport.height));
-  const topicSize = layout.topics.map((t) => (t.radius * zoom) / ref);
+  const share = layout.topics.map((t) => (t.radius * zoom) / ref);
   const topicIndex = new Map(layout.topics.map((t, i) => [t.slug, i]));
   const grouped = new Set(groups.map((g) => g.topicSlug));
-  const main = layout.topics.map((t, i) =>
-    1 - away * smooth(topicSize[i], grouped.has(t.slug) ? SPLIT_AT : PLAIN_NOTES_AT),
+  const main = layout.topics.map(
+    (t, i) => 1 - away * smooth(share[i], grouped.has(t.slug) ? MAIN_OUT : PLAIN_OUT),
   );
   const note = new Float32Array(layout.nodes.length);
   for (let i = 0; i < layout.nodes.length; i += 1) {
     const slug = layout.nodes[i].topicSlug;
-    const size = topicSize[topicIndex.get(slug) ?? 0] ?? 0;
+    const size = share[topicIndex.get(slug) ?? 0] ?? 0;
     // Loose notes and pairs get a title only when close.
-    note[i] = away * smooth(size, grouped.has(slug) ? TOPIC_CLOSE_AT : PLAIN_NOTES_AT);
+    note[i] =
+      away * (grouped.has(slug) ? smooth(smooth(size, TRAVEL_AT), NOTES_AFTER_TRAVEL) : smooth(size, PLAIN_IN));
   }
-  const sub = groups.map((group) => {
-    const size = topicSize[topicIndex.get(group.topicSlug) ?? 0] ?? 0;
-    const split = away * smooth(size, SPLIT_AT);
-    const close = Math.max(
-      smooth((group.radius * zoom) / ref, GROUP_CLOSE_AT),
-      smooth(size, TOPIC_CLOSE_AT),
-    );
-    for (const m of group.members) note[m] = split * close;
-    return split * (1 - close);
-  });
-  return { main, sub, note };
+  const sub: number[] = [];
+  const travel: number[] = [];
+  for (const group of groups) {
+    const size = share[topicIndex.get(group.topicSlug) ?? 0] ?? 0;
+    sub.push(away * smooth(size, SUB_IN));
+    travel.push(away * smooth(size, TRAVEL_AT));
+  }
+  for (const group of groups) {
+    const lead = layout.nodeByKey.get(group.hubKey);
+    if (lead) note[lead.index] = 0;
+  }
+  return { main, sub, travel, note };
 }
 
-/** Zoom at which a group's notes show their titles (used when its title is clicked). */
-export function zoomForGroup(group: SubTopic, viewport: { width: number; height: number }): number {
-  return (Math.min(viewport.width, viewport.height) * (GROUP_CLOSE_AT[1] + 0.02)) / group.radius;
+/** Zoom at which a topic's sub-topic titles have become note titles. */
+export function zoomForNotes(topicRadius: number, viewport: { width: number; height: number }): number {
+  return (Math.min(viewport.width, viewport.height) * (TRAVEL_AT[1] + 0.02)) / Math.max(1, topicRadius);
 }
 
 /**

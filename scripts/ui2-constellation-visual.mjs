@@ -176,6 +176,17 @@ const PAGE_HTML = `<!DOCTYPE html>
           factor: (share * Math.min(vp.width, vp.height)) / (topic.radius * cam.zoom),
         };
       },
+      screenPointsOfHubs(canvasRect, count) {
+        const layout = computeMapLayout(fullData);
+        const vp = { width: canvasRect.width, height: canvasRect.height };
+        const cam = fitBounds(layout.bounds, vp, computeZoomLimits(layout.bounds, vp));
+        return layout.nodes
+          .slice()
+          .sort((a, b) => b.degree - a.degree)
+          .slice(0, count)
+          .map((n) => worldToScreen(cam, vp, n.x, n.y))
+          .map((p) => ({ x: canvasRect.x + p.x, y: canvasRect.y + p.y }));
+      },
       screenPointOfTopHub(canvasRect, topicSlug = null) {
         const layout = computeMapLayout(fullData);
         const pool = topicSlug
@@ -380,35 +391,50 @@ async function measurePanZoom(page) {
     return window.__rafDeltas.slice(1);
   });
 
-  await page.waitForTimeout(220);
-  await page.evaluate(() => {
-    window.__hoverDeltas = [];
-    window.__hoverRunning = true;
-    let last = performance.now();
-    function loop(now) {
-      if (!window.__hoverRunning) return;
-      window.__hoverDeltas.push(now - last);
-      last = now;
-      requestAnimationFrame(loop);
-    }
-    requestAnimationFrame(loop);
-  });
-  for (let i = 0; i < 12; i += 1) {
-    await page.mouse.move(cx - 120 + i * 20, cy - 40 + (i % 3) * 30);
-    await page.waitForTimeout(25);
-  }
-  const hoverDeltas = await page.evaluate(() => {
-    window.__hoverRunning = false;
-    return window.__hoverDeltas.slice(1);
-  });
-
   return {
     samples: deltas.length,
     medianMs: Number(percentile(deltas, 0.5).toFixed(2)),
     p95Ms: Number(percentile(deltas, 0.95).toFixed(2)),
     p99Ms: Number(percentile(deltas, 0.99).toFixed(2)),
     maxMs: Number(Math.max(0, ...deltas).toFixed(2)),
-    hoverP95Ms: Number(percentile(hoverDeltas, 0.95).toFixed(2)),
+  };
+}
+
+/** Frame times while the pointer rests on one hub after another on a resting map. */
+async function measureHover(page) {
+  await page.waitForTimeout(2500);
+  const box = await page.locator("canvas.ui2-constellation-canvas").boundingBox();
+  const points = await page.evaluate((rect) => window.__WP16_HELPERS.screenPointsOfHubs(rect, 10), box);
+  const deltas = [];
+  for (const point of points) {
+    await page.mouse.move(point.x, point.y);
+    await page.evaluate(() => {
+      window.__hover = [];
+      window.__hoverRunning = true;
+      let last = performance.now();
+      const loop = (now) => {
+        if (!window.__hoverRunning) return;
+        window.__hover.push(now - last);
+        last = now;
+        requestAnimationFrame(loop);
+      };
+      requestAnimationFrame(loop);
+    });
+    await page.waitForTimeout(330);
+    await page.mouse.move(box.x + 3, box.y + 3);
+    await page.waitForTimeout(250);
+    deltas.push(
+      ...(await page.evaluate(() => {
+        window.__hoverRunning = false;
+        return window.__hover.slice(1);
+      })),
+    );
+  }
+  return {
+    samples: deltas.length,
+    medianMs: Number(percentile(deltas, 0.5).toFixed(2)),
+    p95Ms: Number(percentile(deltas, 0.95).toFixed(2)),
+    maxMs: Number(Math.max(0, ...deltas).toFixed(2)),
   };
 }
 
@@ -466,42 +492,44 @@ async function openFresh(theme, locale, vp, query = "", deviceScaleFactor = 1) {
 }
 
 try {
-  // 1. Matrix: dark + light, EN + ID, wide (1440x900), laptop (1280x720), narrow (390x844).
-  for (const theme of ["dark", "light"]) {
-    for (const locale of ["en", "id"]) {
-      for (const vp of viewports) {
-        if (vp.name === "full-hd" && locale === "id") continue;
-        const { context, page, problems } = await openFresh(theme, locale, vp);
-        if (vp.name === "narrow") {
-          await page.waitForSelector(".ui2-constellation-list-wrap .ui2-list-row", { timeout: 60000 });
-          await shot(page, `list-${theme}-${locale}-${vp.name}.png`);
-          await page.getByRole("radio", { name: /Map|Peta/ }).click();
-          await waitForMapReady(page);
-          await shot(page, `map-${theme}-${locale}-${vp.name}.png`);
-        } else {
-          await waitForMapReady(page);
-          if (theme === "dark" && locale === "en") {
-            viewportFit[vp.name] = await measureViewportFit(page);
-            if (!layoutMetrics) {
-              layoutMetrics = await page.evaluate(() => window.__WP16_HELPERS.computeMetrics());
-            }
-          }
-          await shot(page, `map-${theme}-${locale}-${vp.name}.png`);
-        }
-        if (problems.length > 0) throw new Error(`Browser errors (${theme}/${locale}/${vp.name}): ${problems.join(" | ")}`);
-        await context.close();
-      }
-    }
+  if (process.env.ONLY_HOVER) {
+    const { context, page } = await openFresh("dark", "en", viewports[0], "&dataset=stress5k");
+    await waitForMapReady(page);
+    console.log("hover5000", JSON.stringify(await measureHover(page)));
+    await context.close();
+    await browser.close();
+    await server.close();
+    process.exit(0);
   }
 
-  // 2. The three title levels, in a dense and a loose topic, without hovering.
-  //    `share` is the topic radius as a share of the map's shorter side.
-  const levels = [
-    ["half-to-subtopics", 0.36],
-    ["subtopics", 0.47],
-    ["half-to-notes", 0.72],
-    ["notes", 1.0],
+  // 1. The open map: themes, window sizes and languages.
+  const open = [
+    ["dark", "en", "wide"],
+    ["light", "en", "wide"],
+    ["dark", "en", "laptop"],
+    ["light", "id", "laptop"],
+    ["dark", "en", "full-hd"],
+    ["light", "id", "narrow"],
   ];
+  for (const [theme, locale, name] of open) {
+    const vp = viewports.find((v) => v.name === name);
+    const { context, page, problems } = await openFresh(theme, locale, vp);
+    if (name === "narrow") {
+      await page.waitForSelector(".ui2-constellation-list-wrap .ui2-list-row", { timeout: 60000 });
+      await shot(page, `list-${theme}-${locale}-${name}.png`);
+      await page.getByRole("radio", { name: /Map|Peta/ }).click();
+    }
+    await waitForMapReady(page);
+    if (theme === "dark" && locale === "en") {
+      viewportFit[name] = await measureViewportFit(page);
+      layoutMetrics ??= await page.evaluate(() => window.__WP16_HELPERS.computeMetrics());
+    }
+    await shot(page, `map-${theme}-${locale}-${name}.png`);
+    if (problems.length > 0) throw new Error(`Browser errors (${theme}/${locale}/${name}): ${problems.join(" | ")}`);
+    await context.close();
+  }
+
+  // 2. The title levels without hovering. `share` is the topic radius as a share of the map's height.
   const zoomToTopic = async (page, slug, share) => {
     const box = await page.locator("canvas.ui2-constellation-canvas").boundingBox();
     const aim = await page.evaluate(
@@ -523,36 +551,50 @@ try {
     await page.mouse.move(4, 4);
     await page.waitForTimeout(420);
   };
-  for (const theme of ["dark", "light"]) {
-    for (const [kind, slug] of [["dense", "sibambo"], ["loose", "kesehatan"]]) {
-      for (const [name, share] of levels) {
-        const { context, page, problems } = await openFresh(theme, "en", viewports[0]);
-        await waitForMapReady(page);
-        await zoomToTopic(page, slug, share);
-        await shot(page, `level-${kind}-${name}-${theme}.png`);
-        if (problems.length > 0) throw new Error(`Browser errors (levels): ${problems.join(" | ")}`);
-        await context.close();
-      }
-    }
+  const levels = [
+    ["dark", "dense", "sibambo", "half-to-subtopics", 0.345],
+    ["dark", "dense", "sibambo", "subtopics", 0.43],
+    ["dark", "dense", "sibambo", "half-to-notes", 0.72],
+    ["dark", "dense", "sibambo", "notes", 1.0],
+    ["dark", "loose", "kesehatan", "notes", 0.8],
+    ["light", "dense", "sibambo", "subtopics", 0.43],
+    ["light", "dense", "sibambo", "half-to-notes", 0.72],
+  ];
+  for (const [theme, kind, slug, name, share] of levels) {
+    const { context, page, problems } = await openFresh(theme, "en", viewports[0]);
+    await waitForMapReady(page);
+    await zoomToTopic(page, slug, share);
+    await shot(page, `level-${kind}-${name}-${theme}.png`);
+    if (problems.length > 0) throw new Error(`Browser errors (levels): ${problems.join(" | ")}`);
+    await context.close();
   }
 
-  // 3. Hub hovered, hub selected, search and Focus.
+  // 3. One topic chosen, hub hovered, hub selected and Focus.
   for (const theme of ["dark", "light"]) {
     const { context, page, problems } = await openFresh(theme, "en", viewports[0]);
     await waitForMapReady(page);
+    if (theme === "dark") {
+      await page.locator(".ui2-constellation-topics button", { hasText: "Sibambo" }).click();
+      await page.mouse.move(4, 4);
+      await page.waitForTimeout(600);
+      await shot(page, `topic-chosen-${theme}.png`);
+      await page.locator(".ui2-constellation-topics button", { hasText: "All topics" }).click();
+      await page.waitForTimeout(600);
+    }
     const canvasBox = await page.locator("canvas.ui2-constellation-canvas").boundingBox();
     const hubPt = await page.evaluate(
       (rect) => window.__WP16_HELPERS.screenPointOfTopHub(rect, "sibambo"),
       canvasBox,
     );
-    await page.mouse.move(hubPt.x, hubPt.y);
-    await page.waitForTimeout(360);
-    await shot(page, `hover-${theme}.png`);
-
+    if (theme === "dark") {
+      await page.mouse.move(hubPt.x, hubPt.y);
+      await page.waitForTimeout(400);
+      await shot(page, `hover-${theme}.png`);
+    }
     await page.mouse.click(hubPt.x, hubPt.y);
     await page.waitForSelector(".ui2-constellation-aside:not([hidden]) .ui2-tag", { timeout: 15000 });
     await page.mouse.move(4, 4);
-    await page.waitForTimeout(360);
+    await page.waitForTimeout(400);
     await shot(page, `selected-${theme}.png`);
 
     await page.locator('[data-ui2-control="focus-node"]').click();
@@ -560,28 +602,16 @@ try {
     await page.mouse.move(4, 4);
     await page.waitForTimeout(520);
     await shot(page, `focus-1-step-${theme}.png`);
-    await page.locator('[data-ui2-control="focus-bar"]').getByRole("radio", { name: "2 steps" }).click();
-    await page.mouse.move(4, 4);
-    await page.waitForTimeout(520);
-    await shot(page, `focus-2-steps-${theme}.png`);
-    if (theme === "light") {
-      await page.getByRole("radio", { name: "List" }).click();
-      await page.waitForTimeout(160);
-      await shot(page, "focus-list-light.png");
-      await page.getByRole("radio", { name: "Map" }).click();
+    if (theme === "dark") {
+      await page.locator('[data-ui2-control="focus-bar"]').getByRole("radio", { name: "2 steps" }).click();
+      await page.mouse.move(4, 4);
+      await page.waitForTimeout(520);
+      await shot(page, `focus-2-steps-${theme}.png`);
     }
     await page.locator('[data-ui2-control="focus-bar-exit"]').click();
     await page.keyboard.press("Escape");
     await page.locator('[data-ui2-map-control="fit-all"]').click();
-    await page.locator(".ui2-constellation-controls input.ui2-input").fill("rangka baja");
-    await page.mouse.move(4, 4);
-    await page.waitForTimeout(420);
-    await shot(page, `search-${theme}.png`);
-    await page.locator(".ui2-constellation-controls input.ui2-input").fill("");
-    await page.locator('[data-ui2-map-control="about"]').click();
-    await page.waitForTimeout(200);
-    await shot(page, `legend-${theme}.png`);
-    await page.locator('[data-ui2-map-control="about"]').click();
+    await page.waitForTimeout(400);
     if (theme === "light") perf.panZoom1200 = await measurePanZoom(page);
     if (problems.length > 0) throw new Error(`Browser errors (${theme} interactions): ${problems.join(" | ")}`);
     await context.close();
@@ -595,16 +625,14 @@ try {
     ...(process.env.CHROMIUM_PATH ? { executablePath: process.env.CHROMIUM_PATH } : {}),
   });
   try {
-    for (const theme of ["dark", "light"]) {
-      for (const [name, slug, share] of [["open", null, 0], ["subtopics", "sibambo", 0.47], ["notes", "sibambo", 1.0]]) {
-        const context = await scaled.newContext({ viewport: null });
-        const page = await context.newPage();
-        await page.goto(`${base}?theme=${theme}&locale=id`, { waitUntil: "domcontentloaded", timeout: 120000 });
-        await waitForMapReady(page);
-        if (slug) await zoomToTopic(page, slug, share);
-        await shot(page, `scale150-${name}-${theme}.png`);
-        await context.close();
-      }
+    for (const [theme, name, slug, share] of [["dark", "open", null, 0], ["light", "subtopics", "sibambo", 0.43]]) {
+      const context = await scaled.newContext({ viewport: null });
+      const page = await context.newPage();
+      await page.goto(`${base}?theme=${theme}&locale=id`, { waitUntil: "domcontentloaded", timeout: 120000 });
+      await waitForMapReady(page);
+      if (slug) await zoomToTopic(page, slug, share);
+      await shot(page, `scale150-${name}-${theme}.png`);
+      await context.close();
     }
   } finally {
     await scaled.close();
@@ -639,6 +667,7 @@ try {
     await waitForMapReady(page);
     perf.open5000Ms = Date.now() - t0;
     perf.panZoom5000 = await measurePanZoom(page);
+    perf.hover5000 = await measureHover(page);
     if (problems.length > 0) throw new Error(`Browser errors (stress5k): ${problems.join(" | ")}`);
     await context.close();
   }

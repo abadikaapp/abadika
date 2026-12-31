@@ -1,5 +1,6 @@
 import { findSubTopics, titleLevels, wrapWords } from "../src/ui2/constellation/map/titles.js";
 import { computeFocusArrangement } from "../src/ui2/constellation/map/focus-layout.js";
+import { planFocusTitles, planTitles, SUB_TITLE_GAP } from "../src/ui2/constellation/map/title-plan.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { ConstellationGraph, CuratedKind, GraphEdge, GraphNode } from "../src/ui2/constellation/types.js";
@@ -743,21 +744,110 @@ test("the three title levels follow the size on screen and never leave a topic w
   assert.ok(own.every(({ i }) => far.sub[i] === 0));
   const middle = at(300);
   assert.equal(middle.main[topic], 0);
-  assert.ok(own.some(({ i }) => middle.sub[i] > 0.9));
+  assert.ok(own.every(({ i }) => middle.sub[i] === 1 && middle.travel[i] === 0));
   const close = at(900);
-  assert.ok(own.every(({ i }) => close.sub[i] === 0));
-  assert.ok(own.every(({ g }) => g.members.every((m) => close.note[m] === 1)));
+  assert.ok(own.every(({ i }) => close.travel[i] === 1));
+  assert.ok(own.every(({ g }) => g.members.some((m) => close.note[m] === 1)));
 
   for (let r = 40; r <= 900; r += 5) {
     const levels = at(r);
-    for (const { g, i } of own) {
-      assert.ok(Math.abs(levels.main[topic] + levels.sub[i] + levels.note[g.members[0]] - 1) < 1e-6, `radius ${r}`);
+    for (const { i } of own) {
+      assert.ok(Math.max(levels.main[topic], levels.sub[i]) >= 0.2, `radius ${r}`);
+      assert.ok(levels.main[topic] < 0.25 || levels.sub[i] < 0.5, `both loud at radius ${r}`);
     }
     layout.topics.forEach((t, ti) => {
       if (groups.some((g) => g.topicSlug === t.slug)) return;
       const node = layout.nodes.findIndex((n) => n.topicSlug === t.slug);
-      assert.ok(Math.abs(levels.main[ti] + levels.note[node] - 1) < 1e-6, `plain topic at radius ${r}`);
+      assert.ok(Math.max(levels.main[ti], levels.note[node]) >= 0.2, `plain topic at radius ${r}`);
     });
+  }
+});
+
+test("zooming from far to close never prints two titles on each other or names a note twice", () => {
+  const layout = computeMapLayout(buildRealisticConstellationFixture());
+  const groups = findSubTopics(layout);
+  const viewport = { width: 1160, height: 685 };
+  const visibility = computeVisibility(layout, {
+    search: "",
+    topicSlug: null,
+    topicIsServerFiltered: false,
+    kind: null,
+    focus: null,
+    selectedKey: null,
+    hoveredKey: null,
+  });
+  const fit = fitBounds(layout.bounds, viewport, computeZoomLimits(layout.bounds, viewport));
+  for (const slug of ["sibambo", "kesehatan"]) {
+    const topic = layout.topicBySlug.get(slug)!;
+    const steps = Array.from({ length: 48 }, (_, i) => fit.zoom * Math.pow(1.07, i));
+    for (const zoom of [...steps, ...steps.slice().reverse()]) {
+      const t = Math.min(1, (zoom / fit.zoom - 1) / 0.6);
+      const camera = { x: fit.x + (topic.x - fit.x) * t, y: fit.y + (topic.y - fit.y) * t, zoom };
+      const titles = planTitles({
+        layout,
+        groups,
+        camera,
+        viewport,
+        visibility,
+        fitZoom: fit.zoom,
+        measure: (text, size) => text.length * size * 0.55,
+        countLabel: (count) => `${count} notes`,
+      });
+      assert.ok(titles.length > 0, `${slug} has a title at zoom ${zoom.toFixed(2)}`);
+      const named = titles.filter((title) => title.nodeIndex >= 0).map((title) => title.nodeIndex);
+      assert.equal(new Set(named).size, named.length, `${slug}: a note is named twice at ${zoom.toFixed(2)}`);
+      for (let i = 0; i < titles.length; i += 1) {
+        for (let j = i + 1; j < titles.length; j += 1) {
+          assert.equal(
+            boxesIntersect(titles[i].box, titles[j].box),
+            false,
+            `${slug} zoom ${zoom.toFixed(2)}: ${titles[i].lines[0]} / ${titles[j].lines[0]}`,
+          );
+        }
+      }
+    }
+  }
+});
+
+test("a topic breaks into at most seven sub-topics, with clear space between their titles", () => {
+  const layout = computeMapLayout(buildRealisticConstellationFixture());
+  const groups = findSubTopics(layout);
+  for (const topic of layout.topics) {
+    assert.ok(groups.filter((g) => g.topicSlug === topic.slug).length <= 7, topic.slug);
+  }
+  const viewport = { width: 1160, height: 685 };
+  const topic = layout.topicBySlug.get("sibambo")!;
+  const titles = planTitles({
+    layout,
+    groups,
+    camera: { x: topic.x, y: topic.y, zoom: (0.43 * 685) / topic.radius },
+    viewport,
+    visibility: computeVisibility(layout, {
+      search: "",
+      topicSlug: "sibambo",
+      topicIsServerFiltered: false,
+      kind: null,
+      focus: null,
+      selectedKey: null,
+      hoveredKey: null,
+    }),
+    measure: (text, size) => text.length * size * 0.55,
+    countLabel: (count) => `${count} notes`,
+  });
+  const subs = titles.filter((title) => title.kind === "group");
+  assert.ok(subs.length >= 2 && subs.length <= 7, `${subs.length} sub-topic titles`);
+  assert.ok(titles.filter((title) => title.kind === "topic").every((title) => title.id !== "sibambo"));
+  for (const sub of subs) {
+    for (const other of subs) {
+      if (sub === other) continue;
+      const apart = Math.max(
+        other.box.x1 - sub.box.x2,
+        sub.box.x1 - other.box.x2,
+        other.box.y1 - sub.box.y2,
+        sub.box.y1 - other.box.y2,
+      );
+      assert.ok(apart >= SUB_TITLE_GAP - 1, `${sub.lines[0]} is ${apart.toFixed(1)}px from ${other.lines[0]}`);
+    }
   }
 });
 
@@ -779,7 +869,7 @@ test("sub-topic groups are the same for shuffled input, and titles break at spac
   assert.deepEqual(wrapWords("satu dua", measure, 100), ["satu dua"]);
 });
 
-test("Focus rings keep the focused note in place and put second steps further out", () => {
+test("Focus keeps the focused note in place, fans second steps beside their parent and names outward", () => {
   const layout = computeMapLayout(buildRealisticConstellationFixture());
   const hub = layout.nodes.slice().sort((a, b) => b.degree - a.degree)[0];
   const visibility = computeVisibility(layout, {
@@ -791,13 +881,38 @@ test("Focus rings keep the focused note in place and put second steps further ou
     selectedKey: hub.key,
     hoveredKey: null,
   });
-  const rings = computeFocusArrangement(layout, visibility, 1.7)!;
-  const distance = (depth: number) =>
-    [...rings.positions.values()]
-      .filter((p) => p.depth === depth)
-      .map((p) => Math.hypot((p.x - hub.x) / 1.4, p.y - hub.y));
-  assert.equal(rings.positions.get(hub.index)?.x, hub.x);
-  assert.ok(Math.min(...distance(2)) > Math.max(...distance(1)));
+  const viewport = { width: 1160, height: 685 };
+  const focus = computeFocusArrangement(layout, visibility, viewport)!;
+  assert.equal(focus.positions.get(hub.index)?.x, hub.x);
+  for (const pos of focus.positions.values()) {
+    if (pos.depth !== 2) continue;
+    const parent = focus.positions.get(pos.parent)!;
+    const side = Math.sign(parent.x - hub.x);
+    assert.ok((pos.x - parent.x) * side > 0, "second step lies outward of its parent");
+    assert.ok(Math.abs(pos.y - parent.y) < 90, "and stays beside it");
+  }
+
+  const shown = {
+    ...layout,
+    nodes: layout.nodes.map((node, i) => ({ ...node, ...(focus.positions.get(i) ?? {}) })),
+  };
+  const camera = fitBounds(focus.bounds, viewport, computeZoomLimits(layout.bounds, viewport));
+  const titles = planFocusTitles({
+    layout: shown,
+    camera,
+    viewport,
+    visibility,
+    measure: (text, size) => text.length * size * 0.55,
+    dotRadius: (r) => dotScreenRadius(r, camera.zoom),
+  });
+  assert.ok(titles.length > 1);
+  const centre = worldToScreen(camera, viewport, hub.x, hub.y).x;
+  for (const title of titles) {
+    if (title.nodeIndex === hub.index) continue;
+    assert.equal(visibility.focusNeighbors.get(title.nodeIndex)?.depth, 1, "only the first ring is named");
+    const dot = worldToScreen(camera, viewport, shown.nodes[title.nodeIndex].x, 0).x;
+    assert.ok(dot >= centre ? title.box.x1 >= dot : title.box.x2 <= dot, "title is on the outer side");
+  }
 });
 
 test("topics nestle: their discs fill at least 55% of the map's box", () => {

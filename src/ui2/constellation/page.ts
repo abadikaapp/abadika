@@ -107,7 +107,6 @@ export function createConstellationPage(deps: ConstellationPageDeps): Ui2PageHan
   // A phone-sized window cannot read a map: start from the list there (Map stays one tap away).
   let viewMode: ViewMode = win?.matchMedia?.("(max-width: 780px)").matches ? "list" : "map";
   let selectedKey: string | null = null;
-  let hoveredKey: string | null = null;
   let mapFittedWhileVisible = false;
   let detail: NodeDetail | null = null;
   let detailChats: EvidenceChat[] = [];
@@ -226,10 +225,6 @@ export function createConstellationPage(deps: ConstellationPageDeps): Ui2PageHan
     ...(deps.getContext ? { getContext: deps.getContext } : {}),
     onSelectNode: (node, opener) => void openNode(node.key, opener),
     onSelectTopic: (slug) => pickTopic(slug),
-    onHoverChange: (key) => {
-      hoveredKey = key;
-      applyVisibility();
-    },
     onEscape: () => handleEscape(),
   });
   mapHost.append(canvasView.element);
@@ -344,7 +339,8 @@ export function createConstellationPage(deps: ConstellationPageDeps): Ui2PageHan
       kind,
       focus,
       selectedKey,
-      hoveredKey,
+      // Hovering is drawn by the map alone; nothing else changes with it.
+      hoveredKey: null,
     });
     canvasView.setVisibility(visibility);
     listView.update({

@@ -13,9 +13,10 @@
 | Zoom, move, show all | See the whole map, then read one part | Browse | Constellation | Equal-sized quiet ghost small buttons (`+`, `−`, `Show all`) in the bottom-right corner of the map | Approved 2026-12-25; refined 2026-12-31 |
 | Search in the map | Find a note by name | Search | Constellation | Single `createUi2Field` search input (visually hidden accessible label) on one slim borderless row with the Kind filter button and Map/List segmented toggle, and single-line non-wrapping topic chips below | Approved 2026-12-25; refined 2026-12-31 |
 | Kind filter | See only decisions, or only open questions | Browse | Constellation | Compact `Filter by kind` secondary small button toggling a `createUi2ChipGroup` strip collapsed by default | Approved 2026-12-25; refined 2026-12-31 |
-| Titles by zoom level | Know which constellation is which, then which group, then which note | Browse | Constellation | Topic title in the middle of its stars (20 px, small count), then sub-topic titles (16 px), then note titles; soft edge in `--bg` behind the big titles | Owner decision 2026-12-31 |
+| Titles by zoom level | Know which constellation is which, then which group, then which note | Browse | Constellation | Topic title in the middle of its stars (20 px, small count), then at most 7 sub-topic titles per topic (16 px, at least 24 px apart); zooming on, a sub-topic title moves and shrinks to its most linked note and becomes that note's title; stars fade only right behind the letters | Owner decision 2026-12-31 |
 | Map legend | Understand what circle sizes and dashes mean | Info | Constellation | Quiet `i` button beside the zoom buttons opening a small note in the map corner | Yes (new in round 2) |
-| Focus | See what surrounds one note | Detail | Constellation | Secondary small `Focus on this` button in the existing node aside; Focus bar (`1 step` / `2 steps` segmented control + `Show full map`) takes the topic-chip row only while Focus is active; the map shows the note in the middle with its neighbours on rings; List view groups focused neighbors by relation | Approved 2026-12-25 |
+| Focus | See what surrounds one note | Detail | Constellation | Secondary small `Focus on this` button in the existing node aside; Focus bar (`1 step` / `2 steps` segmented control + `Show full map`) takes the topic-chip row only while Focus is active; the note stays in the middle, its neighbours on an oval with titles on the outer side, second steps in a fan beside the note they belong to (titles on hover); List view groups focused neighbors by relation | Approved 2026-12-25 |
+| Hover and selection | Follow the links of one note | Browse | Constellation | Hover dims the rest and lights the note and its neighbours; a selected note dims the rest more softly | Yes (softer selection dim is new) |
 
 ## Rule exceptions recorded (owner-approved 2026-12-25, updated 2026-12-31)
 
@@ -38,14 +39,30 @@
   5. **Note titles:** hubs try more places around their dot; breaks only at spaces.
   6. **Focus:** its own ring arrangement with a short move there and back (instant with reduced motion); lines stop around titles; relation names for every link up to 8, else only the hovered one.
   7. **Legend** behind the `i` button; 150% pictures use real display scaling.
-- **Still weak:** the whole map leaves empty corners at its left and right; half-way between two title levels both are faint and can cross each other; some one-line note titles end early with `…`; on a 390 px window the map is small and one topic title may be left out (List is the default there).
+- **Round 3 (Claude Sonnet 5.6):**
+  1. **Sub-topic level:** at most 7 per topic, small groups joined to the nearest one by position (`map/titles.ts`); 24 px clear space; a title that does not fit waits.
+  2. **Level changes:** one planner for all titles (`map/title-plan.ts`); a test sweeps the zoom in both directions on a dense and a loose topic and finds no overlapping titles and no note named twice.
+  3. **One topic chosen:** neighbours keep only their quiet main title, and only whole.
+  4. **Focus:** titles on the outer side of their dots; second steps fan out beside their parent.
+  5. **Hover:** drawn by the map alone over a kept copy of the resting picture; the page no longer recomputes visibility and redraws everything.
+  6. **Polish:** loose notes shifted a little by their key; topics pulled toward the middle of what is placed; soft halo on hubs in light mode; a selected note dims the rest.
+- **Still weak:** for a short stretch of zoom between the topic and sub-topic levels the titles of both are faint and grey; with many tiny topics (uneven set) their titles crowd the sides and hide their few stars; a note with many second steps shows a tight fan of thin lines; the light-mode hub halo is very subtle; a sub-topic is named after its most linked note, which may not describe the whole area; on a 390 px window the map is small (List is the default there).
 
 ## Scripted Chromium measurements (synthetic; not packaged WebView2)
 
 See [`measurements.json`](measurements.json):
 
 - **Viewport fit:** `1440×900` -> `1160×685 px`; `1280×720` -> `1000×505 px`; `1920×1080` -> `1640×865 px` (all on screen, 1 topic row).
-- **Realistic 1,200 notes / 390 links geometry:** median link/spacing `1.42` (`<= 2.0`), p95 `2.74` (`<= 3.2`), crossings `73` (`<= 200`), closest-5%/typical spacing `0.85` (`>= 0.85`), median topic gap/radius `-0.04` (outlines now follow each other; notes of two topics never mingle), width/height `1.57` (`1.4..1.8`), topic discs cover about `60%` of the map's box (`>= 55%`, was `39%`).
-- **1,200 notes timing:** scripted pan/zoom and hover `p95 16.7 ms`.
-- **Stress 5,000 notes / 10,000 links (headless software Chromium):** open `1770 ms`; pan/zoom `p95 33.3 ms`, `p99 50 ms`; hover `p95 83.4 ms` (target `<= 33 ms`: **not met** here).
+- **Realistic 1,200 notes / 390 links geometry:** median link/spacing `1.54` (`<= 2.0`), p95 `2.98` (`<= 3.2`), crossings `73` (`<= 200`), closest-5%/typical spacing `0.95` (`>= 0.85`), median topic gap/radius `-0.05`, width/height `1.54` (`1.4..1.8`).
+- **Packing (topic discs at the 98th-percentile note radius over their bounding box):** `0.585 -> 0.626` on the realistic set, `0.556 -> 0.589` on a set with links only in small groups (aim `0.55`). The reviewer measured `0.48` on other data, which was not available here.
+- **1,200 notes timing:** scripted pan/zoom `p95 16.8 ms`.
+- **Stress 5,000 notes / 10,000 links (headless software Chromium):** open `1580 ms`; pan/zoom `p95 16.7 ms`, `p99 33.4 ms`; hover `p95 16.8 ms` (target `<= 33 ms`). The hover measurement now rests the pointer on 10 hubs of a still map; the same measurement on the round 2 source gave `p95 150 ms`.
 - Packaged Windows WebView2 (`MP-UI2-L1`), physical touch screen check, and owner try-out on real data: `NOT_RUN`.
+
+## Pictures
+
+- **Whole map and list:** `map-dark-en-wide.png`, `map-light-en-wide.png`, `map-dark-en-laptop.png`, `map-light-id-laptop.png`, `map-dark-en-full-hd.png`, `map-light-id-narrow.png`, `list-light-id-narrow.png`, `uneven-1000-plus-20x10-dark-en-wide.png`.
+- **Zoom levels:** `level-dense-half-to-subtopics-dark.png`, `level-dense-subtopics-dark.png`, `level-dense-subtopics-light.png`, `level-dense-half-to-notes-dark.png`, `level-dense-half-to-notes-light.png`, `level-dense-notes-dark.png`, `level-loose-notes-dark.png`, `topic-chosen-dark.png`.
+- **Hover, selection, Focus:** `hover-dark.png`, `selected-dark.png`, `selected-light.png`, `focus-1-step-dark.png`, `focus-1-step-light.png`, `focus-2-steps-dark.png`.
+- **150% display scaling:** `scale150-open-dark.png`, `scale150-subtopics-light.png`.
+- **States:** `state-empty-light-en-laptop.png`, `state-cut-nodes-light-en-laptop.png`, `state-cut-edges-light-en-laptop.png`.
