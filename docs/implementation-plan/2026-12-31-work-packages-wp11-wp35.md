@@ -42,6 +42,8 @@ Planner: Claude Opus 5.6.
   Merge it with a merge commit, never squash, so `dev` and `main` keep a shared history. `dev` is kept.
 - **Status.** A package merged into `dev` stays `Review` in Notion with the merge SHA. It becomes `Done`
   when that `dev` PR reaches `main`.
+- **The owner follows the work in [PAPAN-KERJA.md](../PAPAN-KERJA.md)**, not in Notion. Whoever changes a status in Notion or the order
+  here updates that page too: the row, the counts and the date. Only the planner or the reviewer edits it, right after a merge.
 - **Urgent fixes.** Data loss, a security hole or an archive that cannot be opened may go straight to
   `main` in its own PR, and is then merged back into `dev`.
 - **Branches.** Delete a package branch and its worktree after its PR is merged.
