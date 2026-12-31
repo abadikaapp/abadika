@@ -4,9 +4,9 @@
 
 ## What this sets up
 
-- One of these coding tools on this computer can **search and read** the chats you allow. It can never change anything.
-- It gets exactly three read tools, named one by one: `memory_search`, `memory_fetch`, `context_build`. No wildcard, no automatic approval, nothing else.
-- Which chats it can read is decided only in Abadika, under **Choose chats**. You can turn it off at any time.
+- Local apps you add **can read all saved chats** and suggest drafts for your review. There is no choosing chat by chat for apps on this computer.
+- This setup lets the tool use exactly three read tools without asking, named one by one: `memory_search`, `memory_fetch`, `context_build`. No wildcard; anything else still asks you first.
+- You can turn it off at any time: revoke access for the app in Abadika.
 - This guide covers Claude Code and Antigravity only. The Claude app, Gemini CLI and hosted apps are set up differently.
 
 ## Before you start
@@ -15,7 +15,7 @@
 2. Go to **Connections** and turn on **Share memory with AI apps**.
 3. Under **Name of the app** type the tool name (for example `Claude Code`), then press **Create access**.
 4. **Copy your key now**: it is shown only once. Do not paste it into a chat, a file, a command or a screenshot.
-5. Press **Choose chats** for that app and allow only the chats it should read.
+5. There is nothing else to choose: the app can now read all saved chats, including ones you save later. **Revoke access** to stop it.
 
 ## Give the key to this window only
 
@@ -133,7 +133,7 @@ agy --settings .agents/abadika-read.settings.json
 
 ## Check that it works
 
-Ask the tool: "Use only the abadika_local tools. Search Abadika for a word from a chat you allowed." It should find that chat, and nothing from chats you did not allow.
+Ask the tool: "Use only the abadika_local tools. Search Abadika for a word from one of your saved chats." It should find that chat.
 
 ## Turn it off
 

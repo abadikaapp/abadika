@@ -1732,6 +1732,27 @@ fn get_setup(state: State<'_, AppState>) -> Result<SetupInfo, String> {
     Ok(info)
 }
 
+/// Opens the folder a browser loads the extension from. Takes no input, so only
+/// this installation's own folder can be opened; a missing one is not created.
+#[tauri::command]
+async fn open_extension_folder(state: State<'_, AppState>) -> Result<(), String> {
+    show_extension_folder(&state, startup::open_folder)
+}
+
+fn show_extension_folder(
+    state: &AppState,
+    open: impl FnOnce(&Path) -> Result<(), &'static str>,
+) -> Result<(), String> {
+    let lease = begin_unlocked(state)?;
+    let present = state.extension_path.is_dir();
+    finish_unlocked(state, lease)?;
+    if !present {
+        return Err("MP_EXTENSION_FOLDER_MISSING:The extension folder is missing".into());
+    }
+    open(&state.extension_path)
+        .map_err(|code| format!("{code}:The extension folder could not be opened"))
+}
+
 #[tauri::command]
 fn register_extension(state: State<'_, AppState>, browser: String) -> Result<SetupInfo, String> {
     change_registration(&state, &browser, None)
@@ -1785,6 +1806,64 @@ fn change_registration(
         let _ = replace;
         let _lease = begin_unlocked(state)?;
         Err("Browser native-host registration is currently implemented for Windows Chrome, Edge and Brave".into())
+    }
+}
+
+#[cfg(test)]
+mod extension_folder_tests {
+    use super::shutdown_race_regression_tests::Fixture;
+    use super::*;
+    use std::cell::RefCell;
+
+    fn show(
+        state: &AppState,
+        answer: Result<(), &'static str>,
+    ) -> (Result<(), String>, Vec<PathBuf>) {
+        let opened = RefCell::new(Vec::new());
+        let result = show_extension_folder(state, |folder| {
+            opened.borrow_mut().push(folder.to_path_buf());
+            answer
+        });
+        (result, opened.into_inner())
+    }
+
+    #[test]
+    fn opens_only_this_installations_folder_and_only_while_unlocked() {
+        let mut fixture = Fixture::new();
+        fixture.state.authority_ready.store(true, Ordering::Release);
+        let home = tempfile::tempdir().unwrap();
+        let folder = home.path().join("extension");
+
+        fixture.state.extension_path = folder.clone();
+        let (missing, opened) = show(&fixture.state, Ok(()));
+        assert!(missing
+            .unwrap_err()
+            .starts_with("MP_EXTENSION_FOLDER_MISSING:"));
+        assert!(opened.is_empty());
+        assert!(!folder.exists(), "the folder is never created");
+
+        std::fs::write(&folder, b"not a folder").unwrap();
+        let (file, opened) = show(&fixture.state, Ok(()));
+        assert!(file
+            .unwrap_err()
+            .starts_with("MP_EXTENSION_FOLDER_MISSING:"));
+        assert!(opened.is_empty(), "a file is never handed to the shell");
+        std::fs::remove_file(&folder).unwrap();
+
+        std::fs::create_dir(&folder).unwrap();
+        let (present, opened) = show(&fixture.state, Ok(()));
+        present.unwrap();
+        assert_eq!(opened, vec![folder.clone()]);
+        let (failed, _) = show(&fixture.state, Err("MP_EXTENSION_FOLDER_NOT_OPENED"));
+        let failed = failed.unwrap_err();
+        assert!(failed.starts_with("MP_EXTENSION_FOLDER_NOT_OPENED:"));
+        assert!(!failed.contains("extension_"), "errors never carry a path");
+        assert!(!failed.contains(home.path().to_str().unwrap()));
+
+        fixture.state.security.lock();
+        let (locked, opened) = show(&fixture.state, Ok(()));
+        assert!(locked.is_err());
+        assert!(opened.is_empty());
     }
 }
 
@@ -2096,6 +2175,7 @@ fn main() {
             export_markdown,
             get_asset,
             get_setup,
+            open_extension_folder,
             register_extension,
             replace_extension_registration,
             import_legacy,
