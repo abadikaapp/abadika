@@ -627,6 +627,16 @@ impl VaultCaptureStore {
         )
     }
 
+    /// The background jobs' own encrypted file (MP-JOB-01). Disposable.
+    pub fn open_job_store(&self) -> Result<crate::jobs::JobStore> {
+        crate::jobs::JobStore::open_encrypted(
+            self.root.join(crate::jobs::JOBS_FILE),
+            self.derived_sqlcipher_key(b"jobs/sqlcipher/v1")?,
+            &self.gate,
+            self.lease,
+        )
+    }
+
     pub fn open_document_index(&self) -> Result<DocumentIndex> {
         DocumentIndex::open_encrypted_with_objects(
             self.root.join("document-index.sqlite3"),
@@ -1348,6 +1358,7 @@ impl VaultCaptureStore {
 
     pub fn read(&self, archive_id: &str, revision: Option<&str>) -> Result<Conversation> {
         crate::vault_import::refuse_reentrant_call()?;
+        let _interactive = crate::jobs::interactive();
         self.read_with_checkpoint(archive_id, revision, || {})
     }
 
@@ -1640,6 +1651,7 @@ impl VaultCaptureStore {
     /// Sidebar search remains capped; the FTS reindexer instead requests a
     /// complete cursor-paged inventory from one stable SQLCipher read snapshot.
     pub fn list(&self, query: &str) -> Result<Vec<ConversationSummary>> {
+        let _interactive = crate::jobs::interactive();
         self.list_catalog(query, false)
     }
 
