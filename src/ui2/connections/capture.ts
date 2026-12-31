@@ -38,6 +38,11 @@ function registerErrorKey(error: unknown): Ui2TranslationKey {
   return REGISTER_ERRORS.find(([pattern]) => pattern.test(reason))?.[1] ?? "conn.registerError";
 }
 
+function folderErrorKey(error: unknown): Ui2TranslationKey {
+  const reason = error instanceof Error ? error.message : String(error ?? "");
+  return /\bMP_EXTENSION_FOLDER_MISSING\b/.test(reason) ? "conn.extError.missing" : "conn.extError";
+}
+
 const PROVIDERS: ReadonlyArray<{ nameKey: Ui2TranslationKey; descKey: Ui2TranslationKey }> = [
   { nameKey: "grants.provider.chatgpt", descKey: "conn.p.chatgpt" },
   { nameKey: "grants.provider.claude", descKey: "conn.p.claude" },
@@ -70,6 +75,8 @@ export function createCaptureSection(deps: CaptureDeps): ConnectionsSection {
   let setupState: "loading" | "ready" | "error" = "loading";
   const working = new Set<BrowserId>();
   let errorKey: Ui2TranslationKey | null = null;
+  let folderErrorShown: Ui2TranslationKey | null = null;
+  let openingFolder = false;
 
   function accept(info: SetupInfo): void {
     registered = new Set(info.registered_browsers);
@@ -145,16 +152,34 @@ export function createCaptureSection(deps: CaptureDeps): ConnectionsSection {
     );
   }
 
+  /** One sentence that says what to do, next to the button that was pressed. */
+  function errorBanner(key: Ui2TranslationKey): HTMLElement {
+    const banner = createUi2Banner(doc, { tone: "danger", title: i18n.t(key), message: "" });
+    banner.querySelector(".ui2-banner-text")?.remove();
+    return banner;
+  }
+
+  /** How to load the extension in a browser. The folder's path stays hidden. */
+  function extensionCard(): HTMLElement {
+    const open = createUi2Button(doc, {
+      label: i18n.t("conn.extOpen"),
+      variant: "secondary",
+      size: "sm",
+      disabled: openingFolder,
+      onClick: () => void openFolder(),
+    });
+    open.dataset.ui2Control = "extension-folder";
+    return createUi2SettingsCard(doc, {
+      title: i18n.t("conn.extH"),
+      rows: [{ title: i18n.t("conn.extFolder"), description: i18n.t("conn.extSteps"), control: open }],
+    });
+  }
+
   function render(): void {
     if (!alive) return;
     const parts: HTMLElement[] = [];
     const problem: HTMLElement[] = [];
-    if (errorKey) {
-      // One sentence that says what to do, next to the button that was pressed.
-      const banner = createUi2Banner(doc, { tone: "danger", title: i18n.t(errorKey), message: "" });
-      banner.querySelector(".ui2-banner-text")?.remove();
-      problem.push(banner);
-    }
+    if (errorKey) problem.push(errorBanner(errorKey));
     const browsersHeading = heading("conn.browsers");
     browsersHeading.tabIndex = -1;
     browsersHeading.dataset.ui2Control = "browsers";
@@ -184,8 +209,29 @@ export function createCaptureSection(deps: CaptureDeps): ConnectionsSection {
       browsersHeading,
       ...problem,
       browserRows(),
+      ...(folderErrorShown ? [errorBanner(folderErrorShown)] : []),
+      extensionCard(),
     );
     root.replaceChildren(...parts);
+  }
+
+  async function openFolder(): Promise<void> {
+    openingFolder = true;
+    folderErrorShown = null;
+    render();
+    try {
+      await invoke("open_extension_folder");
+    } catch (error) {
+      if (!alive) return;
+      folderErrorShown = folderErrorKey(error);
+    }
+    if (!alive) return;
+    openingFolder = false;
+    render();
+    // The repaint replaced the button that was pressed.
+    if (doc.activeElement === doc.body || doc.activeElement === null) {
+      root.querySelector<HTMLElement>('[data-ui2-control="extension-folder"]')?.focus();
+    }
   }
 
   async function loadSetup(): Promise<void> {

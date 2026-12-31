@@ -171,6 +171,16 @@ async function openFirst(r: ReturnType<typeof rig>) {
   await r.settle();
 }
 
+test("the reader is headed with the name Archive shows, not the stored copy's own", async () => {
+  const { s, conv } = oneChat({ title: "Rooftop garden" }, undefined, { title: "Watering heading" });
+  const r = rig({ summaries: [s], conversations: { [s.id]: conv } });
+  await openFirst(r);
+  const headings = [...r.page.element.querySelectorAll("h1, h2, h3")].map((h) => h.textContent);
+  assert.ok(headings.includes("Rooftop garden"), headings.join(" | "));
+  assert.doesNotMatch(r.page.element.textContent ?? "", /Watering heading/);
+  r.page.destroy();
+});
+
 test("lists saved chats with provider chips, one calm row each, and no identifiers", async () => {
   const r = rig({
     summaries: [
