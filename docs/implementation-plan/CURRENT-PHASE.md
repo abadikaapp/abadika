@@ -2,7 +2,7 @@
 
 This file is the small execution-order pointer for cloud agents. Strategy lives in `../BIG-IMPLEMENTATION-PLAN.md`; detailed design notes live beside this file. If older phase labels conflict with this file, follow this file for the current execution order.
 
-## Current priority — work packages WP11 to WP35 (owner decision 2026-12-31)
+## Current priority — work packages WP11 to WP42 (owner decision 2026-12-31)
 
 Execution order follows [2026-12-31-work-packages-wp11-wp35.md](2026-12-31-work-packages-wp11-wp35.md). Releases are no longer planning units. Live status stays in Notion. Sections below are history.
 
