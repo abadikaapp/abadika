@@ -483,5 +483,7 @@ test("Home asMemories keeps active memories ahead of newer superseded ones, and 
   const mapCall = r.calls.find((c) => c.command === "read_constellation");
   assert.equal((memCall?.args.query as string | undefined)?.length, 128);
   assert.equal((mapCall?.args.find as string | undefined)?.length, 64);
+  assert.equal(mapCall?.args.maxNodes, undefined);
+  assert.equal(mapCall?.args.maxEdges, undefined);
   r.shell.destroy();
 });
