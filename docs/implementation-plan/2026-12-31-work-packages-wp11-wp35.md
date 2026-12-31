@@ -47,10 +47,10 @@ Planner: Claude Opus 5.6.
 | WP11 | ChatGPT chat gets the wrong title when saved | MP-R1-FIX-02 | none | self |
 | WP12 | Open the extension folder from Connections; correct the local access guide; final check of browser registration | MP-R1-FIX-01, MP-R1-FIX-03 | none | self |
 | WP13 | Sharing comes back on after unlock; idle lock becomes a setting | rest of MP-R1-FIX-04 | WP12 | IR |
-| WP14 | Link counts ignore forgotten chats | step 0 of MP-CONST-02 | none | IR |
+| WP14 | Link counts ignore forgotten chats. **Already done:** PR 310, reviewed, shipped in 1.0.0 | step 0 of MP-CONST-02 | done | IR |
 | WP15 | Import progress | MP-R2-FIX-01 | none | self |
 | **Daily use** | | | | |
-| WP16 | Constellation: zoomable, readable map | MP-CONST-02 | WP14 | IR |
+| WP16 | Constellation: zoomable, readable map | MP-CONST-02 | none (WP14 is done) | IR |
 | WP17 | Constellation: topic colours and links between topics | MP-CONST-01, MP-CONST-03 | WP16 | IR |
 | WP18 | "Continue this conversation": original link and local agents | MP-CONT-01, part A | brief | self |
 | WP19 | Import local Claude Code sessions | MP-IMPORT-CC-01 | design approved by the owner | IR |
@@ -87,7 +87,7 @@ called Release 5, ChatGPT parity and every other open task stay in the backlog. 
 | Packages | Detail |
 | --- | --- |
 | WP11 to WP15 | section 4 below and the Notion cards |
-| WP14, WP16 | [PR 309](https://github.com/abadikaapp/abadika/pull/309), Constellation stage 1 plan |
+| WP16 | [PR 309](https://github.com/abadikaapp/abadika/pull/309), Constellation stage 1 plan |
 | WP21 to WP23 | [PR 270](https://github.com/abadikaapp/abadika/pull/270), `2026-12-22-release-2-remote-write-spec.md` |
 | WP26 | PR 270, `2026-12-22-trust-gate-plan.md` |
 | WP27 to WP30 | PR 270, `2026-12-07-release-3-5-roadmap-and-r3-spec.md` and its four briefs |
@@ -102,13 +102,15 @@ tests and backup tests are kept: they belong to WP23, WP30 and WP35, the last pa
 
 ### WP11: ChatGPT title
 
-`extension/providers/chatgpt.mjs` takes the first `main h1` as the title, so a heading inside a message
-can become the title. This is the likely cause; it has not been reproduced.
+Two causes, both read in the code and not yet reproduced:
 
-- A heading inside a message is never used as the title.
-- A page that changes before its title has updated is handled.
-- A later save with the right title corrects what Archive shows. Stored raw copies do not change.
-- Tests: chat in a project, message with an `h1`, switching chats, automatic and manual saves.
+- `extension/providers/chatgpt.mjs` takes the first `main h1` as the title, so a heading inside a message
+  can become the title.
+- The vault keeps showing the fuller saved copy (`fuller_live_copy` in `vault_archive.rs`), with that copy's
+  title. A smaller later save with the right title therefore does not correct what Archive shows.
+
+Done when a message heading is never the title, a page that changes before its title is handled, and a later
+save with the right title corrects Archive. Stored copies do not change, and the fuller copy stays on screen.
 
 ### WP12: extension folder, guide and registration
 
@@ -128,10 +130,10 @@ The tray part of `MP-R1-FIX-04` shipped in 1.0.0.
 - Idle lock becomes a setting: 30 minutes, longer, or off. The default stays 30 minutes. Sleep always locks.
 - Web access through the gateway is not changed.
 
-### WP14: link counts
+### WP14: link counts (done)
 
-`degree` in `curated_graph.rs` counts links whose evidence or other end was forgotten. Count only links a
-reader may see, as step 0 of the Constellation plan describes, and add its tests. Lock: `privacy-deletion`.
+[PR 310](https://github.com/abadikaapp/abadika/pull/310) fixed this on 2026-12-26 with an independent review.
+It is part of 1.0.0. No work remains.
 
 ### WP15: import progress
 
@@ -145,5 +147,5 @@ Every UI change ships in English and Indonesian and follows the UI work rules in
 
 ## 5. What can start
 
-WP11, WP12, WP14, WP15, WP21, WP24, WP25 and WP31 wait for no other package. Packages that touch the same
+WP11, WP12, WP15, WP16, WP21, WP24, WP25 and WP31 wait for no other package. Packages that touch the same
 files run one after another. The owner's preferred start is the fixes.
