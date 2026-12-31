@@ -1,6 +1,6 @@
-// MP-CONST-02 (WP16): visual evidence & scripted pan/zoom measurements for the
+// MP-CONST-02 (WP16): visual evidence & scripted pan/zoom/layout measurements for the
 // zoomable Constellation page, rendered inside the real UI2 shell (real tokens,
-// primitives, shell CSS) with a mocked native layer and synthetic data only.
+// primitives, shell CSS) with a mocked native layer and synthetic realistic data only.
 // Output: docs/ui/evidence/mp-const-02/.
 // Usage: node scripts/ui2-constellation-visual.mjs [outDir]  (CHROMIUM_PATH optional)
 import fs from "node:fs";
@@ -33,129 +33,19 @@ const PAGE_HTML = `<!DOCTYPE html>
     import { createUi2Preferences } from "/src/ui2/shell/preferences.ts";
     import { mountUi2Shell } from "/src/ui2/shell/shell.ts";
     import { createUi2Pages } from "/src/ui2/shell/pages.ts";
+    import { computeMapLayout } from "/src/ui2/constellation/map/layout.ts";
+    import { computeZoomLimits, fitBounds, worldToScreen } from "/src/ui2/constellation/map/camera.ts";
+    import {
+      buildRealisticConstellationFixture,
+      buildUnevenConstellationFixture,
+      buildStress5kConstellationFixture,
+    } from "/test/fixtures/constellation-realistic.ts";
 
     const params = new URLSearchParams(window.location.search);
     const wantedTheme = params.get("theme") === "dark" ? "dark" : "light";
     document.documentElement.setAttribute("data-theme", wantedTheme);
     const dataset = params.get("dataset") || "main";
     const state = params.get("state") || "normal";
-    const kinds = ["decision", "fact", "concept", "question", "task", "entity", "event", "artifact"];
-    const rels = ["about", "depends_on", "supports", "related_to", "part_of", "mentions", "supersedes"];
-
-    const longIdTitles = [
-      "Keputusan arsitektur penyimpanan lokal terenkripsi untuk catatan lintas proyek",
-      "Rencana migrasi mesin perhitungan daftar material bangunan kayu dan baja ringan",
-      "Pertanyaan terbuka mengenai sinkronisasi indeks pencarian setelah pembaruan besar",
-      "Ringkasan jadwal perawatan kebun sayur organik dan kompos rumah tangga musiman",
-      "Evaluasi perbandingan biaya pemasangan panel surya atap untuk kebutuhan listrik harian",
-      "Catatan standar keamanan izin folder yang dibagikan pada sistem berkas Windows",
-      "Pedoman penamaan topik dan proyek agar mudah dicari ulang oleh pemilik arsip",
-      "Kesepakatan pembatasan kapasitas tautan pada tampilan peta besar agar tetap halus",
-    ];
-    const enTitles = [
-      "Port the material estimator engine to Rust",
-      "Keep raw archive snapshots immutable",
-      "Vault unlock wraps storage key with owner passphrase",
-      "Compost rotation schedule for raised beds",
-      "Compare roof solar inverter quotes for spring",
-      "Local folder approval stays separate from topic links",
-      "Use plain language in default interface views",
-      "Cap moving edge strokes on very large maps",
-    ];
-
-    function buildSynthetic(topicSpecs, targetEdges) {
-      const nodes = [];
-      const edges = [];
-      const deg = new Map();
-      const byTopic = new Map();
-
-      for (const spec of topicSpecs) {
-        const list = [];
-        for (let i = 0; i < spec.count; i += 1) {
-          const kind = kinds[(i + spec.seed) % kinds.length];
-          const key = spec.slug + "/" + kind + "/item-" + String(i).padStart(4, "0");
-          const baseTitle =
-            i % 3 === 0
-              ? longIdTitles[(i + spec.seed) % longIdTitles.length]
-              : enTitles[(i + spec.seed) % enTitles.length];
-          const title = baseTitle + " #" + (i + 1);
-          const status = i > 0 && i % 19 === 0 ? "superseded" : "active";
-          const node = {
-            key,
-            topic_slug: spec.slug,
-            topic_name: spec.name,
-            kind,
-            title,
-            summary: "Synthetic note " + (i + 1) + " in " + spec.name + ".",
-            status,
-            degree: 0,
-          };
-          nodes.push(node);
-          list.push(key);
-        }
-        byTopic.set(spec.slug, list);
-      }
-
-      const seen = new Set();
-      let added = 0;
-      const totalNodes = nodes.length;
-      for (const spec of topicSpecs) {
-        const keys = byTopic.get(spec.slug);
-        if (!keys || keys.length < 2) continue;
-        const share = Math.max(1, Math.round((targetEdges * spec.count) / Math.max(1, totalNodes)));
-        for (let e = 0; e < share && added < targetEdges; e += 1) {
-          const fromIdx = (e * 7 + spec.seed) % keys.length;
-          const hub = e % 3 === 0 ? (e % Math.min(8, keys.length)) : (fromIdx + 1 + (e % 5)) % keys.length;
-          if (fromIdx === hub) continue;
-          const from = keys[fromIdx];
-          const to = keys[hub];
-          const rel = rels[(e + spec.seed) % rels.length];
-          const sig = from + "|" + rel + "|" + to;
-          if (seen.has(sig)) continue;
-          seen.add(sig);
-          edges.push({ from_key: from, rel, to_key: to });
-          deg.set(from, (deg.get(from) || 0) + 1);
-          deg.set(to, (deg.get(to) || 0) + 1);
-          added += 1;
-        }
-      }
-      // Top up if rounding left any edges short.
-      let cursor = 0;
-      while (added < targetEdges && totalNodes >= 2 && cursor < targetEdges * 3) {
-        const from = nodes[cursor % totalNodes].key;
-        const to = nodes[(cursor * 13 + 5) % totalNodes].key;
-        cursor += 1;
-        if (from === to) continue;
-        const rel = rels[cursor % rels.length];
-        const sig = from + "|" + rel + "|" + to;
-        if (seen.has(sig)) continue;
-        seen.add(sig);
-        edges.push({ from_key: from, rel, to_key: to });
-        deg.set(from, (deg.get(from) || 0) + 1);
-        deg.set(to, (deg.get(to) || 0) + 1);
-        added += 1;
-      }
-      for (const node of nodes) {
-        node.degree = deg.get(node.key) || 0;
-      }
-      const topics = topicSpecs.map((spec) => ({
-        slug: spec.slug,
-        name: spec.name,
-        is_project: Boolean(spec.isProject),
-        node_count: nodes.filter((n) => n.topic_slug === spec.slug && n.status === "active").length,
-      }));
-      return {
-        topics,
-        topics_truncated: false,
-        topic_order: topicSpecs.map((s) => s.slug),
-        nodes,
-        edges,
-        nodes_truncated: state === "cut-nodes",
-        edges_truncated: state === "cut-edges",
-        truncated: state === "cut-nodes" || state === "cut-edges",
-        store_empty: false,
-      };
-    }
 
     function makeDataset() {
       if (state === "empty") {
@@ -171,47 +61,127 @@ const PAGE_HTML = `<!DOCTYPE html>
           store_empty: true,
         };
       }
-      if (dataset === "uneven") {
-        // 1 topic of 1,000 notes + 20 topics of 10 notes.
-        const specs = [
-          { slug: "arsitektur-utama", name: "Arsitektur Utama", count: 1000, seed: 1, isProject: true },
-          ...Array.from({ length: 20 }, (_, i) => ({
-            slug: "topik-kecil-" + String(i + 1).padStart(2, "0"),
-            name: "Topik Kecil " + (i + 1),
-            count: 10,
-            seed: i + 3,
-          })),
-        ];
-        return buildSynthetic(specs, 400);
-      }
-      if (dataset === "stress5k") {
-        const specs = Array.from({ length: 10 }, (_, i) => ({
-          slug: "cluster-" + String(i + 1).padStart(2, "0"),
-          name: "Cluster " + (i + 1),
-          count: 500,
-          seed: i + 1,
-          isProject: i < 3,
-        }));
-        return buildSynthetic(specs, 10000);
-      }
-      // Default: 10 topics, 1,200 notes, 400 links (including long Indonesian titles).
-      const specs = [
-        { slug: "sibambo", name: "Sibambo", count: 240, seed: 1, isProject: true },
-        { slug: "abadika-core", name: "Abadika Core", count: 190, seed: 2, isProject: true },
-        { slug: "kebun-rumah", name: "Kebun Rumah", count: 150, seed: 3 },
-        { slug: "anggaran", name: "Anggaran Keluarga", count: 130, seed: 4 },
-        { slug: "desain-ui", name: "Desain Antarmuka", count: 120, seed: 5, isProject: true },
-        { slug: "energi-surya", name: "Energi Surya", count: 100, seed: 6 },
-        { slug: "arsip-kerja", name: "Arsip Kerja", count: 90, seed: 7 },
-        { slug: "catatan-baca", name: "Catatan Bacaan", count: 70, seed: 8 },
-        { slug: "perjalanan", name: "Rencana Perjalanan", count: 60, seed: 9 },
-        { slug: "kesehatan", name: "Kesehatan Harian", count: 50, seed: 10 },
-      ];
-      return buildSynthetic(specs, 400);
+      if (dataset === "uneven") return buildUnevenConstellationFixture();
+      if (dataset === "stress5k") return buildStress5kConstellationFixture();
+      return buildRealisticConstellationFixture({
+        nodesTruncated: state === "cut-nodes",
+        edgesTruncated: state === "cut-edges",
+      });
     }
 
     const fullData = makeDataset();
     window.__WP16_LOAD_START = performance.now();
+
+    // Preview-only helper to inspect deterministic layout geometry and locate hubs for scripted hover/click.
+    window.__WP16_HELPERS = {
+      computeMetrics() {
+        const layout = computeMapLayout(fullData);
+        const pct = (arr, p) => {
+          const s = [...arr].sort((a, b) => a - b);
+          return s[Math.min(s.length - 1, Math.floor(s.length * p))] || 0;
+        };
+        const byTopic = new Map();
+        for (const n of layout.nodes) {
+          if (!byTopic.has(n.topicSlug)) byTopic.set(n.topicSlug, []);
+          byTopic.get(n.topicSlug).push(n);
+        }
+        const nns = [];
+        for (const list of byTopic.values()) {
+          if (list.length < 2) continue;
+          for (let i = 0; i < list.length; i += 1) {
+            let best = Infinity;
+            for (let j = 0; j < list.length; j += 1) {
+              if (i === j) continue;
+              const d = Math.hypot(list[i].x - list[j].x, list[i].y - list[j].y);
+              if (d < best) best = d;
+            }
+            nns.push(best);
+          }
+        }
+        const typical = pct(nns, 0.5);
+        const p05 = pct(nns, 0.05);
+        const edgeLens = layout.edges.map((e) =>
+          Math.hypot(
+            layout.nodes[e.toIndex].x - layout.nodes[e.fromIndex].x,
+            layout.nodes[e.toIndex].y - layout.nodes[e.fromIndex].y,
+          ),
+        );
+        const ccw = (ax, ay, bx, by, cx, cy) => (cy - ay) * (bx - ax) > (by - ay) * (cx - ax);
+        const segCross = (ax, ay, bx, by, cx, cy, dx, dy) =>
+          ccw(ax, ay, cx, cy, dx, dy) !== ccw(bx, by, cx, cy, dx, dy) &&
+          ccw(ax, ay, bx, by, cx, cy) !== ccw(ax, ay, bx, by, dx, dy);
+        let crossings = 0;
+        for (let i = 0; i < layout.edges.length; i += 1) {
+          const e1 = layout.edges[i];
+          const a = layout.nodes[e1.fromIndex];
+          const b = layout.nodes[e1.toIndex];
+          for (let j = i + 1; j < layout.edges.length; j += 1) {
+            const e2 = layout.edges[j];
+            if (
+              e1.fromIndex === e2.fromIndex ||
+              e1.fromIndex === e2.toIndex ||
+              e1.toIndex === e2.fromIndex ||
+              e1.toIndex === e2.toIndex
+            ) {
+              continue;
+            }
+            const c = layout.nodes[e2.fromIndex];
+            const d = layout.nodes[e2.toIndex];
+            if (segCross(a.x, a.y, b.x, b.y, c.x, c.y, d.x, d.y)) crossings += 1;
+          }
+        }
+        const tStats = layout.topics.map((t) => {
+          const list = byTopic.get(t.slug);
+          const cx = list.reduce((s, n) => s + n.x, 0) / list.length;
+          const cy = list.reduce((s, n) => s + n.y, 0) / list.length;
+          const r98 = pct(list.map((n) => Math.hypot(n.x - cx, n.y - cy)), 0.98);
+          return { cx, cy, r98 };
+        });
+        const gapRatios = tStats.map((a, i) => {
+          let minGap = Infinity;
+          for (let j = 0; j < tStats.length; j += 1) {
+            if (i === j) continue;
+            const b = tStats[j];
+            const gap = Math.hypot(a.cx - b.cx, a.cy - b.cy) - a.r98 - b.r98;
+            if (gap < minGap) minGap = gap;
+          }
+          return minGap / a.r98;
+        });
+        const xs = layout.nodes.map((n) => n.x);
+        const ys = layout.nodes.map((n) => n.y);
+        const aspect = (Math.max(...xs) - Math.min(...xs)) / Math.max(1, Math.max(...ys) - Math.min(...ys));
+        return {
+          nodes: layout.nodes.length,
+          edges: layout.edges.length,
+          typicalSpacing: Number(typical.toFixed(2)),
+          medLinkOverTypical: Number((pct(edgeLens, 0.5) / typical).toFixed(2)),
+          p95LinkOverTypical: Number((pct(edgeLens, 0.95) / typical).toFixed(2)),
+          crossings,
+          p05SpacingOverTypical: Number((p05 / typical).toFixed(2)),
+          medGapOverRadius: Number(pct(gapRatios, 0.5).toFixed(2)),
+          widthOverHeight: Number(aspect.toFixed(2)),
+        };
+      },
+      screenPointOfTopHub(canvasRect, topicSlug = null) {
+        const layout = computeMapLayout(fullData);
+        const pool = topicSlug
+          ? layout.nodes.filter((n) => n.topicSlug === topicSlug)
+          : layout.nodes;
+        const hub = pool.slice().sort((a, b) => b.degree - a.degree)[0];
+        if (!hub) return null;
+        const vp = { width: canvasRect.width, height: canvasRect.height };
+        const limits = computeZoomLimits(layout.bounds, vp);
+        const cam = fitBounds(layout.bounds, vp, limits);
+        const pt = worldToScreen(cam, vp, hub.x, hub.y);
+        return {
+          key: hub.key,
+          title: hub.title,
+          degree: hub.degree,
+          x: canvasRect.x + pt.x,
+          y: canvasRect.y + pt.y,
+        };
+      },
+    };
 
     const detailFor = (key) => {
       const node = fullData.nodes.find((n) => n.key === key);
@@ -330,8 +300,30 @@ async function waitForMapReady(page) {
     state: "visible",
     timeout: 60000,
   });
-  // Allow two animation frames so initial canvas draw completes.
+  // Wait past the 300 ms first-open fade-in so screenshots show full settled opacity.
+  await page.waitForTimeout(380);
   await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+}
+
+async function measureViewportFit(page) {
+  return page.evaluate(() => {
+    const col = document.querySelector(".ui2-shell-main-column");
+    const map = document.querySelector(".ui2-constellation-map");
+    const rect = map ? map.getBoundingClientRect() : null;
+    const topicsEl = document.querySelector(".ui2-constellation-topics .ui2-chip-group");
+    const topicChips = topicsEl ? [...topicsEl.querySelectorAll("button")] : [];
+    const topicTops = new Set(topicChips.map((b) => Math.round(b.getBoundingClientRect().top)));
+    return {
+      viewportW: window.innerWidth,
+      viewportH: window.innerHeight,
+      mapW: rect ? Math.round(rect.width) : 0,
+      mapH: rect ? Math.round(rect.height) : 0,
+      mapBottom: rect ? Math.round(rect.bottom) : 0,
+      allMapOnScreen: rect ? rect.bottom <= window.innerHeight + 1 : false,
+      mainColumnNeedsScroll: col ? col.scrollHeight > col.clientHeight + 2 : false,
+      topicRowsCount: topicTops.size,
+    };
+  });
 }
 
 async function measurePanZoom(page) {
@@ -340,7 +332,6 @@ async function measurePanZoom(page) {
   const cx = box.x + box.width / 2;
   const cy = box.y + box.height / 2;
 
-  // Record RAF frame deltas during scripted wheel zoom + pointer drag pan.
   await page.evaluate(() => {
     window.__rafDeltas = [];
     window.__rafRunning = true;
@@ -354,7 +345,6 @@ async function measurePanZoom(page) {
     requestAnimationFrame(loop);
   });
 
-  // Zoom in 8 steps, pan across, zoom out 4 steps.
   await page.mouse.move(cx, cy);
   for (let i = 0; i < 8; i += 1) {
     await page.mouse.wheel(0, -140);
@@ -376,7 +366,6 @@ async function measurePanZoom(page) {
     return window.__rafDeltas.slice(1);
   });
 
-  // Measure hover redraws on the resting map.
   await page.waitForTimeout(220);
   await page.evaluate(() => {
     window.__hoverDeltas = [];
@@ -411,7 +400,7 @@ async function measurePanZoom(page) {
 
 const viewports = [
   { name: "wide", width: 1440, height: 900 },
-  { name: "laptop", width: 1024, height: 720 },
+  { name: "laptop", width: 1280, height: 720 },
   { name: "narrow", width: 390, height: 844 },
 ];
 
@@ -433,13 +422,19 @@ const browser = await chromium.launch({
 
 const written = [];
 const perf = {};
+const viewportFit = {};
+let layoutMetrics = null;
+
 const shot = async (page, file) => {
-  await page.screenshot({ path: path.join(outDir, file), fullPage: true });
+  await page.screenshot({ path: path.join(outDir, file), fullPage: false });
   written.push(file);
 };
 
-async function openFresh(theme, locale, vp, query = "") {
-  const context = await browser.newContext({ viewport: { width: vp.width, height: vp.height } });
+async function openFresh(theme, locale, vp, query = "", deviceScaleFactor = 1) {
+  const context = await browser.newContext({
+    viewport: { width: vp.width, height: vp.height },
+    deviceScaleFactor,
+  });
   const page = await context.newPage();
   const problems = [];
   page.on("pageerror", (error) => problems.push(String(error)));
@@ -456,8 +451,8 @@ async function openFresh(theme, locale, vp, query = "") {
 }
 
 try {
-  // 1. Matrix: light + dark, EN + ID, wide / laptop / narrow (1,200 notes / 400 links).
-  for (const theme of ["light", "dark"]) {
+  // 1. Matrix: dark + light, EN + ID, wide (1440x900), laptop (1280x720), narrow (390x844).
+  for (const theme of ["dark", "light"]) {
     for (const locale of ["en", "id"]) {
       for (const vp of viewports) {
         const { context, page, problems } = await openFresh(theme, locale, vp);
@@ -469,6 +464,12 @@ try {
           await shot(page, `map-${theme}-${locale}-${vp.name}.png`);
         } else {
           await waitForMapReady(page);
+          if (theme === "dark" && locale === "en") {
+            viewportFit[vp.name] = await measureViewportFit(page);
+            if (!layoutMetrics) {
+              layoutMetrics = await page.evaluate(() => window.__WP16_HELPERS.computeMetrics());
+            }
+          }
           await shot(page, `map-${theme}-${locale}-${vp.name}.png`);
         }
         if (problems.length > 0) throw new Error(`Browser errors (${theme}/${locale}/${vp.name}): ${problems.join(" | ")}`);
@@ -477,75 +478,98 @@ try {
     }
   }
 
-  // 2. Zoom levels (far, middle on dense topic, close), search, Focus, aside, and List on wide light EN + ID.
-  {
-    const { context, page, problems } = await openFresh("light", "en", viewports[0]);
+  // 2. Hover + Selected with aside + Zoom levels (far, middle, close) + Search + Focus on BOTH dark & light wide.
+  for (const theme of ["dark", "light"]) {
+    const { context, page, problems } = await openFresh(theme, "en", viewports[0]);
     const t0 = Date.now();
     await waitForMapReady(page);
-    perf.open1200Ms = Date.now() - t0;
-    await shot(page, "zoom-far-light-en-wide.png");
+    if (theme === "light") perf.open1200Ms = Date.now() - t0;
+    await shot(page, `zoom-far-${theme}-en-wide.png`);
 
-    // Pick dense topic "Sibambo" (240 notes) -> middle zoom check for label/dot avoidance.
+    // Hover over the largest hub in Sibambo -> verifies full title, bright neighborhood, ~15% faded rest!
+    const canvasBox = await page.locator("canvas.ui2-constellation-canvas").boundingBox();
+    const hubPt = await page.evaluate(
+      (rect) => window.__WP16_HELPERS.screenPointOfTopHub(rect, "sibambo"),
+      canvasBox,
+    );
+    await page.mouse.move(hubPt.x, hubPt.y);
+    await page.waitForTimeout(220); // past 120 ms hover fade
+    await shot(page, `hover-${theme}-en-wide.png`);
+
+    // Click the hub -> opens aside on the right without jumping map, keeps clicked note in view!
+    await page.mouse.click(hubPt.x, hubPt.y);
+    await page.waitForSelector(".ui2-constellation-aside:not([hidden]) .ui2-tag", { timeout: 15000 });
+    await page.mouse.move(canvasBox.x + 12, canvasBox.y + 12); // clear hover so selected state is shown cleanly
+    await page.waitForTimeout(260);
+    await shot(page, `selected-aside-${theme}-en-wide.png`);
+
+    // Close aside before middle/close zoom shots.
+    await page.keyboard.press("Escape");
+    await page.waitForTimeout(160);
+
+    // Pick Sibambo -> middle zoom showing fading-in note labels centred under dots.
     await page.locator('[data-ui2-chip="sibambo"]').click();
-    await page.waitForTimeout(320);
-    await shot(page, "zoom-middle-dense-light-en-wide.png");
+    await page.waitForTimeout(340);
+    await shot(page, `zoom-middle-${theme}-en-wide.png`);
 
-    // Zoom in close via zoom-in button 5 times.
+    // Zoom in close via zoom-in button 5 times, then move pointer off button so resting state is shown.
     for (let i = 0; i < 5; i += 1) {
       await page.locator('[data-ui2-map-control="zoom-in"]').click();
     }
-    await page.waitForTimeout(260);
-    await shot(page, "zoom-close-light-en-wide.png");
+    await page.mouse.move(10, 10);
+    await page.evaluate(() => (document.activeElement)?.blur?.());
+    await page.waitForTimeout(280);
+    await shot(page, `zoom-close-${theme}-en-wide.png`);
 
-    // Search + Enter -> opens first match in aside, then enter Focus.
-    await page.locator('[data-ui2-chip=""]').first().click(); // All topics
-    await page.waitForTimeout(260);
-    const searchInput = page.locator(".ui2-constellation-controls input.ui2-input");
-    await searchInput.fill("Keputusan arsitektur");
-    await page.waitForTimeout(160);
-    await shot(page, "search-light-en-wide.png");
-    await searchInput.press("Enter");
-    await page.waitForSelector(".ui2-constellation-aside:not([hidden]) .ui2-tag", { timeout: 15000 });
-    await page.waitForTimeout(260);
-    await shot(page, "aside-light-en-wide.png");
+    if (theme === "light") {
+      // Search + Focus (map & list) + Pan/Zoom measurement on light EN wide.
+      await page.locator('[data-ui2-chip=""]').first().click();
+      await page.waitForTimeout(280);
+      const searchInput = page.locator(".ui2-constellation-controls input.ui2-input");
+      await searchInput.fill("rangka baja");
+      await page.waitForTimeout(180);
+      await shot(page, "search-light-en-wide.png");
+      await searchInput.press("Enter");
+      await page.waitForSelector(".ui2-constellation-aside:not([hidden]) .ui2-tag", { timeout: 15000 });
+      await page.waitForTimeout(260);
 
-    await page.locator('[data-ui2-control="focus-node"]').click();
-    await page.waitForSelector('[data-ui2-control="focus-bar"]', { timeout: 10000 });
-    await searchInput.fill("");
-    await page.waitForTimeout(260);
-    await shot(page, "focus-map-light-en-wide.png");
+      await page.locator('[data-ui2-control="focus-node"]').click();
+      await page.waitForSelector('[data-ui2-control="focus-bar"]', { timeout: 10000 });
+      await searchInput.fill("");
+      await page.waitForTimeout(280);
+      await shot(page, "focus-map-light-en-wide.png");
 
-    await page.getByRole("radio", { name: "List" }).click();
-    await page.waitForTimeout(150);
-    await shot(page, "focus-list-light-en-wide.png");
+      await page.getByRole("radio", { name: "List" }).click();
+      await page.waitForTimeout(160);
+      await shot(page, "focus-list-light-en-wide.png");
 
-    // Measure pan & zoom on 1,200 notes / 400 links.
-    await page.locator('[data-ui2-control="focus-bar-exit"]').click();
-    await searchInput.fill("");
-    await page.getByRole("radio", { name: "Map" }).click();
-    await waitForMapReady(page);
-    perf.panZoom1200 = await measurePanZoom(page);
+      await page.locator('[data-ui2-control="focus-bar-exit"]').click();
+      await searchInput.fill("");
+      await page.getByRole("radio", { name: "Map" }).click();
+      await waitForMapReady(page);
+      perf.panZoom1200 = await measurePanZoom(page);
+    }
 
-    if (problems.length > 0) throw new Error(`Browser errors (interactions): ${problems.join(" | ")}`);
+    if (problems.length > 0) throw new Error(`Browser errors (${theme} interactions): ${problems.join(" | ")}`);
     await context.close();
   }
 
-  // 3. Indonesian dense middle zoom (verifying long Indonesian titles do not cover dots).
+  // 3. Indonesian dense middle zoom (dark mode) & 150% DPI sharpness shot.
   {
-    const { context, page, problems } = await openFresh("dark", "id", viewports[0]);
+    const { context, page, problems } = await openFresh("dark", "id", viewports[0], "", 1.5);
     await waitForMapReady(page);
     await page.locator('[data-ui2-chip="sibambo"]').click();
-    await page.waitForTimeout(320);
-    await shot(page, "zoom-middle-dense-dark-id-wide.png");
-    if (problems.length > 0) throw new Error(`Browser errors (id dense): ${problems.join(" | ")}`);
+    await page.waitForTimeout(340);
+    await shot(page, "zoom-middle-dense-dark-id-150dpi.png");
+    if (problems.length > 0) throw new Error(`Browser errors (id 150dpi): ${problems.join(" | ")}`);
     await context.close();
   }
 
   // 4. Uneven dataset (1 topic of 1,000 notes + 20 topics of 10 notes).
   {
-    const { context, page, problems } = await openFresh("light", "en", viewports[0], "&dataset=uneven");
+    const { context, page, problems } = await openFresh("dark", "en", viewports[0], "&dataset=uneven");
     await waitForMapReady(page);
-    await shot(page, "uneven-1000-plus-20x10-light-en-wide.png");
+    await shot(page, "uneven-1000-plus-20x10-dark-en-wide.png");
     if (problems.length > 0) throw new Error(`Browser errors (uneven): ${problems.join(" | ")}`);
     await context.close();
   }
@@ -563,9 +587,9 @@ try {
     await context.close();
   }
 
-  // 6. Stress pan/zoom measurement: 5,000 notes / 10,000 links (2,000-link moving cap).
+  // 6. Stress pan/zoom measurement: 5,000 notes / 10,000 links.
   {
-    const { context, page, problems } = await openFresh("light", "en", viewports[0], "&dataset=stress5k");
+    const { context, page, problems } = await openFresh("dark", "en", viewports[0], "&dataset=stress5k");
     const t0 = Date.now();
     await waitForMapReady(page);
     perf.open5000Ms = Date.now() - t0;
@@ -578,6 +602,6 @@ try {
   await server.close();
 }
 
-const report = { outDir, count: written.length, perf, files: written };
+const report = { outDir, count: written.length, viewportFit, layoutMetrics, perf, files: written };
 fs.writeFileSync(path.join(outDir, "measurements.json"), JSON.stringify(report, null, 2) + "\n");
 console.log(JSON.stringify(report, null, 2));

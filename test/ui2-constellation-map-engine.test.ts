@@ -4,9 +4,11 @@ import type { ConstellationGraph, CuratedKind, GraphEdge, GraphNode } from "../s
 import {
   computeMapLayout,
   createLayoutJob,
+  dotScreenRadius,
   topicStepRadius,
   type MapLayout,
 } from "../src/ui2/constellation/map/layout.js";
+import { buildRealisticConstellationFixture } from "./fixtures/constellation-realistic.js";
 import {
   computeZoomLimits,
   fitBounds,
@@ -132,16 +134,38 @@ test("layout is deterministic for identical and shuffled input, and resumable sl
   }
 });
 
-test("adding 1 and 10 notes to a topic of 80+ meets Section 6 stability and minimum spacing targets", () => {
-  // Base 80 notes stays in the same 1.5x radius step through 90 notes (step covers 64..143).
+test("adding 1 and 10 notes inside a size step stays stable and preserves minimum spacing", () => {
+  // Base 80 notes stays in the same size step through 90 notes.
   assert.equal(topicStepRadius(80), topicStepRadius(90));
-  const base = makeSyntheticGraph([{ slug: "work", name: "Work", count: 80 }], 0.4);
-  const plus1 = makeSyntheticGraph([{ slug: "work", name: "Work", count: 81 }], 0.4);
-  const plus10 = makeSyntheticGraph([{ slug: "work", name: "Work", count: 90 }], 0.4);
+  const full = buildRealisticConstellationFixture();
+  const topicNodes = full.nodes.filter((n) => n.topic_slug === "sibambo");
+  const sliceTopic = (count: number): ConstellationGraph => {
+    const nodes = topicNodes.slice(0, count).map((n) => ({ ...n }));
+    const keys = new Set(nodes.map((n) => n.key));
+    const edges = full.edges.filter((e) => keys.has(e.from_key) && keys.has(e.to_key));
+    const deg = new Map<string, number>();
+    for (const e of edges) {
+      deg.set(e.from_key, (deg.get(e.from_key) ?? 0) + 1);
+      deg.set(e.to_key, (deg.get(e.to_key) ?? 0) + 1);
+    }
+    for (const n of nodes) n.degree = deg.get(n.key) ?? 0;
+    return {
+      topics: [{ slug: "sibambo", name: "Sibambo", is_project: true, node_count: nodes.length }],
+      topics_truncated: false,
+      topic_order: ["sibambo"],
+      nodes,
+      edges,
+      nodes_truncated: false,
+      edges_truncated: false,
+      truncated: false,
+      store_empty: false,
+    };
+  };
 
-  const lBase = computeMapLayout(base);
-  const l1 = computeMapLayout(plus1);
-  const l10 = computeMapLayout(plus10);
+  assert.equal(topicStepRadius(150), topicStepRadius(160));
+  const lBase = computeMapLayout(sliceTopic(150));
+  const l1 = computeMapLayout(sliceTopic(151));
+  const l10 = computeMapLayout(sliceTopic(160));
   const radius = lBase.topics[0].stepRadius;
 
   const measureShifts = (after: MapLayout) => {
@@ -175,9 +199,9 @@ test("adding 1 and 10 notes to a topic of 80+ meets Section 6 stability and mini
   assert.ok(minPairDist >= 20, `closest pair ${minPairDist.toFixed(2)} < 20 units`);
 });
 
-test("topic areas never overlap, and adding or growing a smaller topic moves no other topic", () => {
+test("topic gravity packing never overlaps; new topics and same-step growth move no other topic (owner decision 2026-12-31)", () => {
   const ten = makeSyntheticGraph([
-    { slug: "t0", name: "T0", count: 220 },
+    { slug: "t0", name: "T0", count: 170 },
     { slug: "t1", name: "T1", count: 140 },
     { slug: "t2", name: "T2", count: 110 },
     { slug: "t3", name: "T3", count: 95 },
@@ -202,7 +226,7 @@ test("topic areas never overlap, and adding or growing a smaller topic moves no 
 
   // Adding an 11th topic moves ZERO existing topics.
   const eleven = makeSyntheticGraph([
-    { slug: "t0", name: "T0", count: 220 },
+    { slug: "t0", name: "T0", count: 170 },
     { slug: "t1", name: "T1", count: 140 },
     { slug: "t2", name: "T2", count: 110 },
     { slug: "t3", name: "T3", count: 95 },
@@ -221,24 +245,46 @@ test("topic areas never overlap, and adding or growing a smaller topic moves no 
     assert.equal(next.y, prev.y, `topic ${prev.slug} moved Y when a new topic was added`);
   }
 
-  // Growing a smaller topic (t9: 10 -> 180, still <= t0's step) moves ZERO other topics.
-  const grown = makeSyntheticGraph([
-    { slug: "t0", name: "T0", count: 220 },
+  // Growth inside a size step (t4: 80 -> 90, same stepRadius) moves ZERO topics (not even later ones).
+  assert.equal(topicStepRadius(80), topicStepRadius(90));
+  const sameStep = makeSyntheticGraph([
+    { slug: "t0", name: "T0", count: 170 },
     { slug: "t1", name: "T1", count: 140 },
     { slug: "t2", name: "T2", count: 110 },
     { slug: "t3", name: "T3", count: 95 },
-    { slug: "t4", name: "T4", count: 80 },
+    { slug: "t4", name: "T4", count: 90 },
     { slug: "t5", name: "T5", count: 60 },
     { slug: "t6", name: "T6", count: 40 },
     { slug: "t7", name: "T7", count: 25 },
     { slug: "t8", name: "T8", count: 15 },
-    { slug: "t9", name: "T9", count: 180 },
+    { slug: "t9", name: "T9", count: 10 },
   ]);
-  const lGrown = computeMapLayout(grown);
+  const lSameStep = computeMapLayout(sameStep);
   for (const prev of lTen.topics) {
-    const next = lGrown.topicBySlug.get(prev.slug)!;
-    assert.equal(next.x, prev.x, `topic ${prev.slug} moved X when t9 grew`);
-    assert.equal(next.y, prev.y, `topic ${prev.slug} moved Y when t9 grew`);
+    const next = lSameStep.topicBySlug.get(prev.slug)!;
+    assert.equal(next.x, prev.x, `topic ${prev.slug} moved X during same-step growth`);
+    assert.equal(next.y, prev.y, `topic ${prev.slug} moved Y during same-step growth`);
+  }
+
+  // Crossing a size step (t4: 80 -> 150) moves ZERO topics placed before t4 (t0..t3).
+  const crossStep = makeSyntheticGraph([
+    { slug: "t0", name: "T0", count: 170 },
+    { slug: "t1", name: "T1", count: 140 },
+    { slug: "t2", name: "T2", count: 110 },
+    { slug: "t3", name: "T3", count: 95 },
+    { slug: "t4", name: "T4", count: 150 },
+    { slug: "t5", name: "T5", count: 60 },
+    { slug: "t6", name: "T6", count: 40 },
+    { slug: "t7", name: "T7", count: 25 },
+    { slug: "t8", name: "T8", count: 15 },
+    { slug: "t9", name: "T9", count: 10 },
+  ]);
+  const lCrossStep = computeMapLayout(crossStep);
+  for (const slug of ["t0", "t1", "t2", "t3"]) {
+    const prev = lTen.topicBySlug.get(slug)!;
+    const next = lCrossStep.topicBySlug.get(slug)!;
+    assert.equal(next.x, prev.x, `earlier topic ${slug} moved X when t4 crossed a step`);
+    assert.equal(next.y, prev.y, `earlier topic ${slug} moved Y when t4 crossed a step`);
   }
 
   // Uneven set (Section 8): one topic of 1,000 notes + 20 topics of 10 notes do not overlap.
@@ -259,6 +305,133 @@ test("topic areas never overlap, and adding or growing a smaller topic moves no 
       assert.ok(d > a.radius + b.radius, `uneven topics ${a.slug} and ${b.slug} overlap`);
     }
   }
+});
+
+test("realistic 1,200-note constellation hits every WP16 visual round 1 geometry target", () => {
+  const graph = buildRealisticConstellationFixture();
+  assert.equal(graph.nodes.length, 1200);
+  assert.equal(graph.edges.length, 390);
+  assert.equal(graph.topics.length, 10);
+  const nodeByKey = new Map(graph.nodes.map((n) => [n.key, n]));
+  for (const edge of graph.edges) {
+    assert.equal(
+      nodeByKey.get(edge.from_key)!.topic_slug,
+      nodeByKey.get(edge.to_key)!.topic_slug,
+      "realistic fixture must have zero cross-topic links",
+    );
+  }
+  const unlinkedFrac = graph.nodes.filter((n) => n.degree === 0).length / graph.nodes.length;
+  assert.ok(unlinkedFrac >= 0.55 && unlinkedFrac <= 0.65, `unlinked fraction ${unlinkedFrac} outside ~60%`);
+  for (const n of graph.nodes) {
+    assert.doesNotMatch(n.title, /#\d+$/, `title must not have #N suffix: ${n.title}`);
+  }
+
+  const layout = computeMapLayout(graph);
+
+  // 1. Typical spacing & closest 5% spacing within each topic.
+  const byTopic = new Map<string, typeof layout.nodes>();
+  for (const node of layout.nodes) {
+    let list = byTopic.get(node.topicSlug);
+    if (!list) {
+      list = [];
+      byTopic.set(node.topicSlug, list);
+    }
+    list.push(node);
+  }
+  const nearestDists: number[] = [];
+  for (const list of byTopic.values()) {
+    for (let i = 0; i < list.length; i += 1) {
+      let best = Number.POSITIVE_INFINITY;
+      for (let j = 0; j < list.length; j += 1) {
+        if (i === j) continue;
+        const d = Math.hypot(list[i].x - list[j].x, list[i].y - list[j].y);
+        if (d < best) best = d;
+      }
+      nearestDists.push(best);
+    }
+  }
+  nearestDists.sort((a, b) => a - b);
+  const typicalSpacing = percentile(nearestDists, 0.5);
+  const p05Spacing = percentile(nearestDists, 0.05);
+  assert.ok(
+    p05Spacing / typicalSpacing >= 0.85,
+    `closest 5% spacing / typical = ${(p05Spacing / typicalSpacing).toFixed(2)} < 0.85`,
+  );
+
+  // 2. Median and 95th percentile link length / typical spacing.
+  const edgeLens = layout.edges
+    .map((e) =>
+      Math.hypot(
+        layout.nodes[e.toIndex].x - layout.nodes[e.fromIndex].x,
+        layout.nodes[e.toIndex].y - layout.nodes[e.fromIndex].y,
+      ),
+    )
+    .sort((a, b) => a - b);
+  const medLinkRatio = percentile(edgeLens, 0.5) / typicalSpacing;
+  const p95LinkRatio = percentile(edgeLens, 0.95) / typicalSpacing;
+  assert.ok(medLinkRatio <= 2.0, `median link / typical = ${medLinkRatio.toFixed(2)} > 2.0`);
+  assert.ok(p95LinkRatio <= 3.2, `p95 link / typical = ${p95LinkRatio.toFixed(2)} > 3.2`);
+
+  // 3. Edge crossings <= 200.
+  const ccw = (ax: number, ay: number, bx: number, by: number, cx: number, cy: number) =>
+    (cy - ay) * (bx - ax) > (by - ay) * (cx - ax);
+  const segsCross = (
+    ax: number, ay: number, bx: number, by: number,
+    cx: number, cy: number, dx: number, dy: number,
+  ) =>
+    ccw(ax, ay, cx, cy, dx, dy) !== ccw(bx, by, cx, cy, dx, dy) &&
+    ccw(ax, ay, bx, by, cx, cy) !== ccw(ax, ay, bx, by, dx, dy);
+  let crossings = 0;
+  for (let i = 0; i < layout.edges.length; i += 1) {
+    const e1 = layout.edges[i];
+    const a = layout.nodes[e1.fromIndex];
+    const b = layout.nodes[e1.toIndex];
+    for (let j = i + 1; j < layout.edges.length; j += 1) {
+      const e2 = layout.edges[j];
+      if (
+        e1.fromIndex === e2.fromIndex ||
+        e1.fromIndex === e2.toIndex ||
+        e1.toIndex === e2.fromIndex ||
+        e1.toIndex === e2.toIndex
+      ) {
+        continue;
+      }
+      const c = layout.nodes[e2.fromIndex];
+      const d = layout.nodes[e2.toIndex];
+      if (segsCross(a.x, a.y, b.x, b.y, c.x, c.y, d.x, d.y)) crossings += 1;
+    }
+  }
+  assert.ok(crossings <= 200, `edge crossings ${crossings} > 200`);
+
+  // 4. Median gap to nearest topic / topic radius <= 0.2 (using p98 distance from centroid).
+  const topicStats = layout.topics.map((t) => {
+    const list = byTopic.get(t.slug)!;
+    const cx = list.reduce((s, n) => s + n.x, 0) / list.length;
+    const cy = list.reduce((s, n) => s + n.y, 0) / list.length;
+    const dists = list.map((n) => Math.hypot(n.x - cx, n.y - cy)).sort((a, b) => a - b);
+    const r98 = percentile(dists, 0.98);
+    return { cx, cy, r98 };
+  });
+  const gapRatios = topicStats
+    .map((a, i) => {
+      let minGap = Number.POSITIVE_INFINITY;
+      for (let j = 0; j < topicStats.length; j += 1) {
+        if (i === j) continue;
+        const b = topicStats[j];
+        const gap = Math.hypot(a.cx - b.cx, a.cy - b.cy) - a.r98 - b.r98;
+        if (gap < minGap) minGap = gap;
+      }
+      return minGap / a.r98;
+    })
+    .sort((a, b) => a - b);
+  const medGapRatio = percentile(gapRatios, 0.5);
+  assert.ok(medGapRatio <= 0.2, `median gap / topic radius = ${medGapRatio.toFixed(2)} > 0.2`);
+
+  // 5. Whole-map width / height between 1.4 and 1.8.
+  const xs = layout.nodes.map((n) => n.x);
+  const ys = layout.nodes.map((n) => n.y);
+  const aspect = (Math.max(...xs) - Math.min(...xs)) / (Math.max(...ys) - Math.min(...ys));
+  assert.ok(aspect >= 1.4 && aspect <= 1.8, `map width/height ${aspect.toFixed(2)} outside 1.4..1.8`);
 });
 
 test("edge cases: empty, one note, zero links, identical-hash stress, and distant points never produce NaN or runaway grids", () => {
@@ -353,7 +526,7 @@ test("label boxes never intersect each other or any visible dot at far, middle a
       // Must not overlap ANY visible dot on screen.
       for (const node of layout.nodes) {
         const pt = worldToScreen(cam, viewport, node.x, node.y);
-        const sr = Math.max(2.5, node.r * cam.zoom);
+        const sr = dotScreenRadius(node.r, cam.zoom);
         const dotBox = { x1: pt.x - sr, y1: pt.y - sr, x2: pt.x + sr, y2: pt.y + sr };
         assert.equal(
           boxesIntersect(labels[i].box, dotBox),
@@ -363,6 +536,64 @@ test("label boxes never intersect each other or any visible dot at far, middle a
       }
     }
   }
+});
+
+test("hovered or selected note always shows its full wrapped title even in a dense cluster of faded dots, and far view hides ambient labels", () => {
+  const graph = buildRealisticConstellationFixture();
+  const layout = computeMapLayout(graph);
+  const viewport = { width: 1180, height: 680 };
+  const limits = computeZoomLimits(layout.bounds, viewport);
+  const fit = fitBounds(layout.bounds, viewport, limits);
+  const measure = (text: string) => text.length * 7.2;
+
+  // 1. Far view with no hover/selection shows ZERO ambient note titles.
+  const idleVis = computeVisibility(layout, {
+    search: "",
+    topicSlug: null,
+    topicIsServerFiltered: false,
+    kind: null,
+    focus: null,
+    selectedKey: null,
+    hoveredKey: null,
+  });
+  const farLabels = placeLabels(layout, fit, viewport, idleVis, measure, { fitZoom: fit.zoom });
+  assert.equal(farLabels.length, 0, "no ambient note titles on far view");
+
+  // 2. Hovering a dense hub in Sibambo ALWAYS displays its full title (wrapped to <= 2 lines)
+  //    even at far zoom surrounded by hundreds of faded dots.
+  const hub = layout.nodes
+    .filter((n) => n.topicSlug === "sibambo")
+    .sort((a, b) => b.degree - a.degree)[0]!;
+  const hoverVis = computeVisibility(layout, {
+    search: "",
+    topicSlug: null,
+    topicIsServerFiltered: false,
+    kind: null,
+    focus: null,
+    selectedKey: null,
+    hoveredKey: hub.key,
+  });
+  const hoverLabels = placeLabels(layout, fit, viewport, hoverVis, measure, { fitZoom: fit.zoom });
+  const primary = hoverLabels.find((l) => l.nodeIndex === hub.index);
+  assert.ok(primary, "hovered dense hub must ALWAYS show its title");
+  assert.equal(primary.text, hub.title, "hovered note must show its FULL untruncated title");
+  assert.ok(primary.lines.length >= 1 && primary.lines.length <= 2);
+
+  // 3. Also test hovering an unlinked note tucked inside a dense cluster of faded dots.
+  const denseLoose = layout.nodes.find((n) => n.topicSlug === "sibambo" && n.degree === 0)!;
+  const looseVis = computeVisibility(layout, {
+    search: "",
+    topicSlug: null,
+    topicIsServerFiltered: false,
+    kind: null,
+    focus: null,
+    selectedKey: null,
+    hoveredKey: denseLoose.key,
+  });
+  const looseLabels = placeLabels(layout, fit, viewport, looseVis, measure, { fitZoom: fit.zoom });
+  const loosePrimary = looseLabels.find((l) => l.nodeIndex === denseLoose.index);
+  assert.ok(loosePrimary, "hovered loose note in dense cluster must ALWAYS show its title");
+  assert.equal(loosePrimary.text, denseLoose.title);
 });
 
 test("picking works at minimum and maximum zoom, ignores hidden nodes, and picks topic targets", () => {

@@ -4,9 +4,7 @@ import { ui2HashForPath } from "../shell/routes.js";
 import {
   createUi2Banner,
   createUi2Button,
-  createUi2Card,
   createUi2ChipGroup,
-  createUi2Disclosure,
   createUi2EmptyState,
   createUi2Field,
   createUi2LoadingSkeleton,
@@ -60,6 +58,21 @@ function asStaged(value: unknown): StagedSummary[] {
     : [];
 }
 
+/** Estimate how many topic chips fit comfortably on one non-wrapping row. */
+function computeMaxVisibleTopics(containerWidth: number, topics: readonly { name: string }[]): number {
+  if (containerWidth <= 0) return 6;
+  // Reserve room for "All topics" (~92px) + "N more topics" (~128px) + gaps.
+  let used = 236;
+  let count = 0;
+  for (let i = 0; i < topics.length; i += 1) {
+    const chipW = Math.max(76, topics[i].name.length * 7.8 + 30) + 8;
+    if (count > 0 && used + chipW > containerWidth) break;
+    used += chipW;
+    count += 1;
+  }
+  return Math.max(1, count);
+}
+
 /**
  * MP-R1-WP07 & MP-CONST-02: the Constellation destination.
  * A zoomable Canvas 2D map of accepted curated memory, a paged accessible list
@@ -69,8 +82,9 @@ function asStaged(value: unknown): StagedSummary[] {
  */
 export function createConstellationPage(deps: ConstellationPageDeps): Ui2PageHandle {
   const { doc, i18n, invoke } = deps;
+  const win = doc.defaultView;
   const root = doc.createElement("div");
-  root.className = "ui2-stack";
+  root.className = "ui2-constellation-root";
 
   let alive = true;
   let loading = true;
@@ -83,6 +97,7 @@ export function createConstellationPage(deps: ConstellationPageDeps): Ui2PageHan
   let staged: StagedSummary[] = [];
   let topic: string | null = null;
   let allTopics = false;
+  let maxTopicsVisible = 6;
   let search = "";
   let kind: CuratedKind | null = null;
   let kindOpen = false;
@@ -90,9 +105,10 @@ export function createConstellationPage(deps: ConstellationPageDeps): Ui2PageHan
   /** The item chosen in global Search, opened once the map is laid out. */
   let toOpen = deps.open?.kind === "map" ? deps.open.id : null;
   // A phone-sized window cannot read a map: start from the list there (Map stays one tap away).
-  let viewMode: ViewMode = doc.defaultView?.matchMedia?.("(max-width: 780px)").matches ? "list" : "map";
+  let viewMode: ViewMode = win?.matchMedia?.("(max-width: 780px)").matches ? "list" : "map";
   let selectedKey: string | null = null;
   let hoveredKey: string | null = null;
+  let mapFittedWhileVisible = false;
   let detail: NodeDetail | null = null;
   let detailChats: EvidenceChat[] = [];
   let detailState: "idle" | "loading" | "gone" | "error" = "idle";
@@ -115,23 +131,38 @@ export function createConstellationPage(deps: ConstellationPageDeps): Ui2PageHan
   stateHost.className = "ui2-constellation-prose";
 
   const workspaceEl = doc.createElement("div");
-  workspaceEl.className = "ui2-stack";
+  workspaceEl.className = "ui2-constellation-workspace";
   workspaceEl.hidden = true;
 
-  const controlsCard = createUi2Card(doc);
-  controlsCard.element.classList.add("ui2-constellation-controls");
+  // Slim borderless toolbar above the map at full map width.
+  const controlsBar = doc.createElement("div");
+  controlsBar.className = "ui2-constellation-controls";
   const controlsRow = doc.createElement("div");
   controlsRow.className = "ui2-constellation-controls-row";
+
   const searchFieldHost = doc.createElement("div");
-  searchFieldHost.className = "ui2-field";
+  searchFieldHost.className = "ui2-constellation-search";
+
+  const controlsEnd = doc.createElement("div");
+  controlsEnd.className = "ui2-constellation-controls-end";
+  const kindToggleHost = doc.createElement("div");
   const viewSwitchHost = doc.createElement("div");
-  controlsRow.append(searchFieldHost, viewSwitchHost);
+  controlsEnd.append(kindToggleHost, viewSwitchHost);
+  controlsRow.append(searchFieldHost, controlsEnd);
+
   const searchHintEl = doc.createElement("p");
   searchHintEl.className = "ui2-field-hint";
   searchHintEl.hidden = true;
+
   const topicChipsHost = doc.createElement("div");
-  const kindFilterHost = doc.createElement("div");
-  controlsCard.body.append(controlsRow, searchHintEl, topicChipsHost, kindFilterHost);
+  topicChipsHost.className = "ui2-constellation-topics";
+
+  const kindStripHost = doc.createElement("div");
+  kindStripHost.className = "ui2-constellation-kind-strip";
+  kindStripHost.dataset.ui2Control = "kind-filter";
+  kindStripHost.hidden = true;
+
+  controlsBar.append(controlsRow, searchHintEl, topicChipsHost, kindStripHost);
 
   const focusBarHost = doc.createElement("div");
   focusBarHost.hidden = true;
@@ -139,20 +170,21 @@ export function createConstellationPage(deps: ConstellationPageDeps): Ui2PageHan
   const layoutEl = doc.createElement("div");
   layoutEl.className = "ui2-constellation-layout";
 
-  const mainCard = createUi2Card(doc);
-  mainCard.element.classList.add("ui2-constellation-card");
-  const mapHost = doc.createElement("div");
-  const listHost = doc.createElement("div");
-  const legendEl = doc.createElement("p");
-  legendEl.className = "ui2-field-hint";
+  const stageEl = doc.createElement("div");
+  stageEl.className = "ui2-constellation-stage";
   const truncationEl = doc.createElement("p");
   truncationEl.className = "ui2-field-hint";
   truncationEl.hidden = true;
-  mainCard.body.append(truncationEl, mapHost, listHost, legendEl);
+  const mapHost = doc.createElement("div");
+  mapHost.className = "ui2-constellation-map-host";
+  const listHost = doc.createElement("div");
+  stageEl.append(truncationEl, mapHost, listHost);
 
   const asideHost = doc.createElement("div");
-  layoutEl.append(mainCard.element, asideHost);
-  workspaceEl.append(controlsCard.element, focusBarHost, layoutEl);
+  asideHost.className = "ui2-constellation-aside-host";
+  asideHost.hidden = true;
+  layoutEl.append(stageEl, asideHost);
+  workspaceEl.append(controlsBar, focusBarHost, layoutEl);
 
   const reviewHost = doc.createElement("div");
   reviewHost.className = "ui2-constellation-prose";
@@ -160,8 +192,8 @@ export function createConstellationPage(deps: ConstellationPageDeps): Ui2PageHan
 
   root.append(leadEl, reviewBannerHost, stateHost, workspaceEl, reviewHost);
 
-  // Persistent search input so typing never loses focus.
-  let searchField = createUi2Field(doc, {
+  // Persistent search input so typing never loses focus (label kept for screen readers, no tall stacked header).
+  const searchField = createUi2Field(doc, {
     label: i18n.t("constellation.find.label"),
     placeholder: i18n.t("constellation.find.placeholder"),
     type: "search",
@@ -171,6 +203,8 @@ export function createConstellationPage(deps: ConstellationPageDeps): Ui2PageHan
       applyVisibility();
     },
   });
+  const searchLabelEl = searchField.element.querySelector("label");
+  if (searchLabelEl) searchLabelEl.className = "ui2-visually-hidden";
   searchField.input.autocomplete = "off";
   searchField.input.spellcheck = false;
   searchField.input.maxLength = 64;
@@ -183,7 +217,7 @@ export function createConstellationPage(deps: ConstellationPageDeps): Ui2PageHan
     if (viewMode === "map") canvasView.focusOnNode(first.key);
     void openNode(first.key, searchField.input);
   });
-  searchFieldHost.replaceChildren(...searchField.element.childNodes);
+  searchFieldHost.append(searchField.element);
 
   // Persistent Canvas 2D map view and paged List view.
   const canvasView: CanvasMapView = createCanvasMapView({
@@ -207,6 +241,20 @@ export function createConstellationPage(deps: ConstellationPageDeps): Ui2PageHan
     onExitFocus: () => exitFocus(),
   });
   listHost.append(listView.element);
+
+  // Dynamically keep collapsed topic chips on a single non-wrapping line as width changes.
+  let topicsResizeObserver: ResizeObserver | null = null;
+  if (win && typeof win.ResizeObserver === "function") {
+    topicsResizeObserver = new win.ResizeObserver(() => {
+      if (!alive || !graph || allTopics) return;
+      const nextMax = computeMaxVisibleTopics(topicChipsHost.clientWidth, graph.topics);
+      if (nextMax !== maxTopicsVisible) {
+        maxTopicsVisible = nextMax;
+        paintTopicChips();
+      }
+    });
+    topicsResizeObserver.observe(topicChipsHost);
+  }
 
   function cancelLayoutWork(): void {
     if (layoutTimer !== null) {
@@ -319,7 +367,6 @@ export function createConstellationPage(deps: ConstellationPageDeps): Ui2PageHan
       layout = job.result();
       loading = false;
       if (selectedKey && !layout?.nodeByKey.has(selectedKey)) {
-        // Keep selection if opened from Search outside the map; otherwise clear if absent.
         if (detailState !== "loading" && !detail) closeSelection();
       }
       if (focus && !layout?.nodeByKey.has(focus.key)) {
@@ -327,17 +374,24 @@ export function createConstellationPage(deps: ConstellationPageDeps): Ui2PageHan
       }
       // Show the workspace before measuring canvas bounds so initial fit matches the real viewport.
       syncUi();
+      if (graph) {
+        maxTopicsVisible = computeMaxVisibleTopics(topicChipsHost.clientWidth, graph.topics);
+        paintTopicChips();
+      }
       if (layout) {
         canvasView.setLayout(layout, { preserveCamera: false });
         applyVisibility();
-        canvasView.fitAll(true);
+        if (viewMode === "map") {
+          canvasView.fitAll(true);
+          mapFittedWhileVisible = true;
+        } else {
+          mapFittedWhileVisible = false;
+        }
       }
 
       const wanted = toOpen;
       toOpen = null;
       if (wanted && graph && graph.nodes.length > 0) {
-        // Section 4: a note opened from global Search is centred and selected;
-        // if absent from loaded notes, the aside still opens and the map does not move.
         if (layout?.nodeByKey.has(wanted)) {
           canvasView.focusOnNode(wanted, true);
         }
@@ -399,7 +453,6 @@ export function createConstellationPage(deps: ConstellationPageDeps): Ui2PageHan
         syncUi();
         return;
       }
-      // Keep the existing loading skeleton visible until the first layout finishes (Section 4).
       startSlicedLayout(parsed, token);
     } catch {
       if (!alive || token !== loadToken) return;
@@ -428,6 +481,7 @@ export function createConstellationPage(deps: ConstellationPageDeps): Ui2PageHan
     detailChats = [];
     detailState = "idle";
     nodeToken += 1;
+    asideHost.hidden = true;
     listView.select(null);
     applyVisibility();
   }
@@ -464,8 +518,13 @@ export function createConstellationPage(deps: ConstellationPageDeps): Ui2PageHan
     listView.select(key);
     applyVisibility();
     const panel = ensureAside();
+    asideHost.hidden = false;
     if (known) panel.showLoading(known);
     panel.aside.open(opener ?? null);
+    if (viewMode === "map" && layout?.nodeByKey.has(key)) {
+      // Keep the clicked note visible without making the map jump when the aside opens.
+      canvasView.ensureNodeInView(key);
+    }
     const chats = loadEvidenceChats(invoke, { kind: "node", nodeKey: key });
     try {
       const value = await invoke<unknown>("read_constellation_node", { key });
@@ -578,6 +637,7 @@ export function createConstellationPage(deps: ConstellationPageDeps): Ui2PageHan
       return;
     }
     topicChipsHost.hidden = false;
+    topicChipsHost.dataset.expanded = String(allTopics);
     topicChipsHost.replaceChildren(
       createTopicChips({
         doc,
@@ -585,6 +645,7 @@ export function createConstellationPage(deps: ConstellationPageDeps): Ui2PageHan
         topics: graph.topics,
         active: topic,
         expanded: allTopics,
+        maxVisible: maxTopicsVisible,
         onPick: (slug) => pickTopic(slug),
         onExpand: (expanded) => {
           allTopics = expanded;
@@ -597,44 +658,57 @@ export function createConstellationPage(deps: ConstellationPageDeps): Ui2PageHan
 
   function paintKindFilter(): void {
     if (!graph || graph.nodes.length === 0) {
-      kindFilterHost.hidden = true;
-      kindFilterHost.replaceChildren();
+      kindToggleHost.hidden = true;
+      kindToggleHost.replaceChildren();
+      kindStripHost.hidden = true;
+      kindStripHost.replaceChildren();
       return;
     }
     const present = new Set<CuratedKind>(graph.nodes.map((n) => n.kind));
     const orderedKinds = KIND_ORDER.filter((k) => present.has(k));
     if (orderedKinds.length <= 1 && !kind) {
-      kindFilterHost.hidden = true;
-      kindFilterHost.replaceChildren();
+      kindToggleHost.hidden = true;
+      kindToggleHost.replaceChildren();
+      kindStripHost.hidden = true;
+      kindStripHost.replaceChildren();
       return;
     }
-    kindFilterHost.hidden = false;
+    kindToggleHost.hidden = false;
     const summaryLabel = kind
       ? i18n.t("constellation.kind.filterSummaryActive", { kind: kindLabel(i18n.t, kind) })
       : i18n.t("constellation.kind.filterSummary");
-    const chips = createUi2ChipGroup(doc, {
-      ariaLabel: i18n.t("constellation.kind.groupAria"),
-      activeId: kind ?? "",
-      items: [
-        { id: "", label: i18n.t("constellation.kind.all") },
-        ...orderedKinds.map((k) => ({ id: k, label: kindLabel(i18n.t, k) })),
-      ],
-      onChange: (id) => {
-        kind = id === "" ? null : (id as CuratedKind);
+    const toggleBtn = createUi2Button(doc, {
+      label: summaryLabel,
+      variant: "secondary",
+      size: "sm",
+      onClick: () => {
+        kindOpen = !kindOpen;
         paintKindFilter();
-        applyVisibility();
       },
     });
-    const disclosure = createUi2Disclosure(doc, {
-      summaryLabel,
-      body: chips,
-      defaultOpen: kindOpen,
-    });
-    disclosure.dataset.ui2Control = "kind-filter";
-    disclosure.addEventListener("toggle", () => {
-      kindOpen = disclosure.open;
-    });
-    kindFilterHost.replaceChildren(disclosure);
+    toggleBtn.dataset.ui2Control = "kind-filter-toggle";
+    toggleBtn.setAttribute("aria-expanded", String(kindOpen));
+    kindToggleHost.replaceChildren(toggleBtn);
+
+    kindStripHost.hidden = !kindOpen;
+    if (kindOpen) {
+      const chips = createUi2ChipGroup(doc, {
+        ariaLabel: i18n.t("constellation.kind.groupAria"),
+        activeId: kind ?? "",
+        items: [
+          { id: "", label: i18n.t("constellation.kind.all") },
+          ...orderedKinds.map((k) => ({ id: k, label: kindLabel(i18n.t, k) })),
+        ],
+        onChange: (id) => {
+          kind = id === "" ? null : (id as CuratedKind);
+          paintKindFilter();
+          applyVisibility();
+        },
+      });
+      kindStripHost.replaceChildren(chips);
+    } else {
+      kindStripHost.replaceChildren();
+    }
   }
 
   function paintFocusBar(): void {
@@ -682,9 +756,6 @@ export function createConstellationPage(deps: ConstellationPageDeps): Ui2PageHan
   }
 
   function paintFootnotes(): void {
-    legendEl.hidden = viewMode !== "map";
-    legendEl.textContent = i18n.t("constellation.legend");
-
     if (!graph) {
       truncationEl.hidden = true;
       return;
@@ -704,12 +775,17 @@ export function createConstellationPage(deps: ConstellationPageDeps): Ui2PageHan
   }
 
   function syncViewHosts(): void {
+    root.dataset.view = viewMode;
     mapHost.hidden = viewMode !== "map";
     listHost.hidden = viewMode !== "list";
     paintFootnotes();
     if (viewMode === "map") {
-      // Trigger a clean resize/paint after unhiding without resetting camera.
-      canvasView.refreshLabels();
+      if (layout && !mapFittedWhileVisible) {
+        canvasView.fitAll(true);
+        mapFittedWhileVisible = true;
+      } else {
+        canvasView.refreshLabels();
+      }
     }
   }
 
@@ -726,17 +802,18 @@ export function createConstellationPage(deps: ConstellationPageDeps): Ui2PageHan
       return;
     }
 
-    leadEl.hidden = false;
     reviewHost.hidden = true;
     paintReviewBanner();
 
     if (loading) {
+      leadEl.hidden = false;
       stateHost.hidden = false;
       workspaceEl.hidden = true;
       stateHost.replaceChildren(createUi2LoadingSkeleton(doc, i18n.t("state.loading"), i18n));
       return;
     }
     if (failed || !graph) {
+      leadEl.hidden = false;
       stateHost.hidden = false;
       workspaceEl.hidden = true;
       stateHost.replaceChildren(
@@ -751,6 +828,7 @@ export function createConstellationPage(deps: ConstellationPageDeps): Ui2PageHan
       return;
     }
     if (graph.store_empty) {
+      leadEl.hidden = false;
       stateHost.hidden = false;
       workspaceEl.hidden = true;
       stateHost.replaceChildren(
@@ -760,7 +838,6 @@ export function createConstellationPage(deps: ConstellationPageDeps): Ui2PageHan
           body: i18n.t("constellation.empty.body"),
           actionLabel: i18n.t("constellation.empty.action"),
           onAction: () => {
-            const win = doc.defaultView;
             if (win) win.location.hash = ui2HashForPath("/connections");
           },
         }),
@@ -768,6 +845,8 @@ export function createConstellationPage(deps: ConstellationPageDeps): Ui2PageHan
       return;
     }
 
+    // Live map comes first: omit verbose lead prose so the map fills the window without scrolling.
+    leadEl.hidden = true;
     stateHost.hidden = true;
     stateHost.replaceChildren();
     workspaceEl.hidden = false;
@@ -810,6 +889,8 @@ export function createConstellationPage(deps: ConstellationPageDeps): Ui2PageHan
       loadToken += 1;
       nodeToken += 1;
       cancelLayoutWork();
+      topicsResizeObserver?.disconnect();
+      topicsResizeObserver = null;
       unsubscribe();
       root.removeEventListener("keydown", onRootKeyDownCapture, true);
       reviewing?.destroy();

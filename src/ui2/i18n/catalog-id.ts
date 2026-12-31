@@ -53,6 +53,8 @@ export const ID_CATALOG: Record<Ui2TranslationKey, string> = {
   "constellation.focus.noNeighbors": "Catatan ini tidak punya tautan ke catatan lain di peta.",
   "constellation.topic.activeCount.one": "{count} catatan aktif",
   "constellation.topic.activeCount.other": "{count} catatan aktif",
+  "constellation.topic.notes.one": "{count} catatan",
+  "constellation.topic.notes.other": "{count} catatan",
   "constellation.list.label": "Item dalam memori terkuratormu",
   "constellation.list.count.one": "{count} catatan cocok",
   "constellation.list.count.other": "{count} catatan cocok",

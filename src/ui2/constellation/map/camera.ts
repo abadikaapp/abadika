@@ -25,7 +25,7 @@ export interface Point2D {
 }
 
 export const DEFAULT_MAX_ZOOM = 4.0;
-export const DEFAULT_FIT_PADDING = 56;
+export const DEFAULT_FIT_PADDING = 30;
 
 export function clampZoom(zoom: number, limits: ZoomLimits): number {
   if (!Number.isFinite(zoom)) return limits.minZoom;

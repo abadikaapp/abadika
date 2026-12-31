@@ -51,6 +51,8 @@ export const EN_CATALOG = {
   "constellation.focus.noNeighbors": "This note has no links to other notes on the map.",
   "constellation.topic.activeCount.one": "{count} active note",
   "constellation.topic.activeCount.other": "{count} active notes",
+  "constellation.topic.notes.one": "{count} note",
+  "constellation.topic.notes.other": "{count} notes",
   "constellation.list.label": "Items in your curated memory",
   "constellation.list.count.one": "{count} matching note",
   "constellation.list.count.other": "{count} matching notes",

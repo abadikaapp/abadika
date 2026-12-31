@@ -2,7 +2,7 @@ import type { Ui2I18nController } from "../i18n/index.js";
 import { createUi2Chip, createUi2ChipGroup } from "../ui-kit/index.js";
 import type { GraphTopic } from "./types.js";
 
-/** Shown before "More topics". */
+/** Default count shown before "More topics". */
 const SHORT_LIST = 8;
 
 export interface TopicChipsOptions {
@@ -12,6 +12,8 @@ export interface TopicChipsOptions {
   /** Slug of the chosen topic, or null for all. */
   active: string | null;
   expanded: boolean;
+  /** Optional cap on visible topics before "N more topics" (defaults to 8). */
+  maxVisible?: number;
   onPick(slug: string | null): void;
   onExpand(expanded: boolean): void;
 }
@@ -23,7 +25,8 @@ export interface TopicChipsOptions {
  */
 export function createTopicChips(options: TopicChipsOptions): HTMLDivElement {
   const { doc, i18n, topics, active, expanded } = options;
-  const shown = topics.filter((topic, index) => expanded || index < SHORT_LIST || topic.slug === active);
+  const limit = Math.max(1, options.maxVisible ?? SHORT_LIST);
+  const shown = topics.filter((topic, index) => expanded || index < limit || topic.slug === active);
   const group = createUi2ChipGroup(doc, {
     ariaLabel: i18n.t("mem.topics.label"),
     activeId: active ?? "",
@@ -33,10 +36,13 @@ export function createTopicChips(options: TopicChipsOptions): HTMLDivElement {
     ],
     onChange: (id) => options.onPick(id === "" ? null : id),
   });
-  if (topics.length > SHORT_LIST) {
+  if (topics.length > limit) {
+    const remaining = topics.length - shown.length;
     const more = createUi2Chip(doc, {
       id: "more",
-      label: expanded ? i18n.t("mem.topics.fewer") : i18n.t("mem.topics.more", { n: i18n.formatNumber(topics.length - shown.length) }),
+      label: expanded
+        ? i18n.t("mem.topics.fewer")
+        : i18n.t("mem.topics.more", { n: i18n.formatNumber(remaining) }),
       onClick: () => options.onExpand(!expanded),
     });
     // It opens the rest of the list; it is not a filter that can be on.
@@ -44,7 +50,7 @@ export function createTopicChips(options: TopicChipsOptions): HTMLDivElement {
     delete more.dataset.ui2Chip;
     more.dataset.ui2TopicsMore = "";
     more.setAttribute("aria-expanded", String(expanded));
-    if (expanded || topics.length > shown.length) group.append(more);
+    if (expanded || remaining > 0) group.append(more);
   }
   return group;
 }

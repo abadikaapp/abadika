@@ -1,23 +1,64 @@
 /* MP-R1-WP07 & MP-CONST-02: Constellation layout and canvas map. Tokens only; no new colours or sizes. */
+.ui2-constellation-root {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s2);
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
 .ui2-constellation-prose {
   max-width: var(--w-page);
 }
 
+.ui2-constellation-workspace {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s2);
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
+/* Slim, borderless toolbar directly above the map at full map width. */
 .ui2-constellation-controls {
-  max-width: var(--w-page);
+  display: flex;
+  flex-direction: column;
+  gap: var(--s2);
+  flex: 0 0 auto;
 }
 
 .ui2-constellation-controls-row {
   display: flex;
   flex-wrap: wrap;
-  align-items: flex-end;
-  justify-content: space-between;
-  gap: var(--s3);
+  align-items: center;
+  gap: var(--s2);
 }
 
-.ui2-constellation-controls-row > .ui2-field {
-  flex: 1 1 260px;
+.ui2-constellation-search {
+  flex: 1 1 240px;
+  max-width: 380px;
   min-width: 0;
+}
+
+.ui2-constellation-search .ui2-input {
+  min-height: var(--touch-min);
+}
+
+.ui2-constellation-controls-end {
+  display: flex;
+  align-items: center;
+  gap: var(--s2);
+  margin-left: auto;
+  flex-shrink: 0;
+}
+
+.ui2-constellation-topics:not([data-expanded="true"]) .ui2-chip-group {
+  flex-wrap: nowrap;
+  overflow: hidden;
+}
+
+.ui2-constellation-kind-strip {
+  padding-top: var(--s1);
 }
 
 .ui2-constellation-focus-bar {
@@ -26,11 +67,11 @@
   align-items: center;
   justify-content: space-between;
   gap: var(--s3);
-  padding: var(--s3) var(--s4);
-  border-radius: var(--r);
+  padding: var(--s2) var(--s3);
+  border-radius: var(--r-sm);
   border: var(--hairline) solid var(--line-strong);
   background: var(--sunken);
-  max-width: var(--w-page);
+  flex: 0 0 auto;
 }
 
 .ui2-constellation-focus-title {
@@ -50,31 +91,64 @@
 .ui2-constellation-layout {
   display: flex;
   flex-direction: column;
-  gap: var(--s4);
+  gap: var(--s3);
+  flex: 1 1 auto;
+  min-height: 0;
 }
 
-.ui2-constellation-card {
+.ui2-constellation-stage {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s2);
   min-width: 0;
+  min-height: 0;
+  flex: 1 1 auto;
+}
+
+.ui2-constellation-map-host {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
+.ui2-constellation-aside-host {
+  display: flex;
+  min-width: 0;
+  min-height: 0;
+}
+
+.ui2-constellation-aside-host:empty {
+  display: none;
 }
 
 .ui2-constellation-aside {
   max-width: none;
+  width: 100%;
+  min-height: 0;
+  overflow-y: auto;
 }
 
 @media (min-width: 1120px) {
   .ui2-constellation-layout {
     flex-direction: row;
-    align-items: flex-start;
+    align-items: stretch;
   }
 
-  .ui2-constellation-card {
+  .ui2-constellation-stage {
     flex: 1 1 0;
     min-width: 0;
   }
 
+  .ui2-constellation-aside-host {
+    flex: 0 0 auto;
+    max-height: 100%;
+  }
+
   .ui2-constellation-aside {
-    flex: 0 0 var(--w-aside);
+    width: var(--w-aside);
     max-width: var(--w-aside);
+    max-height: 100%;
   }
 }
 
@@ -149,14 +223,15 @@
   padding: var(--s0) var(--s4) var(--s3);
 }
 
-/* Zoomable Canvas 2D map viewport (MP-CONST-02) */
+/* Zoomable Canvas 2D map viewport (MP-CONST-02): single --bg surface filling the window. */
 .ui2-constellation-map {
   position: relative;
   width: 100%;
-  height: clamp(380px, 56vh, 680px);
+  flex: 1 1 auto;
+  min-height: 360px;
   overflow: hidden;
   border-radius: var(--r-sm);
-  background: var(--sunken);
+  background: var(--bg);
   border: var(--hairline) solid var(--line);
 }
 
@@ -173,18 +248,49 @@
   cursor: grabbing;
 }
 
+.ui2-constellation-map-legend {
+  position: absolute;
+  left: var(--s2);
+  bottom: var(--s2);
+  margin: var(--s0);
+  padding: var(--s0) var(--s2);
+  border-radius: var(--r-sm);
+  background: var(--bg);
+  font-size: var(--t-xs);
+  color: var(--fg-3);
+  pointer-events: none;
+  max-width: calc(100% - 196px);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 .ui2-constellation-map-controls {
   position: absolute;
   right: var(--s3);
-  bottom: var(--s3);
+  bottom: var(--s2);
   display: flex;
   align-items: center;
   gap: var(--s1);
   padding: var(--s1);
   border-radius: var(--r-sm);
-  background: var(--surface);
+  background: var(--bg);
   border: var(--hairline) solid var(--line);
-  box-shadow: var(--shadow);
+}
+
+.ui2-constellation-zoom-btn {
+  width: var(--s6);
+  height: var(--s6);
+  min-height: var(--s6);
+  padding: var(--s0);
+  font-size: var(--t-md);
+  line-height: 1;
+}
+
+.ui2-constellation-fit-btn {
+  min-height: var(--s6);
+  padding: var(--s0) var(--s2);
+  font-size: var(--t-xs);
 }
 
 .ui2-constellation-pager {
@@ -217,7 +323,17 @@
 
 @media (max-width: 780px) {
   .ui2-constellation-map {
-    height: 400px;
+    min-height: 400px;
+    height: 440px;
+    flex: 0 0 auto;
+  }
+
+  .ui2-constellation-map-legend {
+    display: none;
+  }
+
+  .ui2-constellation-search {
+    max-width: none;
   }
 
   .ui2-review-member .ui2-list-row-main {

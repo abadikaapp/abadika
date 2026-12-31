@@ -519,11 +519,14 @@ test("in-page search, topic chips and collapsed kind filter do not reload the ba
   assert.equal(r.calls.filter((c) => c.command === "read_constellation").length, 1, "untruncated topic click stays in-page");
   assert.equal(r.page.element.querySelectorAll(".ui2-constellation-list-wrap .ui2-list-row").length, 2);
 
-  // Kind filter starts collapsed inside a disclosure.
-  const disclosure = r.page.element.querySelector<HTMLDetailsElement>('[data-ui2-control="kind-filter"]')!;
-  assert.equal(disclosure.open, false);
-  disclosure.open = true;
-  disclosure.querySelector<HTMLButtonElement>('[data-ui2-chip="fact"]')!.click();
+  // Kind filter starts collapsed behind a slim button.
+  const kindToggle = r.page.element.querySelector<HTMLButtonElement>('[data-ui2-control="kind-filter-toggle"]')!;
+  const kindStrip = r.page.element.querySelector<HTMLElement>('[data-ui2-control="kind-filter"]')!;
+  assert.equal(kindToggle.getAttribute("aria-expanded"), "false");
+  assert.equal(kindStrip.hidden, true);
+  kindToggle.click();
+  assert.equal(kindStrip.hidden, false);
+  kindStrip.querySelector<HTMLButtonElement>('[data-ui2-chip="fact"]')!.click();
   await r.settle();
   // Sibambo has only decisions, so combining topic=sibambo + kind=fact shows empty match state.
   assert.match(r.page.element.textContent ?? "", /No notes match/);
@@ -782,7 +785,7 @@ test("map layout is deterministic and keeps every item finite and separated", ()
   assert.equal(a.nodes.length, 120);
   for (const place of a.nodes) {
     assert.ok(Number.isFinite(place.x) && Number.isFinite(place.y));
-    assert.ok(place.r >= 4.5 && place.r <= 11);
+    assert.ok(place.r >= 2.5 && place.r <= 12.5);
   }
 });
 

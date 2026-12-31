@@ -1,6 +1,6 @@
 import { screenToWorld, worldToScreen, type CameraState, type Viewport } from "./camera.js";
 import type { ScreenBox } from "./label-placement.js";
-import type { LayoutNode, MapLayout } from "./layout.js";
+import { dotScreenRadius, type LayoutNode, type MapLayout } from "./layout.js";
 
 export interface PickIndex {
   readonly minX: number;
@@ -71,8 +71,8 @@ export function pickNodeAtScreen(
 ): LayoutNode | null {
   if (layout.nodes.length === 0 || camera.zoom <= 0) return null;
   const world = screenToWorld(camera, viewport, sx, sy);
-  // Generous screen hit target (at least 12px) plus max dot radius.
-  const maxHitWorld = Math.max(12, 11 * camera.zoom + 4) / camera.zoom;
+  const maxScreenHit = Math.max(12, dotScreenRadius(12, camera.zoom) + 4);
+  const maxHitWorld = maxScreenHit / camera.zoom;
   const cellSpan = Math.ceil(maxHitWorld / index.cellSize);
 
   let best: LayoutNode | null = null;
@@ -85,7 +85,7 @@ export function pickNodeAtScreen(
     const dx = pt.x - sx;
     const dy = pt.y - sy;
     const d2 = dx * dx + dy * dy;
-    const hitScreenR = Math.max(12, node.r * camera.zoom + 4);
+    const hitScreenR = Math.max(11, dotScreenRadius(node.r, camera.zoom) + 4);
     if (d2 > hitScreenR * hitScreenR) return;
     if (
       best === null ||
@@ -99,7 +99,6 @@ export function pickNodeAtScreen(
     }
   };
 
-  // When zoomed far out, probing dozens of grid cells is slower than a flat scan.
   if (cellSpan <= 3) {
     const cx = Math.floor((world.x - index.minX) / index.cellSize);
     const cy = Math.floor((world.y - index.minY) / index.cellSize);

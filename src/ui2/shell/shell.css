@@ -208,9 +208,13 @@
   outline: none;
 }
 
-/* Owner decision (2026-12-25): Constellation alone uses the full content width. */
+/* Owner decision (2026-12-25): Constellation alone uses the full content width and viewport height. */
 .ui2-shell-view-wide {
   max-width: none;
+  padding: var(--s3) var(--s4);
+  gap: var(--s2);
+  flex: 1 1 auto;
+  min-height: 0;
 }
 
 .ui2-shell-placeholder {
