@@ -6,6 +6,9 @@ The project follows Semantic Versioning. The browser extension has an independen
 
 ## Unreleased
 
+- Web access no longer needs Tailscale installed: choose **Built in** and Abadika downloads a small checked helper once, then guides the Tailscale sign-in. Your existing Tailscale app keeps working; the two ways have different addresses.
+- With an owner password, web apps stay signed in after Lock (until 7 days unused, or 30 days after you allowed them). **Sign out all** ends every sign-in.
+- Abadika warns when Cloudflare WARP may block web apps (DNS-only mode is fine).
 - Local sharing comes back after unlock when you left it on. Web access stays off until you start it.
 - The idle lock is a setting: 30 minutes (default), 1 hour, 4 hours or never. The PC going to sleep always locks.
 - **Open folder** in Connections shows the browser extension's folder, with the steps to load it.

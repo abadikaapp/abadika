@@ -4,12 +4,13 @@ The Gemini app can read your Abadika **curated memory** (topics, notes, links an
 
 ## Before you start
 
-- Abadika is unlocked, **Sharing** is on, and Connections > Advanced shows **Ready** (Tailscale with MagicDNS, HTTPS certificates and Funnel).
+- Abadika is unlocked and **Sharing** is on.
+- A way to connect, as described in [the Claude guide](remote-claude-custom-connector.en.md#before-you-start): **Built in** (nothing to install) or your **Tailscale app**. With Cloudflare WARP, use 1.1.1.1 (DNS only) or turn it off.
 - Your Google account shows MCP connectors (Connected Apps). If it does not, Google has not enabled the feature for the account, and Abadika cannot change that.
 
 ## Steps
 
-1. In Abadika, open **Connections > Advanced**, tick the consent box and press **Start remote access**.
+1. In Abadika, open **Connections > Advanced**, tick the consent box and press **Start remote access**. With **Built in**, follow the steps shown until the public address is checked.
 2. Under **Add a web app**, give it a name, choose **Gemini** and press **Create sign-in**. Copy the **Server address**, **App ID** and **Secret**; the secret is shown only once.
 3. Abadika opens **Choose chats to keep private**. Every chat starts switched on; switch off the ones Gemini must not read, press **Review**, then **Allow and continue**. The private list is shared by every web app you add this way. A ChatGPT connection is separate and stays chat by chat. AI apps on your own computer can still read private chats.
 4. In the Gemini app, add an MCP connector, choose the **pre-registered client** option, and paste the server address, App ID (Client ID) and Secret (Client Secret). Connect.
@@ -20,4 +21,6 @@ The return address Gemini uses must look like `https://oauth-redirect.googleuser
 
 ## After Lock
 
-Lock signs every app out, and Gemini then needs its connect step again (see [`MP-R1-WP09-gemini-reconnect-T11.md`](../qualification/MP-R1-WP09-gemini-reconnect-T11.md)). Unlock, start remote access, reconnect in Gemini and allow the sign-in from the notification.
+Lock closes the public address at once. With an owner password, Gemini stays signed in: unlock, start remote access, and carry on, until it has not been used for 7 days or 30 days have passed since you allowed it. If Gemini still asks to connect again, connect and allow the sign-in from the notification.
+
+**Sign out all**, revoking the app, changing your password or restoring a backup ends the sign-in.

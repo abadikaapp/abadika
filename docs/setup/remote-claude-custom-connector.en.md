@@ -5,13 +5,15 @@ Claude on the web can read your Abadika **curated memory** (topics, notes, links
 ## Before you start
 
 - Abadika is unlocked and **Sharing** is on (Connections).
-- Tailscale is installed, connected and signed in. MagicDNS, HTTPS certificates and Funnel are allowed for your network. Connections > Advanced shows **Ready** after **Check again**.
+- A Tailscale account (free is enough). You do not have to install Tailscale: choose **Built in** in Connections > Advanced, and Abadika downloads a small helper once (about 23 MB, from this project's GitHub releases) and checks it before running it. An owner password is needed, because the connection's keys are only stored encrypted.
+- If you already use the Tailscale app, you can keep it (**Tailscale app**): connected, signed in, with MagicDNS, HTTPS certificates and Funnel allowed, and **Ready** after **Check again**. The two ways have different web addresses, so after switching add the new address in each web app again.
+- If you use Cloudflare WARP, set it to **1.1.1.1 (DNS only)** or turn it off. With WARP carrying your traffic, web apps may not reach your computer; Abadika warns you.
 - Your Claude plan can add custom connectors.
 
 ## Steps
 
 1. In Abadika, open **Connections > Advanced: let Claude and Gemini reach your memory**.
-2. Tick the consent box and press **Start remote access**.
+2. Tick the consent box and press **Start remote access**. With **Built in**, follow the steps on the page: **Sign in with Tailscale** in your browser, turn on HTTPS certificates and Funnel if Tailscale asks, and wait while the public address is checked (the first time can take a few minutes).
 3. Under **Add a web app**, give it a name you will recognise (this name is the only thing shown when it asks to sign in), choose **Claude** and press **Create sign-in**. Leave **Sign in without a secret** off unless Claude refuses the secret.
 4. Copy the **Server address**, **App ID** and **Secret**. The secret is shown only once.
 5. Abadika opens **Choose chats to keep private**. Every chat starts switched on; switch off the ones this app must not read, press **Review**, then **Allow and continue**. Nothing is readable until you do. If you closed the screen, press **Finish setup** next to the app under **Web apps with access**.
@@ -40,4 +42,8 @@ A web app you added before this setting keeps the chats you allowed one by one u
 
 ## Stopping and locking
 
-Stop remote access, turn off Sharing or lock Abadika, and the public address closes and every app is signed out. After you start again, Claude asks to sign in once more and you allow it. Revoke an app under **Web apps with access** to remove it for good.
+Stop remote access, turn off Sharing or lock Abadika, and the public address closes at once and nothing is served.
+
+With an owner password, you stay signed in: after you unlock and start remote access again, Claude carries on without a new sign-in, until it has not been used for 7 days or 30 days have passed since you allowed it. Without a password, every app has to sign in again.
+
+To end sign-ins now, press **Sign out all** (every web app, and the built-in Tailscale connection), or revoke one app under **Web apps with access**. Changing your password or restoring a backup also signs everyone out.
