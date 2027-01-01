@@ -45,3 +45,17 @@ from a phone.
 Proposed: the second, with a fixed maximum age and the existing revoke. It is a change to T11 and needs the
 owner's explicit yes. It is independent of Decision 1, except that it is pointless with an address that
 changes.
+
+## Owner request (2027-01-01): keep Tailscale and exclude it from WARP with one button
+
+If excluding Tailscale from WARP works, Abadika offers a button that does it for a WARP user in one click.
+For WP40; no product code here. Proposed shape, to be settled by the planner:
+
+- Abadika detects WARP itself (`warp-cli status`) instead of asking the user which VPN they use.
+- The button says in plain words that Tailscale traffic will leave outside WARP, runs only after that
+  click, and has an undo that removes only the entries Abadika added.
+- A fixed, validated `warp-cli` path and fixed arguments, as for the Tailscale CLI (T14). No shell.
+- `warp-cli` marks split-tunnel commands "Consumer only". A WARP managed by an organisation is shown as
+  not changeable.
+- Not yet known: whether the ranges are enough, whether a host entry is needed, whether administrator
+  rights are needed, and whether Tailscale's relay addresses must be excluded too.
