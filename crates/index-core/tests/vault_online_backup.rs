@@ -51,6 +51,21 @@ fn online_snapshot_restores_cross_store_synthetic_capture_and_state() {
         1
     );
     let _document_index = archive.open_document_index().unwrap();
+    // A web sign-in kept at backup time.
+    let sign_in = abadika_state::RemoteRefresh {
+        client_id: "client:v1:cloud:cs:1111111111111111111111111111111111111111".into(),
+        class: "claude".into(),
+        resource: "https://machine.example-tailnet.ts.net/mcp".into(),
+        family: "0000000000000001".into(),
+        used: false,
+        approved_at: 1,
+        last_used_at: 1,
+        expires_at: u64::MAX,
+    };
+    let sign_in_hash = "a".repeat(64);
+    state
+        .put_remote_refresh(1, &[(sign_in_hash.clone(), sign_in)])
+        .unwrap();
     let backup = home.path().join("portable-bundle");
     // Scope a second crypto handle to ensure the coordinator can recover
     // independently of the writer's ownership of its in-memory DEK.
@@ -97,6 +112,13 @@ fn online_snapshot_restores_cross_store_synthetic_capture_and_state() {
     );
     assert_eq!(loaded.summary.snapshot_count, 1);
     let restored_state = restored_archive.open_state_store().unwrap();
+    assert!(
+        restored_state
+            .remote_refresh(&sign_in_hash)
+            .unwrap()
+            .is_none(),
+        "a restore must not bring a web sign-in back"
+    );
     let restored_index = restored_archive.open_index_store().unwrap();
     assert_eq!(
         restored_index

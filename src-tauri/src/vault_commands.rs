@@ -171,6 +171,9 @@ pub(super) async fn change_password(
     let current = Zeroizing::new(current_password);
     let new = Zeroizing::new(new_password);
     let lease = super::begin_unlocked(&state)?;
+    // MP-ADR-018 Amendment 3: a password change ends every web sign-in. Done
+    // first, so a change can never leave an old sign-in behind.
+    super::cloud_gateway::forget_sign_ins(&state, lease).await?;
     let security = state.security.clone();
     let owner_unlock_gate = state.owner_unlock_gate.clone();
     // An older, unencrypted profile has only the password check.

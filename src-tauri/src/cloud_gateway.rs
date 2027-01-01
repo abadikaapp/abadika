@@ -555,6 +555,29 @@ pub(super) async fn list_cloud_clients(
         .collect())
 }
 
+/// MP-ADR-018 Amendment 3: every web app has to sign in again. Kept sign-ins
+/// are deleted, and the tokens in memory with them.
+pub(super) async fn forget_sign_ins(state: &AppState, lease: UnlockLease) -> Result<(), String> {
+    let core = current_oauth(state);
+    super::mcp_commands::with_owner_authority(state, lease, move |authority, _| {
+        // Memory first: nothing issued before this stays usable.
+        if let Some(core) = &core {
+            core.revoke_all();
+        }
+        authority
+            .forget_remote_sign_ins()
+            .map(drop)
+            .map_err(|_| "MP_GATEWAY_CLIENT:Could not sign out web apps".to_owned())
+    })
+    .await
+}
+
+#[tauri::command]
+pub(super) async fn sign_out_web_apps(state: State<'_, AppState>) -> Result<(), String> {
+    let lease = begin_unlocked(&state)?;
+    forget_sign_ins(&state, lease).await
+}
+
 /// Terminal revoke: the registration, and every token, code and pending
 /// sign-in it holds, end at once.
 #[tauri::command]

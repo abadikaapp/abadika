@@ -381,6 +381,7 @@ impl VaultOnlineBackup {
         }
         verify_coherent_snapshot(gate, lease, &vault, &staged)?;
         VaultCaptureStore::mark_restored_import_jobs(&staged, &vault, gate, lease)?;
+        forget_restored_sign_ins(gate, lease, &vault, &staged)?;
         checkpoint(OnlineCheckpoint::RestoreVerified)?;
         gate.validate_lease(lease)
             .map_err(|_| IndexError::Revoked)?;
@@ -400,6 +401,24 @@ impl VaultOnlineBackup {
         checkpoint(OnlineCheckpoint::RestorePublished)?;
         Ok(meta)
     }
+}
+
+/// MP-ADR-018 Amendment 3: a backup never brings a web sign-in back.
+fn forget_restored_sign_ins(
+    gate: &SecurityGate,
+    lease: UnlockLease,
+    vault: &CryptoVault,
+    staged: &Path,
+) -> Result<()> {
+    let derived = vault
+        .derived_key(gate, lease, b"state/sqlcipher/v1")
+        .map_err(|_| IndexError::Revoked)?;
+    let mut raw = [0u8; 32];
+    raw.copy_from_slice(derived.as_ref());
+    let state = StateStore::open_encrypted(staged.join("state.sqlite3"), raw, gate, lease);
+    raw.zeroize();
+    state?.forget_remote_sign_ins()?;
+    Ok(())
 }
 
 fn snapshot_sqlcipher(

@@ -2153,6 +2153,7 @@ fn main() {
             cloud_gateway::register_cloud_client,
             cloud_gateway::list_cloud_clients,
             cloud_gateway::revoke_cloud_client,
+            cloud_gateway::sign_out_web_apps,
             cloud_gateway::reset_cloud_client_pause,
             cloud_gateway::list_cloud_sign_ins,
             cloud_gateway::approve_cloud_sign_in,
