@@ -9,6 +9,10 @@
 //! pending sign-in. Starting again needs fresh consent. Registrations persist.
 use super::{begin_unlocked, finish_unlocked, legacy_archive, owner_vault, AppState};
 use crate::hosted_tunnel::{self, ContainedFunnel, FunnelCleanup};
+use crate::public_check::{self, Attempts, Reach};
+use crate::warp_guard::{self, GuardChange, WarpGuard, WarpState};
+use crate::web_access;
+use crate::web_tunnel::{Phase, Start, WebTunnel};
 use abadika_integration::cloud_transport::{
     CloudGatewayConfig, CloudGatewayServer, OwnerConsent, CLOUD_GATEWAY_PORT,
 };
@@ -22,8 +26,9 @@ use abadika_integration::ClientAuthority;
 use serde::Serialize;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use tauri::State;
+use zeroize::Zeroizing;
 
 /// Also the tick of the Allow/Deny sign-in notices, so it must stay well
 /// under the short consent window some apps (Gemini) allow.
@@ -64,6 +69,46 @@ fn wait_for_cleanups() -> bool {
     *pending == 0
 }
 
+/// How often the health thread reads WARP and retries a failing self-test.
+const HEALTH_INTERVAL: Duration = Duration::from_secs(5);
+
+/// Bytes of the helper received by the download in progress.
+static DOWNLOADED: AtomicU64 = AtomicU64::new(0);
+/// Why the last built-in session ended, for the setup page.
+static LAST_PROBLEM: Mutex<Option<&'static str>> = Mutex::new(None);
+
+fn set_problem(problem: Option<&'static str>) {
+    *LAST_PROBLEM.lock().unwrap_or_else(|e| e.into_inner()) = problem;
+}
+
+/// The two ways the loopback listener gets a public name.
+enum Tunnel {
+    /// The owner's installed Tailscale app (`tailscale funnel`).
+    External(ContainedFunnel),
+    /// The helper Abadika downloads and runs itself.
+    BuiltIn(WebTunnel),
+}
+
+impl Tunnel {
+    fn running(&mut self) -> bool {
+        match self {
+            Self::External(funnel) => funnel.running(),
+            Self::BuiltIn(helper) => helper.running(),
+        }
+    }
+
+    /// Ends public traffic now; what is left runs off the calling thread.
+    fn shut(self) -> Option<FunnelCleanup> {
+        match self {
+            Self::External(funnel) => Some(funnel.stop_for_cleanup()),
+            Self::BuiltIn(helper) => {
+                drop(helper);
+                None
+            }
+        }
+    }
+}
+
 /// Stops a listener and a Funnel process that never became a session.
 fn discard(server: CloudGatewayServer, funnel: ContainedFunnel) {
     let cleanup = funnel.stop_for_cleanup();
@@ -84,9 +129,16 @@ fn local_mcp_matches(state: &AppState, turn: &StoreTurn) -> bool {
 
 /// One running gateway session: the cloud listener and the Funnel process.
 pub(crate) struct GatewaySession {
-    server: CloudGatewayServer,
-    funnel: ContainedFunnel,
-    host: GatewayHost,
+    /// `None` while the built-in tunnel is still signing in.
+    server: Option<CloudGatewayServer>,
+    tunnel: Tunnel,
+    host: Option<GatewayHost>,
+    /// The built-in helper's per-start secret.
+    helper_secret: Option<Zeroizing<String>>,
+    /// Result of the public self-test, and the WARP warning, both written by
+    /// the health thread.
+    reach: Reach,
+    warp_warning: bool,
     session_id: u64,
     /// The local MCP listener's turn this session shares (T11).
     turn: StoreTurn,
@@ -103,6 +155,15 @@ pub(super) struct GatewayStatus {
     /// Moves when the app list (facts, paused, registrations) may have
     /// changed; the page reloads the list only then. Only movement matters.
     changes: u64,
+    /// `builtin` or `external` while running.
+    path: Option<&'static str>,
+    /// `starting`, `sign_in`, `need_https`, `need_funnel`, `preparing`,
+    /// `ready` or `unreachable`.
+    stage: Option<&'static str>,
+    /// WARP carries this computer's traffic: web apps may not get through.
+    warp_warning: bool,
+    /// Stable `MP_WEB_*` code of the last failed built-in start.
+    problem: Option<&'static str>,
 }
 
 #[derive(Serialize)]
@@ -144,6 +205,51 @@ fn stopped() -> GatewayStatus {
         address: None,
         waiting: 0,
         changes: 0,
+        path: None,
+        stage: None,
+        warp_warning: false,
+        problem: *LAST_PROBLEM.lock().unwrap_or_else(|e| e.into_inner()),
+    }
+}
+
+fn status_of(state: &AppState, session: &GatewaySession) -> GatewayStatus {
+    let (waiting, changes) = session.server.as_ref().map_or((0, 0), |server| {
+        let oauth = server.oauth();
+        (
+            oauth
+                .pending_requests(&state.security)
+                .map(|list| list.len())
+                .unwrap_or(0),
+            oauth.changes(),
+        )
+    });
+    let reached = match session.reach {
+        Reach::Preparing => "preparing",
+        Reach::Passed => "ready",
+        Reach::Unreachable => "unreachable",
+    };
+    let (path, stage) = match &session.tunnel {
+        Tunnel::External(_) => ("external", reached),
+        Tunnel::BuiltIn(helper) => (
+            "builtin",
+            match helper.phase() {
+                Phase::SignIn(_) => "sign_in",
+                Phase::Need { what: "https", .. } => "need_https",
+                Phase::Need { .. } => "need_funnel",
+                Phase::Running(_) if session.server.is_some() => reached,
+                _ => "starting",
+            },
+        ),
+    };
+    GatewayStatus {
+        running: true,
+        address: session.host.as_ref().map(GatewayHost::resource),
+        waiting,
+        changes: changes.wrapping_add(APP_LIST_CHANGES.load(Ordering::Acquire)),
+        path: Some(path),
+        stage: Some(stage),
+        warp_warning: session.warp_warning,
+        problem: None,
     }
 }
 
@@ -204,17 +310,21 @@ fn stop_session(state: &AppState, expected: Option<u64>) {
     let Some(session) = session else {
         return;
     };
-    let GatewaySession { server, funnel, .. } = session;
-    // Funnel first (no new public traffic), keeping its marker until our
+    let GatewaySession { server, tunnel, .. } = session;
+    // Tunnel first (no new public traffic), keeping a Funnel marker until our
     // entry is removed, then the listener, then every token.
-    let cleanup = funnel.stop_for_cleanup();
-    server.stop();
+    let cleanup = tunnel.shut();
+    if let Some(server) = server {
+        server.stop();
+    }
     if let Some(core) = current_oauth(state) {
         core.revoke_all();
     }
     // Whether a killed foreground Funnel removes its own entry is not
     // documented, so remove it explicitly, off the calling thread.
-    spawn_cleanup(cleanup);
+    if let Some(cleanup) = cleanup {
+        spawn_cleanup(cleanup);
+    }
 }
 
 /// Stops the session when either half dies, without any UI polling.
@@ -227,25 +337,128 @@ fn watch_session(state: AppState, session_id: u64) {
     });
 }
 
+/// Runs `with` on this session, if it is still the current one.
+fn with_session<T>(
+    state: &AppState,
+    session_id: u64,
+    with: impl FnOnce(&mut GatewaySession) -> T,
+) -> Option<T> {
+    let mut slot = state.gateway.lock().unwrap_or_else(|e| e.into_inner());
+    slot.as_mut()
+        .filter(|session| session.session_id == session_id)
+        .map(with)
+}
+
+/// Reads WARP and tries the public address. Its own thread: both can take
+/// seconds, and the sign-in notices must not wait for them.
+fn health_session(state: AppState, session_id: u64) {
+    std::thread::spawn(move || {
+        let mut guard = WarpGuard::default();
+        let mut attempts = Attempts::default();
+        let mut carried = false;
+        let mut passed = false;
+        let mut reach = Reach::Preparing;
+        let mut last: Option<Instant> = None;
+        loop {
+            std::thread::sleep(WATCH_INTERVAL);
+            let Some(host) = with_session(&state, session_id, |s| {
+                s.server.as_ref().and(s.host.clone())
+            }) else {
+                break;
+            };
+            if last.is_some_and(|at| at.elapsed() < HEALTH_INTERVAL) {
+                continue;
+            }
+            let warp = warp_guard::read_warp();
+            let carrying = warp == WarpState::Carrying;
+            // WARP changed what leaves this computer: prove it again.
+            if carrying != carried {
+                passed = false;
+                attempts = Attempts::default();
+                carried = carrying;
+            }
+            if !passed {
+                if let Some(host) = &host {
+                    passed = public_check::probe(host.as_str());
+                    reach = attempts.record(passed, Instant::now());
+                }
+            }
+            if guard.observe(true, warp, passed) == GuardChange::Raised {
+                warp_guard::notify();
+            }
+            let warning = guard.warning();
+            if with_session(&state, session_id, |s| {
+                s.reach = reach;
+                s.warp_warning = warning;
+            })
+            .is_none()
+            {
+                break;
+            }
+            last = Some(Instant::now());
+        }
+    });
+}
+
+/// The built-in tunnel has its name: open the loopback listener for it.
+fn serve_built_in(
+    state: &AppState,
+    session_id: u64,
+    name: &str,
+    turn: &StoreTurn,
+) -> Result<(), &'static str> {
+    let host = GatewayHost::parse(name).map_err(|_| "MP_WEB_HELPER_FAILED")?;
+    let secret = with_session(state, session_id, |s| s.helper_secret.clone())
+        .flatten()
+        .ok_or("MP_WEB_HELPER_FAILED")?;
+    let server =
+        tauri::async_runtime::block_on(start_server(state, &host, turn.clone(), Some(secret)))
+            .map_err(|_| "MP_WEB_GATEWAY")?;
+    let installed = with_session(state, session_id, |s| {
+        s.server = Some(server);
+        s.host = Some(host);
+    });
+    installed.ok_or("MP_WEB_GATEWAY")
+}
+
 fn watch_loop(state: &AppState, session_id: u64, notices: &mut crate::sign_in_notice::Notices) {
     loop {
         std::thread::sleep(WATCH_INTERVAL);
         // Clone the turn under the gateway lock, then check `mcp` without it
         // (never hold both here: the start path takes `mcp` then `gateway`).
-        let (dead, turn) = {
-            let mut slot = state.gateway.lock().unwrap_or_else(|e| e.into_inner());
-            match slot.as_mut() {
-                Some(session) if session.session_id == session_id => (
-                    !session.server.is_active() || !session.funnel.running(),
-                    session.turn.clone(),
-                ),
-                _ => break,
-            }
+        let Some((dead, turn, waiting_name)) = with_session(state, session_id, |session| {
+            let name = match &session.tunnel {
+                Tunnel::BuiltIn(helper) => {
+                    if let Phase::Failed(code) = helper.phase() {
+                        set_problem(Some(code));
+                    }
+                    match helper.phase() {
+                        Phase::Running(name) if session.server.is_none() => Some(name),
+                        _ => None,
+                    }
+                }
+                Tunnel::External(_) => None,
+            };
+            let closed = session.server.as_ref().is_some_and(|s| !s.is_active());
+            (
+                closed || !session.tunnel.running(),
+                session.turn.clone(),
+                name,
+            )
+        }) else {
+            break;
         };
         let dead = dead || !local_mcp_matches(state, &turn);
         if dead || state.security.status().locked {
             stop_session(state, Some(session_id));
             break;
+        }
+        if let Some(name) = waiting_name {
+            if let Err(code) = serve_built_in(state, session_id, &name, &turn) {
+                set_problem(Some(code));
+                stop_session(state, Some(session_id));
+                break;
+            }
         }
         if let Some(core) = current_oauth(state) {
             notices.tick(state, &core);
@@ -262,28 +475,14 @@ pub(super) fn get_cloud_gateway_status(state: State<'_, AppState>) -> GatewaySta
     let Some(session) = slot.as_mut() else {
         return stopped();
     };
-    if !session.server.is_active() || !session.funnel.running() {
+    let closed = session.server.as_ref().is_some_and(|s| !s.is_active());
+    if closed || !session.tunnel.running() {
         let id = session.session_id;
         drop(slot);
         stop_session(&state, Some(id));
         return stopped();
     }
-    let waiting = session
-        .server
-        .oauth()
-        .pending_requests(&state.security)
-        .map(|list| list.len())
-        .unwrap_or(0);
-    GatewayStatus {
-        running: true,
-        address: Some(session.host.resource()),
-        waiting,
-        changes: session
-            .server
-            .oauth()
-            .changes()
-            .wrapping_add(APP_LIST_CHANGES.load(Ordering::Acquire)),
-    }
+    status_of(&state, session)
 }
 
 /// Reads the Tailscale prerequisites (installed, signed in, MagicDNS, HTTPS,
@@ -318,11 +517,203 @@ pub(super) async fn check_cloud_gateway_setup(
     })
 }
 
+async fn start_server(
+    state: &AppState,
+    host: &GatewayHost,
+    turn: StoreTurn,
+    helper_secret: Option<Zeroizing<String>>,
+) -> Result<CloudGatewayServer, String> {
+    let oauth = oauth_for(state, host);
+    let consent =
+        OwnerConsent::given(&state.security).map_err(|_| "MP_LOCKED:Locked".to_owned())?;
+    let config = CloudGatewayConfig {
+        helper_secret,
+        ..CloudGatewayConfig::default()
+    };
+    if let Some(vault) = owner_vault(state) {
+        CloudGatewayServer::start_vault(vault, state.security.clone(), oauth, consent, turn, config)
+            .await
+    } else {
+        CloudGatewayServer::start_legacy(
+            legacy_archive(state)?,
+            state.state_path.clone(),
+            state.index_path.clone(),
+            state.security.clone(),
+            oauth,
+            consent,
+            turn,
+            config,
+        )
+        .await
+    }
+    .map_err(|_| "MP_GATEWAY_BIND:The remote access port is unavailable".to_owned())
+}
+
+/// 32 random bytes as hex.
+fn helper_secret() -> Result<Zeroizing<String>, String> {
+    let mut raw = Zeroizing::new([0u8; 32]);
+    getrandom::fill(raw.as_mut_slice()).map_err(|_| "MP_WEB_HELPER_START:No entropy".to_owned())?;
+    Ok(Zeroizing::new(
+        raw.iter().map(|b| format!("{b:02x}")).collect(),
+    ))
+}
+
+/// Downloads the helper if needed and starts it. The gateway follows once the
+/// helper reports its public name.
+async fn start_built_in(
+    state: &AppState,
+    lease: abadika_security::UnlockLease,
+    turn: StoreTurn,
+) -> Result<GatewayStatus, String> {
+    set_problem(None);
+    // The tunnel's keys are only ever kept encrypted.
+    let saved = super::mcp_commands::with_owner_authority(state, lease, |authority, _| {
+        if !authority.keeps_remote_sign_ins() {
+            return Err("MP_WEB_NEEDS_PASSWORD:Set an owner password first".to_owned());
+        }
+        authority
+            .remote_node_state()
+            .map_err(|_| "MP_WEB_STATE:Cannot read the saved connection".to_owned())
+    })
+    .await?;
+    let dir = data_dir(state);
+    let exe = tauri::async_runtime::spawn_blocking({
+        let dir = dir.clone();
+        move || {
+            DOWNLOADED.store(0, Ordering::Release);
+            web_access::download(&dir, &mut |received| {
+                DOWNLOADED.store(received, Ordering::Release);
+            })
+        }
+    })
+    .await
+    .map_err(|_| "MP_WEB_HELPER_START:Download stopped".to_owned())?
+    .map_err(|problem| format!("{}:Download failed", problem.code()))?;
+    state
+        .security
+        .validate_lease(lease)
+        .map_err(super::security_error)?;
+
+    let secret = helper_secret()?;
+    let (security, vault, path) = (
+        state.security.clone(),
+        owner_vault(state),
+        state.state_path.clone(),
+    );
+    let mut store = None;
+    let persist = Box::new(move |key: &str, value: Option<&str>| {
+        if security.validate_lease(lease).is_err() {
+            return false;
+        }
+        if store.is_none() {
+            store = super::open_owner_state(&vault, &path).ok();
+        }
+        store
+            .as_ref()
+            .is_some_and(|store| store.set_remote_node_value(key, value).is_ok())
+    });
+    let helper = WebTunnel::start(
+        &dir,
+        &exe,
+        &Start {
+            target_port: CLOUD_GATEWAY_PORT,
+            secret: &secret,
+            state_dir: &dir.join("web-access").join("node"),
+            state: &saved,
+        },
+        persist,
+    )
+    .map_err(|code| format!("{code}:Could not start the helper"))?;
+    finish_unlocked(state, lease)?;
+
+    let session_id = state.gateway_sessions.fetch_add(1, Ordering::AcqRel) + 1;
+    let status = {
+        let mcp = state.mcp.lock().unwrap_or_else(|e| e.into_inner());
+        if !mcp
+            .as_ref()
+            .is_some_and(|local| local.is_active() && local.store_turn().same(&turn))
+        {
+            return Err("MP_GATEWAY_LOCAL:Start local MCP first".into());
+        }
+        let mut slot = state.gateway.lock().unwrap_or_else(|e| e.into_inner());
+        if slot.is_some() {
+            return Err("MP_GATEWAY_ACTIVE:Remote access is already on".into());
+        }
+        let session = GatewaySession {
+            server: None,
+            tunnel: Tunnel::BuiltIn(helper),
+            host: None,
+            helper_secret: Some(secret),
+            reach: Reach::Preparing,
+            warp_warning: false,
+            session_id,
+            turn,
+        };
+        let status = status_of(state, &session);
+        *slot = Some(session);
+        status
+    };
+    watch_session(state.clone(), session_id);
+    health_session(state.clone(), session_id);
+    Ok(status)
+}
+
+#[derive(Serialize)]
+pub(super) struct WebDownload {
+    received: u64,
+    total: u64,
+    source: &'static str,
+    installed: bool,
+}
+
+/// Size, source and progress of the one download the built-in path needs.
+#[tauri::command]
+pub(super) fn get_web_access_download(state: State<'_, AppState>) -> WebDownload {
+    let file = web_access::helper_file(&data_dir(&state), web_access::PIN);
+    WebDownload {
+        received: DOWNLOADED.load(Ordering::Acquire),
+        total: web_access::HELPER_SIZE,
+        source: "github.com/abadikaapp/abadika",
+        installed: file.is_file(),
+    }
+}
+
+/// Opens the Tailscale page the helper is waiting on (sign-in, HTTPS or
+/// Funnel). The link itself never leaves this process (T15).
+#[tauri::command]
+pub(super) fn open_web_access_page(state: State<'_, AppState>) -> Result<(), String> {
+    begin_unlocked(&state)?;
+    let url = {
+        let slot = state.gateway.lock().unwrap_or_else(|e| e.into_inner());
+        match slot.as_ref().map(|session| &session.tunnel) {
+            Some(Tunnel::BuiltIn(helper)) => match helper.phase() {
+                Phase::SignIn(url) => Some(url),
+                Phase::Need { url, .. } => Some(Zeroizing::new(url)),
+                _ => None,
+            },
+            _ => None,
+        }
+    };
+    let url = url.ok_or_else(|| "MP_WEB_NOTHING_TO_OPEN:Nothing to open".to_owned())?;
+    let url =
+        tauri::Url::parse(&url).map_err(|_| "MP_WEB_NOTHING_TO_OPEN:Nothing to open".to_owned())?;
+    crate::startup::open_outside(&url);
+    Ok(())
+}
+
+/// Takes this computer off the built-in tunnel: the next start signs in again.
+#[tauri::command]
+pub(super) async fn disconnect_web_tailscale(state: State<'_, AppState>) -> Result<(), String> {
+    let lease = begin_unlocked(&state)?;
+    forget_node(&state, lease).await
+}
+
 /// Starts the gateway after the owner's explicit consent for this session.
 #[tauri::command]
 pub(super) async fn start_cloud_gateway(
     state: State<'_, AppState>,
     acknowledged_public_access: bool,
+    built_in: Option<bool>,
 ) -> Result<GatewayStatus, String> {
     let lease = begin_unlocked(&state)?;
     if !acknowledged_public_access {
@@ -345,6 +736,11 @@ pub(super) async fn start_cloud_gateway(
         .as_ref()
         .map(|server| server.store_turn())
         .ok_or_else(|| "MP_GATEWAY_LOCAL:Start local MCP first".to_owned())?;
+
+    if built_in == Some(true) {
+        return start_built_in(&state, lease, turn).await;
+    }
+    set_problem(None);
 
     let host = tauri::async_runtime::spawn_blocking(|| -> Result<GatewayHost, FunnelProblem> {
         // A previous session's `off` must finish before we check the port
@@ -369,33 +765,7 @@ pub(super) async fn start_cloud_gateway(
         .validate_lease(lease)
         .map_err(super::security_error)?;
 
-    let oauth = oauth_for(&state, &host);
-    let consent =
-        OwnerConsent::given(&state.security).map_err(|_| "MP_LOCKED:Locked".to_owned())?;
-    let server = if let Some(vault) = owner_vault(&state) {
-        CloudGatewayServer::start_vault(
-            vault,
-            state.security.clone(),
-            oauth.clone(),
-            consent,
-            turn.clone(),
-            CloudGatewayConfig::default(),
-        )
-        .await
-    } else {
-        CloudGatewayServer::start_legacy(
-            legacy_archive(&state)?,
-            state.state_path.clone(),
-            state.index_path.clone(),
-            state.security.clone(),
-            oauth.clone(),
-            consent,
-            turn.clone(),
-            CloudGatewayConfig::default(),
-        )
-        .await
-    }
-    .map_err(|_| "MP_GATEWAY_BIND:The remote access port is unavailable".to_owned())?;
+    let server = start_server(&state, &host, turn.clone(), None).await?;
 
     let dir = data_dir(&state);
     let funnel = match tauri::async_runtime::spawn_blocking(move || {
@@ -425,7 +795,6 @@ pub(super) async fn start_cloud_gateway(
         return Err(error);
     }
     let session_id = state.gateway_sessions.fetch_add(1, Ordering::AcqRel) + 1;
-    let address = host.resource();
     {
         // T11: install the session only while the same local listener still
         // runs, holding `mcp` across the install (order: `mcp`, then
@@ -448,20 +817,22 @@ pub(super) async fn start_cloud_gateway(
             return Err("MP_GATEWAY_ACTIVE:Remote access is already on".into());
         }
         *slot = Some(GatewaySession {
-            server,
-            funnel,
-            host,
+            server: Some(server),
+            tunnel: Tunnel::External(funnel),
+            host: Some(host),
+            helper_secret: None,
+            reach: Reach::Preparing,
+            warp_warning: false,
             session_id,
             turn,
         });
     }
     watch_session(state.inner().clone(), session_id);
-    Ok(GatewayStatus {
-        running: true,
-        address: Some(address),
-        waiting: 0,
-        changes: 0,
-    })
+    health_session(state.inner().clone(), session_id);
+    let slot = state.gateway.lock().unwrap_or_else(|e| e.into_inner());
+    Ok(slot
+        .as_ref()
+        .map_or_else(stopped, |session| status_of(&state, session)))
 }
 
 #[tauri::command]
@@ -639,7 +1010,7 @@ fn session_oauth(state: &AppState) -> Option<Arc<OAuthCore>> {
         .lock()
         .unwrap_or_else(|e| e.into_inner())
         .as_ref()
-        .map(|session| session.server.oauth().clone())
+        .and_then(|session| session.server.as_ref().map(|s| s.oauth().clone()))
 }
 
 /// Sign-ins waiting for the owner (T13). No redirect URI, challenge or

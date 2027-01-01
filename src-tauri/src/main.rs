@@ -15,6 +15,7 @@ mod https;
 mod import_commands;
 mod mcp_commands;
 mod native_capture_ipc;
+mod public_check;
 mod rebuild_job;
 mod search_state;
 mod sign_in_notice;
@@ -2158,6 +2159,10 @@ fn main() {
             cloud_gateway::list_cloud_clients,
             cloud_gateway::revoke_cloud_client,
             cloud_gateway::sign_out_web_apps,
+            cloud_gateway::get_web_access_download,
+            cloud_gateway::open_web_access_page,
+            cloud_gateway::disconnect_web_tailscale,
+            warp_guard::set_warp_notice_text,
             cloud_gateway::reset_cloud_client_pause,
             cloud_gateway::list_cloud_sign_ins,
             cloud_gateway::approve_cloud_sign_in,

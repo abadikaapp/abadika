@@ -186,6 +186,34 @@ fn adapter_up(name: &str) -> bool {
     false
 }
 
+/// The notification's words, from the page's i18n catalogs.
+static NOTICE_TEXT: std::sync::Mutex<Option<(String, String)>> = std::sync::Mutex::new(None);
+
+#[tauri::command]
+pub(super) fn set_warp_notice_text(title: String, body: String) -> Result<(), String> {
+    if !crate::sign_in_notice::plain(&title) || !crate::sign_in_notice::plain(&body) {
+        return Err("MP_WARP_NOTICE:Invalid text".to_owned());
+    }
+    *NOTICE_TEXT.lock().unwrap_or_else(|e| e.into_inner()) = Some((title, body));
+    Ok(())
+}
+
+/// One Windows notification, shown also while the window is in the tray.
+pub(crate) fn notify() {
+    let text = NOTICE_TEXT
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .clone();
+    if let Some((title, body)) = text {
+        use crate::sign_in_notice::{show_plain, xml_escape};
+        show_plain(&format!(
+            "<toast><visual><binding template=\"ToastGeneric\"><text>{}</text><text>{}</text></binding></visual></toast>",
+            xml_escape(&title),
+            xml_escape(&body)
+        ));
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
