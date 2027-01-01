@@ -417,7 +417,9 @@ fn forget_restored_sign_ins(
     raw.copy_from_slice(derived.as_ref());
     let state = StateStore::open_encrypted(staged.join("state.sqlite3"), raw, gate, lease);
     raw.zeroize();
-    state?.forget_remote_sign_ins()?;
+    let state = state?;
+    state.forget_remote_sign_ins()?;
+    state.forget_remote_node()?;
     Ok(())
 }
 

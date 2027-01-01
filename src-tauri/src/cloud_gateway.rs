@@ -578,7 +578,20 @@ pub(super) async fn forget_sign_ins(
 #[tauri::command]
 pub(super) async fn sign_out_web_apps(state: State<'_, AppState>) -> Result<(), String> {
     let lease = begin_unlocked(&state)?;
-    forget_sign_ins(&state, lease).await
+    forget_sign_ins(&state, lease).await?;
+    // "Sign out all" also takes this computer off the built-in tunnel.
+    forget_node(&state, lease).await
+}
+
+async fn forget_node(state: &AppState, lease: abadika_security::UnlockLease) -> Result<(), String> {
+    stop(state);
+    super::mcp_commands::with_owner_authority(state, lease, |authority, _| {
+        authority
+            .forget_remote_node()
+            .map(drop)
+            .map_err(|_| "MP_GATEWAY_CLIENT:Could not disconnect Tailscale".to_owned())
+    })
+    .await
 }
 
 /// Terminal revoke: the registration, and every token, code and pending

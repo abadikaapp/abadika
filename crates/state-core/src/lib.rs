@@ -104,7 +104,7 @@ pub use model_writes::{
 };
 pub use private_chats::{WebSharing, MAX_PRIVATE_SOURCES, WEB_CLIENT_ID_PREFIX};
 pub use private_scopes::PrivateScope;
-pub use remote_sessions::{RemoteRefresh, MAX_REMOTE_REFRESH_ROWS};
+pub use remote_sessions::{RemoteRefresh, MAX_NODE_KEYS, MAX_REMOTE_REFRESH_ROWS};
 pub use source_forget::{
     CuratedForgetImpact, ImportForgetImpact, ImportImpactHook, SourceForgetPreview,
     SourceForgetProgress,

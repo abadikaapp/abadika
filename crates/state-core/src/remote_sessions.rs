@@ -10,6 +10,12 @@ use rusqlite::{params, OptionalExtension, Transaction, TransactionBehavior};
 use serde::{Deserialize, Serialize};
 
 const PREFIX: &str = "remote_refresh:v1:";
+/// The built-in tunnel's node and certificate keys, as the helper hands them
+/// over: one row per tsnet state key.
+const NODE_PREFIX: &str = "remote_node:v1:";
+pub const MAX_NODE_KEYS: usize = 64;
+const MAX_NODE_KEY_LEN: usize = 256;
+const MAX_NODE_VALUE_LEN: usize = 512 * 1024;
 /// Rows kept across every web app; the oldest used ones go first.
 pub const MAX_REMOTE_REFRESH_ROWS: usize = 4096;
 
@@ -145,5 +151,81 @@ impl StateStore {
         let removed = delete_where(&tx, matches)?;
         tx.commit()?;
         Ok(removed)
+    }
+
+    /// The saved tunnel state, for the helper's start message.
+    pub fn remote_node_state(&self) -> Result<Vec<(String, String)>> {
+        let db = self.read_connection()?;
+        let mut statement = db.prepare(
+            "SELECT key,value_json FROM settings WHERE substr(key,1,?1)=?2 ORDER BY key LIMIT ?3",
+        )?;
+        let rows = statement.query_map(
+            params![
+                NODE_PREFIX.len() as i64,
+                NODE_PREFIX,
+                (MAX_NODE_KEYS + 1) as i64
+            ],
+            |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)),
+        )?;
+        let mut out = Vec::new();
+        for row in rows {
+            let (key, value) = row?;
+            let value: String = serde_json::from_str(&value).map_err(|_| StateError::Corrupt)?;
+            out.push((key[NODE_PREFIX.len()..].to_owned(), value));
+        }
+        if out.len() > MAX_NODE_KEYS {
+            return Err(StateError::Corrupt);
+        }
+        Ok(out)
+    }
+
+    /// `value` is base64 from the helper; `None` removes the key.
+    pub fn set_remote_node_value(&self, key: &str, value: Option<&str>) -> Result<()> {
+        if !self.keeps_remote_sign_ins()
+            || key.is_empty()
+            || key.len() > MAX_NODE_KEY_LEN
+            || key.chars().any(char::is_control)
+            || value.is_some_and(|value| value.len() > MAX_NODE_VALUE_LEN)
+        {
+            return Err(StateError::InvalidValue);
+        }
+        let row = format!("{NODE_PREFIX}{key}");
+        let mut db = self.connection()?;
+        let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        match value {
+            None => {
+                tx.execute("DELETE FROM settings WHERE key=?1", [&row])?;
+            }
+            Some(value) => {
+                tx.execute(
+                    "INSERT INTO settings(key,value_json) VALUES(?1,?2)
+                     ON CONFLICT(key) DO UPDATE SET value_json=excluded.value_json",
+                    params![
+                        row,
+                        serde_json::to_string(value).map_err(|_| StateError::InvalidValue)?
+                    ],
+                )?;
+                let count: i64 = tx.query_row(
+                    "SELECT count(*) FROM settings WHERE substr(key,1,?1)=?2",
+                    params![NODE_PREFIX.len() as i64, NODE_PREFIX],
+                    |r| r.get(0),
+                )?;
+                if count as usize > MAX_NODE_KEYS {
+                    return Err(StateError::InvalidValue);
+                }
+            }
+        }
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// Disconnecting Tailscale, "Sign out all" and restore: the machine has to
+    /// sign in to Tailscale again.
+    pub fn forget_remote_node(&self) -> Result<usize> {
+        let db = self.connection()?;
+        Ok(db.execute(
+            "DELETE FROM settings WHERE substr(key,1,?1)=?2",
+            params![NODE_PREFIX.len() as i64, NODE_PREFIX],
+        )?)
     }
 }
