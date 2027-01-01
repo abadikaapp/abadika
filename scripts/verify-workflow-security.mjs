@@ -25,6 +25,7 @@ const fullyHardened = new Set([
   "release-sbom.yml",
   "codeql.yml",
   "scorecard.yml",
+  "web-access-helper.yml",
 ]);
 
 const expectedFiles = [...fullyHardened].sort();

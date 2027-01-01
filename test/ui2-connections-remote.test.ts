@@ -564,7 +564,7 @@ test("a new owner gets the built-in steps and starts without installing anything
   const { doc, calls, section } = builtInRig();
   await tick();
   assert.match(doc.body.textContent!, /Download the connection helper/);
-  assert.match(doc.body.textContent!, /23 MB, once, from github\.com\/abadikaapp\/abadika/);
+  assert.ok(doc.body.textContent!.includes("23 MB, once, from github.com/abadikaapp/abadika"));
   const start = button(doc, "Start remote access")!;
   assert.equal(start.disabled, true, "consent comes first");
   doc.querySelector<HTMLButtonElement>('[role="switch"]')!.click();

@@ -29,9 +29,13 @@ def modules():
 def main():
     parts = ["Third-party software in abadika-web-access.exe\n"]
     for path, version, directory in modules():
+        # Sort by name: Path order differs between Windows and Linux.
         files = sorted(
-            f for f in pathlib.Path(directory).iterdir()
-            if f.is_file() and re.match(r"(LICEN[CS]E|COPYING|NOTICE|PATENTS)", f.name, re.I)
+            (
+                f for f in pathlib.Path(directory).iterdir()
+                if f.is_file() and re.match(r"(LICEN[CS]E|COPYING|NOTICE|PATENTS)", f.name, re.I)
+            ),
+            key=lambda f: f.name,
         )
         if not any(re.match(r"(LICEN[CS]E|COPYING)", f.name, re.I) for f in files):
             sys.exit(f"no licence file: {path} {version}")
