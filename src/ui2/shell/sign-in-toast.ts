@@ -133,6 +133,16 @@ export function createUi2SignInToast(options: Ui2SignInToastOptions): Ui2SignInT
     } catch {
       // Not available (tests, older desktop build): the in-app toast still works.
     }
+    try {
+      void Promise.resolve(
+        invoke("set_warp_notice_text", {
+          title: i18n.t("conn.remote.web.warpT"),
+          body: i18n.t("conn.remote.web.warpV"),
+        }),
+      ).catch(() => undefined);
+    } catch {
+      // Not available: the banner on Connections still warns.
+    }
     pushTrayText(i18n, invoke);
   }
 

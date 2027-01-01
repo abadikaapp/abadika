@@ -263,6 +263,8 @@ impl VaultOnlineBackup {
             if !have_state {
                 return Err(IndexError::InvalidEvidence);
             }
+            // MP-ADR-018 Amendment 3: sign-ins and node keys are not archived.
+            forget_web_sign_ins(gate, lease, vault, &scratch)?;
             verify_coherent_snapshot(gate, lease, vault, &scratch)?;
             checkpoint(OnlineCheckpoint::SnapshotVerified)?;
             gate.validate_lease(lease)
@@ -381,6 +383,7 @@ impl VaultOnlineBackup {
         }
         verify_coherent_snapshot(gate, lease, &vault, &staged)?;
         VaultCaptureStore::mark_restored_import_jobs(&staged, &vault, gate, lease)?;
+        forget_web_sign_ins(gate, lease, &vault, &staged)?;
         checkpoint(OnlineCheckpoint::RestoreVerified)?;
         gate.validate_lease(lease)
             .map_err(|_| IndexError::Revoked)?;
@@ -400,6 +403,27 @@ impl VaultOnlineBackup {
         checkpoint(OnlineCheckpoint::RestorePublished)?;
         Ok(meta)
     }
+}
+
+/// MP-ADR-018 Amendment 3: a backup never carries a web sign-in or node key,
+/// and restoring an older one never brings them back.
+fn forget_web_sign_ins(
+    gate: &SecurityGate,
+    lease: UnlockLease,
+    vault: &CryptoVault,
+    staged: &Path,
+) -> Result<()> {
+    let derived = vault
+        .derived_key(gate, lease, b"state/sqlcipher/v1")
+        .map_err(|_| IndexError::Revoked)?;
+    let mut raw = [0u8; 32];
+    raw.copy_from_slice(derived.as_ref());
+    let state = StateStore::open_encrypted(staged.join("state.sqlite3"), raw, gate, lease);
+    raw.zeroize();
+    let state = state?;
+    state.forget_remote_sign_ins()?;
+    state.forget_remote_node()?;
+    Ok(())
 }
 
 fn snapshot_sqlcipher(

@@ -11,9 +11,11 @@ mod document_picker;
 mod document_refresh;
 mod forget_commands;
 mod hosted_tunnel;
+mod https;
 mod import_commands;
 mod mcp_commands;
 mod native_capture_ipc;
+mod public_check;
 mod rebuild_job;
 mod search_state;
 mod sign_in_notice;
@@ -22,6 +24,9 @@ mod state_migration_commands;
 mod storage_use;
 mod tray;
 mod vault_commands;
+mod warp_guard;
+mod web_access;
+mod web_tunnel;
 
 use document_refresh::DocumentRefreshRegistry;
 
@@ -1170,6 +1175,8 @@ async fn unlock_security(
     let status = open_owner_session(&state, secret).await?;
     // MP-WP13: only after a successful unlock, and never failing it.
     mcp_commands::restore_sharing(&state).await;
+    // Remote access left on comes back with it, without holding the unlock.
+    cloud_gateway::restore_remote(state.inner().clone());
     Ok(status)
 }
 
@@ -2153,6 +2160,12 @@ fn main() {
             cloud_gateway::register_cloud_client,
             cloud_gateway::list_cloud_clients,
             cloud_gateway::revoke_cloud_client,
+            cloud_gateway::sign_out_web_apps,
+            cloud_gateway::get_web_access_download,
+            cloud_gateway::check_web_access_warp,
+            cloud_gateway::open_web_access_page,
+            cloud_gateway::disconnect_web_tailscale,
+            warp_guard::set_warp_notice_text,
             cloud_gateway::reset_cloud_client_pause,
             cloud_gateway::list_cloud_sign_ins,
             cloud_gateway::approve_cloud_sign_in,
