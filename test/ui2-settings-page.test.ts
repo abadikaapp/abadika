@@ -197,6 +197,19 @@ test("the idle lock starts at 30 minutes, saves a longer time or never, and says
   r.page.destroy();
 });
 
+test("an idle lock change that is not saved keeps the old time and says so", async () => {
+  const r = rig({ fail: ["set_idle_lock_minutes"] });
+  await r.settle();
+  const select = () => r.control("idle-lock") as unknown as HTMLSelectElement;
+  select().value = "0";
+  select().dispatchEvent(new r.dom.window.Event("change"));
+  await r.settle();
+  assert.equal(select().value, "30");
+  assert.equal(select().disabled, false);
+  assert.match(r.doc.body.textContent ?? "", /That setting was not saved\./);
+  r.page.destroy();
+});
+
 test("Start with Windows is off by default, turns on at once and says when it was not saved (EN and ID)", async () => {
   const r = rig();
   await r.settle();

@@ -79,39 +79,27 @@ pub(super) fn get_local_mcp_status(state: State<'_, AppState>) -> McpStatus {
 }
 #[tauri::command]
 pub(super) async fn start_local_mcp(state: State<'_, AppState>) -> Result<McpStatus, String> {
-    let status = start_sharing(&state).await?;
-    if remember_sharing(&state, true).is_err() {
-        // Sharing works; it just will not come back by itself.
-        crate::app_log::record("MP_SHARING_SAVE_FAILED", "MP_SHARING_ON");
-    }
-    Ok(McpStatus {
-        wanted: true,
-        ..status
-    })
+    start_sharing(&state, true).await
 }
 
 /// Bring sharing back after an unlock when the owner left it on. A failure
 /// never fails the unlock; the status shows it as wanted but not running.
 pub(super) async fn restore_sharing(state: &AppState) {
-    if sharing_wanted(state) && start_sharing(state).await.is_err() {
+    if sharing_wanted(state) && start_sharing(state, false).await.is_err() {
         crate::app_log::record("MP_SHARING_RESTORE_FAILED", "MP_MCP_START");
     }
 }
 
-async fn start_sharing(state: &AppState) -> Result<McpStatus, String> {
+/// `remember` records the owner's choice. It is written while the listener
+/// slot is held and the lease is valid, so a Stop or a Lock cannot slip between.
+async fn start_sharing(state: &AppState, remember: bool) -> Result<McpStatus, String> {
     let lease = begin_unlocked(state)?;
-    if state
-        .mcp
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .is_some()
     {
-        finish_unlocked(state, lease)?;
-        return Ok(McpStatus {
-            running: true,
-            endpoint: ENDPOINT,
-            wanted: sharing_wanted(state),
-        });
+        let slot = state.mcp.lock().unwrap_or_else(|e| e.into_inner());
+        if slot.is_some() {
+            finish_unlocked(state, lease)?;
+            return Ok(running_status(state, remember));
+        }
     }
     super::hosted_tunnel::revoke_orphaned_credentials_for_state(state, lease).await?;
     let server = if let Some(vault) = owner_vault(state) {
@@ -132,11 +120,20 @@ async fn start_sharing(state: &AppState) -> Result<McpStatus, String> {
     if slot.is_none() {
         *slot = Some(server);
     }
-    Ok(McpStatus {
+    Ok(running_status(state, remember))
+}
+
+/// Call with the listener slot held.
+fn running_status(state: &AppState, remember: bool) -> McpStatus {
+    if remember && remember_sharing(state, true).is_err() {
+        // Sharing works; it just will not come back by itself.
+        crate::app_log::record("MP_SHARING_SAVE_FAILED", "MP_SHARING_ON");
+    }
+    McpStatus {
         running: true,
         endpoint: ENDPOINT,
         wanted: sharing_wanted(state),
-    })
+    }
 }
 
 /// Opening the state store takes a short exclusive schema lock that fails at
@@ -202,12 +199,15 @@ pub(super) fn stop_local_mcp(state: State<'_, AppState>) -> Result<McpStatus, St
     let lease = begin_unlocked(&state)?;
     // The choice first: if anything below fails, sharing still stays off
     // after the next unlock.
-    let remembered = remember_sharing(&state, false);
+    // Under the listener slot, so a start in flight cannot write it back.
+    let (remembered, local) = {
+        let mut slot = state.mcp.lock().unwrap_or_else(|e| e.into_inner());
+        (remember_sharing(&state, false), slot.take())
+    };
     // MP-ADR-018 T11: local MCP stop closes the cloud-tier gateway too. Take
     // the listener first, then stop the gateway: a gateway start that is
     // still in flight then either sees no listener and refuses, or has
     // already installed its session and is stopped here.
-    let local = state.mcp.lock().unwrap_or_else(|e| e.into_inner()).take();
     super::cloud_gateway::stop(&state);
     let tunnel_stop = super::hosted_tunnel::stop_and_revoke(&state);
     drop(local);

@@ -645,6 +645,7 @@ export const ID_CATALOG: Record<Ui2TranslationKey, string> = {
   "conn.shareError": "Tidak bisa mengubah berbagi. Tidak ada yang berubah. Coba lagi.",
   "conn.shareStartFailed": "Berbagi tidak bisa dimulai",
   "conn.shareStartFailedV": "Mungkin ada program lain yang menghalangi. Tutup program itu, lalu nyalakan lagi berbagi.",
+  "conn.shareKeepOff": "Biarkan berbagi mati",
   "conn.shareNotSaved": "Berbagi sudah mati, tetapi pilihan itu tidak tersimpan. Berbagi mungkin menyala lagi setelah kunci dibuka berikutnya.",
   "conn.appName": "Nama aplikasi",
   "conn.defaultName": "Aplikasi AI-ku",

@@ -173,7 +173,16 @@ export function createAiAccessSection(deps: AiAccessDeps): ConnectionsSection {
     }
 
     if (startFailed && !message) {
-      body.append(createUi2Banner(doc, { tone: "danger", title: i18n.t("conn.shareStartFailed"), message: i18n.t("conn.shareStartFailedV") }));
+      const banner = createUi2Banner(doc, {
+        tone: "danger",
+        title: i18n.t("conn.shareStartFailed"),
+        message: i18n.t("conn.shareStartFailedV"),
+        actionLabel: i18n.t("conn.shareKeepOff"),
+        // Stopping forgets the choice, even though nothing is running.
+        onAction: () => void changeSharing(false),
+      });
+      mark(banner, "keep-off");
+      body.append(banner);
     }
 
     // Sharing switch (starts or stops the local listener).
@@ -470,6 +479,7 @@ export function createAiAccessSection(deps: AiAccessDeps): ConnectionsSection {
   }
 
   async function changeSharing(next: boolean): Promise<void> {
+    if (sharingBusy) return;
     sharingBusy = true;
     message = null;
     try {

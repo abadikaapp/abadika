@@ -47,6 +47,9 @@ fn default_idle_minutes() -> u32 {
     DEFAULT_IDLE_MINUTES
 }
 
+/// One change to the settings file at a time.
+static SETTINGS_WRITE: Mutex<()> = Mutex::new(());
+
 /// Backups and data upgrades in progress. Imports are seen through their slot.
 static IDLE_HOLDS: AtomicUsize = AtomicUsize::new(0);
 
@@ -207,10 +210,7 @@ pub(super) fn set_lock_with_windows(
     enabled: bool,
 ) -> Result<AutoLockSettings, String> {
     begin_unlocked(&state)?;
-    let mut next = settings(data_dir(&state));
-    next.lock_with_windows = enabled;
-    save(data_dir(&state), &next).map_err(|_| "MP_AUTO_LOCK_SAVE_FAILED".to_owned())?;
-    Ok(next)
+    update(data_dir(&state), |next| next.lock_with_windows = enabled)
 }
 
 #[tauri::command]
@@ -222,9 +222,20 @@ pub(super) fn set_idle_lock_minutes(
     if !IDLE_CHOICES.contains(&minutes) {
         return Err("MP_AUTO_LOCK_CHOICE".to_owned());
     }
-    let mut next = settings(data_dir(&state));
-    next.idle_minutes = minutes;
-    save(data_dir(&state), &next).map_err(|_| "MP_AUTO_LOCK_SAVE_FAILED".to_owned())?;
+    update(data_dir(&state), |next| next.idle_minutes = minutes)
+}
+
+/// Read, change one field and save, without another change in between.
+fn update(
+    data_dir: &Path,
+    change: impl FnOnce(&mut AutoLockSettings),
+) -> Result<AutoLockSettings, String> {
+    let _write = SETTINGS_WRITE
+        .lock()
+        .unwrap_or_else(|error| error.into_inner());
+    let mut next = settings(data_dir);
+    change(&mut next);
+    save(data_dir, &next).map_err(|_| "MP_AUTO_LOCK_SAVE_FAILED".to_owned())?;
     Ok(next)
 }
 

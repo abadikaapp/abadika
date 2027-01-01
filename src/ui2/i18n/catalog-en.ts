@@ -643,6 +643,7 @@ export const EN_CATALOG = {
   "conn.shareError": "Could not change sharing. Nothing was changed. Try again.",
   "conn.shareStartFailed": "Sharing could not start",
   "conn.shareStartFailedV": "Another program may be in the way. Close it, then turn sharing on again.",
+  "conn.shareKeepOff": "Keep sharing off",
   "conn.shareNotSaved": "Sharing is off, but that choice was not saved. It may turn on again after the next unlock.",
   "conn.appName": "Name of the app",
   "conn.defaultName": "My AI app",

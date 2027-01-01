@@ -300,13 +300,21 @@ export function createSettingsPage(deps: SettingsPageDeps): Ui2PageHandle {
     });
   }
 
+  let savingIdle = false;
+
   async function setIdle(minutes: IdleMinutes): Promise<void> {
+    // One change at a time, so an older answer never replaces a newer one.
+    if (savingIdle) return;
+    savingIdle = true;
+    notice = null;
+    paint();
     let value: IdleMinutes | null = null;
     try {
       value = asIdleMinutes(await invoke<unknown>("set_idle_lock_minutes", { minutes }));
     } catch {
       // Keep what was there and say it was not saved.
     }
+    savingIdle = false;
     if (!alive) return;
     if (value !== null) idleMinutes = { state: "ready", value };
     else notice = { kind: "warn", text: () => i18n.t("set.lockWin.failed") };
@@ -324,6 +332,7 @@ export function createSettingsPage(deps: SettingsPageDeps): Ui2PageHandle {
     const select = doc.createElement("select");
     select.className = "ui2-input ui2-set-select";
     select.setAttribute("aria-label", i18n.t("set.idle"));
+    select.disabled = savingIdle;
     for (const minutes of IDLE_CHOICES) {
       const option = doc.createElement("option");
       option.value = String(minutes);
