@@ -106,4 +106,18 @@ Then the four Singapore relay nodes (IPv4 and IPv6) were excluded too: with WARP
 connected to all four, `netcheck` reported UDP and IPv4, and `tailscale status` had no health warning. A real
 Funnel connection through Abadika with these exclusions is **NOT_RUN**. Other regions are not excluded.
 
+### Real Funnel through Abadika 1.0.0, 2027-01-01: **FAIL with WARP on**
+
+Test data folder; the same control and Singapore relay exclusions; `tailscale status` without a health warning.
+
+- WARP on: the public address answered with 200 at about 17:33 on all ingress addresses. Claude web then could
+  not add the connector ("No response from this URL"), and from 17:37 to 17:41 every request from this computer
+  timed out. TCP to the Funnel ingress connected; the TLS hello got no answer; no ingress entry was seen in the
+  Tailscale daemon log during one attempt.
+- WARP off, same running app and Funnel: all four IPv4 ingress addresses answered 200, and the owner reports
+  that it connects.
+- So excluding control and relay addresses is **not enough**, and a passing `tailscale status` does not show
+  that Funnel works. The cause inside WARP is not known. Host-name exclusions are `NOT_RUN`.
+- The one-click exclusion button must not be built on this evidence.
+
 WARP changes only this computer's outgoing path; Claude and Gemini reach the tunnel from their own servers.
