@@ -1,6 +1,6 @@
 # MP-WP39: web access without installing Tailscale, probe
 
-Invented data only. Status: **started 2027-01-01. No tunnel has been run yet.** Lock: `remote-gateway`.
+Invented data only. Status: **started 2027-01-01. Only option C has been run, with WARP on.** Lock: `remote-gateway`.
 The choice is written up in [amendment 3 (draft)](../security/mp-adr-018-amendment-3-web-access-options.md).
 
 ## 1. Baseline seen on the owner's computer (2027-01-01, read-only commands)
@@ -45,8 +45,7 @@ Two things that change the picture:
 `scripts/tunnel-probe/server.mjs` is a throwaway MCP server with one read tool and a sign-in that approves
 itself, because the Gemini app needs a sign-in and the write probe has none. It accepts only the Claude and
 Gemini redirect addresses of MP-ADR-018 D3, listens on `127.0.0.1`, stops after 2 hours, and logs method,
-path, status and user agent. `test/tunnel-probe.test.mjs` covers the sign-in on the local port. **Neither
-Claude nor Gemini has connected to it yet.**
+path, status and user agent. `test/tunnel-probe.test.mjs` covers the sign-in on the local port.
 
 ## 4. Steps
 
@@ -71,10 +70,15 @@ and start the tunnel and server (same client secret), call again.
 | Check | A | B | C | Portal |
 | --- | --- | --- | --- | --- |
 | Setup steps and accounts | NOT_RUN | NOT_RUN | NOT_RUN | NOT_RUN |
-| Starts with WARP off / on | NOT_RUN | NOT_RUN | NOT_RUN | NOT_RUN |
-| Claude connects, WARP off / on | NOT_RUN | NOT_RUN | NOT_RUN | NOT_RUN |
-| Gemini connects, WARP off / on | NOT_RUN | NOT_RUN | NOT_RUN | NOT_RUN |
+| Starts with WARP off / on | NOT_RUN | NOT_RUN | NOT_RUN / PASS | NOT_RUN |
+| Claude connects, WARP off / on | NOT_RUN | NOT_RUN | NOT_RUN / PASS | NOT_RUN |
+| Gemini connects, WARP off / on | NOT_RUN | NOT_RUN | NOT_RUN / PASS | NOT_RUN |
 | Same address after restart; app reconnects | NOT_RUN | NOT_RUN | NOT_RUN | NOT_RUN |
 | Download size, memory while running | NOT_RUN | NOT_RUN | NOT_RUN | NOT_RUN |
+
+Run C, 2027-01-01, `cloudflared` 2026.10.0, `warp-cli` Connected: the server log shows `/authorize` 302,
+`/token` 200 and `/mcp` 200 from both Claude and Gemini. Setup: no account and one command; the user types the
+address, client ID and secret into each app. The test server stopped twice without a message while it ran in a
+terminal tab (cause not found), which gave the apps a 502.
 
 WARP changes only this computer's outgoing path; Claude and Gemini reach the tunnel from their own servers.
