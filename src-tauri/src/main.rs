@@ -11,6 +11,7 @@ mod document_picker;
 mod document_refresh;
 mod forget_commands;
 mod hosted_tunnel;
+mod https;
 mod import_commands;
 mod mcp_commands;
 mod native_capture_ipc;
@@ -23,6 +24,7 @@ mod storage_use;
 mod tray;
 mod vault_commands;
 mod warp_guard;
+mod web_access;
 
 use document_refresh::DocumentRefreshRegistry;
 
