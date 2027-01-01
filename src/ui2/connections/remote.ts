@@ -192,6 +192,8 @@ export function createRemoteSection(deps: RemoteDeps): RemoteSection {
   // Null while the backend has no built-in connection to offer.
   let download: Download | null = null;
   let chosenPath: Path | null = null;
+  // WARP carries traffic while web access is off: said before the setup.
+  let warpBefore = false;
   let progressTimer: ReturnType<typeof setInterval> | undefined;
 
   function defaultPath(): Path {
@@ -462,6 +464,15 @@ export function createRemoteSection(deps: RemoteDeps): RemoteSection {
       download = result && typeof result.total === "number" ? result : null;
     } catch {
       download = null;
+    }
+    if (alive) render();
+  }
+
+  async function loadWarp(): Promise<void> {
+    try {
+      warpBefore = (await invoke<boolean>("check_web_access_warp")) === true;
+    } catch {
+      warpBefore = false;
     }
     if (alive) render();
   }
@@ -911,15 +922,19 @@ export function createRemoteSection(deps: RemoteDeps): RemoteSection {
       defaultOpen: open,
     });
     disclosure.addEventListener("toggle", () => {
+      const opened = disclosure.open && !open;
       open = disclosure.open;
+      // The owner may have changed WARP since the page loaded.
+      if (opened && !status?.running) void loadWarp();
     });
     // Outside the collapsed section and without a close button: it leaves only
     // when WARP no longer carries the traffic and the address answers again.
-    if (status?.running && status.warpWarning) {
+    const warned = status?.running ? status.warpWarning : warpBefore;
+    if (warned) {
       const banner = createUi2Banner(doc, {
         tone: "warn",
         title: i18n.t("conn.remote.web.warpT"),
-        message: i18n.t("conn.remote.web.warpV"),
+        message: i18n.t(status?.running ? "conn.remote.web.warpV" : "conn.remote.web.warpBeforeV"),
       });
       root.replaceChildren(banner, disclosure);
     } else {
@@ -999,6 +1014,7 @@ export function createRemoteSection(deps: RemoteDeps): RemoteSection {
       // Stopped by lock, sharing off or a closed helper: consent is asked again.
       consent = false;
       void loadApps();
+      void loadWarp();
     }
     schedule();
     if (fingerprint !== lastPoll) {
@@ -1161,6 +1177,7 @@ export function createRemoteSection(deps: RemoteDeps): RemoteSection {
   void checkSetup();
   void loadApps();
   void loadDownload();
+  void loadWarp();
 
   return {
     element: root,

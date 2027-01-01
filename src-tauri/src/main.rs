@@ -2160,6 +2160,7 @@ fn main() {
             cloud_gateway::revoke_cloud_client,
             cloud_gateway::sign_out_web_apps,
             cloud_gateway::get_web_access_download,
+            cloud_gateway::check_web_access_warp,
             cloud_gateway::open_web_access_page,
             cloud_gateway::disconnect_web_tailscale,
             warp_guard::set_warp_notice_text,

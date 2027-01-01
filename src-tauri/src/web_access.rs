@@ -13,7 +13,7 @@ pub(crate) const HELPER_HOST: &str = "github.com";
 pub(crate) const HELPER_PATH: &str =
     "/abadikaapp/abadika/releases/download/web-access-v1/abadika-web-access.exe";
 pub(crate) const HELPER_SHA256: &str =
-    "1162521a67f3b70eef7ec9c7c217e02eeb7c3628289186f6b8757f8a68ce15bc";
+    "50ff7646a3b8121b72a0ecc8c85618407b3939bbd36a873c93b50c9679c1de3b";
 pub(crate) const HELPER_SIZE: u64 = 22_728_704;
 const HELPER_FILE: &str = "abadika-web-access.exe";
 
@@ -147,6 +147,11 @@ pub(crate) fn download(
     data_dir: &Path,
     progress: &mut dyn FnMut(u64),
 ) -> Result<PathBuf, HelperProblem> {
+    // One download at a time: both would write the same temporary file.
+    static ONE: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    let _one = ONE.lock().unwrap_or_else(|e| e.into_inner());
+    // A server that trickles bytes does not keep this going for ever.
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(600);
     install(
         data_dir,
         PIN,
@@ -158,7 +163,7 @@ pub(crate) fn download(
                     connect_to: None,
                     timeout_ms: 30_000,
                 },
-                sink,
+                &mut |part| std::time::Instant::now() < deadline && sink(part),
             )
         },
         progress,

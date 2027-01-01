@@ -126,15 +126,17 @@ pub(crate) fn read_warp() -> WarpState {
         .map(std::path::PathBuf::from)
         .filter(|root| root.is_absolute())
         .map(|root| root.join(r"Cloudflare\Cloudflare WARP\warp-cli.exe"))
-        .filter(|cli| cli.is_file());
-    let (status, mode) = match &cli {
-        Some(cli) => (
-            run(cli, &["--json", "status"]).and_then(|o| json_field(&o, &["status"])),
-            run(cli, &["--json", "settings"])
-                .and_then(|o| json_field(&o, &["settings", "operation_mode"])),
-        ),
-        None => (None, None),
-    };
+        .filter(|cli| std::fs::symlink_metadata(cli).is_ok_and(|m| m.is_file()));
+    let status = cli
+        .as_ref()
+        .and_then(|cli| run(cli, &["--json", "status"]))
+        .and_then(|o| json_field(&o, &["status"]));
+    // The mode only matters, and is only asked, while connected.
+    let mode = cli
+        .as_ref()
+        .filter(|_| status.as_deref() == Some("Connected"))
+        .and_then(|cli| run(cli, &["--json", "settings"]))
+        .and_then(|o| json_field(&o, &["settings", "operation_mode"]));
     let adapter = status.is_none() && adapter_up(ADAPTER_NAME);
     classify(status.as_deref(), mode.as_deref(), adapter)
 }

@@ -786,6 +786,7 @@ export const EN_CATALOG = {
   "conn.remote.web.openError": "Could not open the page. Try again.",
   "conn.remote.web.warpT": "Cloudflare WARP may block your web apps",
   "conn.remote.web.warpV": "Switch WARP to 1.1.1.1 (DNS only) mode, or turn WARP off. This message goes away once your public address answers again.",
+  "conn.remote.web.warpBeforeV": "Before you set this up, switch WARP to 1.1.1.1 (DNS only) mode, or turn WARP off.",
   "conn.remote.web.p.download": "Could not download the connection helper. Check your internet and start again.",
   "conn.remote.web.p.content": "The downloaded helper did not match, so it was deleted. Start again.",
   "conn.remote.web.p.storage": "Could not save the helper on this computer. Free some disk space and start again.",

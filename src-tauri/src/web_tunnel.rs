@@ -19,7 +19,17 @@ use zeroize::Zeroizing;
 const HEARTBEAT: Duration = Duration::from_secs(1);
 const TICK: Duration = Duration::from_millis(50);
 const MAX_EVENT_LEN: u64 = 1 << 20;
-const TAILSCALE_PAGES: &str = "https://login.tailscale.com/";
+
+/// Only Tailscale's own admin pages are ever opened.
+fn tailscale_page(url: &str) -> bool {
+    tauri::Url::parse(url).is_ok_and(|url| {
+        url.scheme() == "https"
+            && url.host_str() == Some("login.tailscale.com")
+            && url.port().is_none()
+            && url.username().is_empty()
+            && url.password().is_none()
+    })
+}
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum Phase {
@@ -81,7 +91,7 @@ fn apply(line: &str, phase: &Mutex<Phase>, persist: &mut Persist) -> bool {
             Phase::Failed("MP_WEB_STATE")
         }
         "auth_url" => match event.url.map(Zeroizing::new) {
-            Some(url) if url.starts_with(TAILSCALE_PAGES) => Phase::SignIn(url),
+            Some(url) if tailscale_page(&url) => Phase::SignIn(url),
             _ => return true,
         },
         "need" => {
@@ -91,7 +101,7 @@ fn apply(line: &str, phase: &Mutex<Phase>, persist: &mut Persist) -> bool {
                 _ => return true,
             };
             match event.url {
-                Some(url) if url.starts_with(TAILSCALE_PAGES) => Phase::Need { what, url },
+                Some(url) if tailscale_page(&url) => Phase::Need { what, url },
                 _ => return true,
             }
         }
@@ -146,6 +156,8 @@ pub(crate) struct WebTunnel {
     containment: Option<HelperContainment>,
     stop: Arc<AtomicBool>,
     heartbeat: Option<JoinHandle<()>>,
+    /// Holds the store and its key; joined so nothing is saved after drop.
+    reader: Option<JoinHandle<()>>,
     phase: Arc<Mutex<Phase>>,
 }
 
@@ -219,7 +231,7 @@ impl WebTunnel {
                 let _ = send(&mut stdin, r#"{"type":"stop"}"#);
             })
         };
-        {
+        let reader = {
             let (stop, phase) = (stop.clone(), phase.clone());
             std::thread::spawn(move || {
                 let mut reader = BufReader::new(stdout);
@@ -239,13 +251,14 @@ impl WebTunnel {
                 if !matches!(*current, Phase::Failed(_)) {
                     *current = Phase::Failed("MP_WEB_HELPER_STOPPED");
                 }
-            });
-        }
+            })
+        };
         let tunnel = Self {
             child,
             containment: Some(containment),
             stop,
             heartbeat: Some(heartbeat),
+            reader: Some(reader),
             phase,
         };
         if !sent {
@@ -274,6 +287,10 @@ impl Drop for WebTunnel {
         }
         let _ = self.child.kill();
         let _ = self.child.wait();
+        // The dead helper closed the pipe, so this ends.
+        if let Some(thread) = self.reader.take() {
+            let _ = thread.join();
+        }
     }
 }
 

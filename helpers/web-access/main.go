@@ -224,6 +224,15 @@ func run(ctx context.Context, start command, out *output) error {
 	if err := server.Start(); err != nil {
 		return failure("start_failed")
 	}
+	go func() {
+		for {
+			if keyFilesOnDisk(start.Dir) {
+				_ = out.send(event{Type: "error", Code: "key_on_disk"})
+				os.Exit(1)
+			}
+			time.Sleep(time.Second)
+		}
+	}()
 	client, err := server.LocalClient()
 	if err != nil {
 		return failure("start_failed")
@@ -295,15 +304,6 @@ func run(ctx context.Context, start command, out *output) error {
 	if err := out.send(event{Type: "running", Host: strings.TrimSuffix(domain, ".")}); err != nil {
 		return nil
 	}
-	go func() {
-		for {
-			if keyFilesOnDisk(start.Dir) {
-				_ = out.send(event{Type: "error", Code: "key_on_disk"})
-				os.Exit(1)
-			}
-			time.Sleep(time.Second)
-		}
-	}()
 	httpServer := &http.Server{
 		Handler:           proxy(target, start.Secret),
 		ReadHeaderTimeout: 10 * time.Second,

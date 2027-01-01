@@ -41,3 +41,5 @@ jobs:
           actual=$(sha256sum abadika-web-access.exe | cut -d' ' -f1)
           echo "built $actual"
           grep -A1 'HELPER_SHA256' ../../src-tauri/src/web_access.rs | grep -q "$actual"
+          size=$(stat -c %s abadika-web-access.exe)
+          sed -E "s/([0-9])_([0-9])/\1\2/g" ../../src-tauri/src/web_access.rs | grep -q "HELPER_SIZE: u64 = $size;"

@@ -263,6 +263,8 @@ impl VaultOnlineBackup {
             if !have_state {
                 return Err(IndexError::InvalidEvidence);
             }
+            // MP-ADR-018 Amendment 3: sign-ins and node keys are not archived.
+            forget_web_sign_ins(gate, lease, vault, &scratch)?;
             verify_coherent_snapshot(gate, lease, vault, &scratch)?;
             checkpoint(OnlineCheckpoint::SnapshotVerified)?;
             gate.validate_lease(lease)
@@ -381,7 +383,7 @@ impl VaultOnlineBackup {
         }
         verify_coherent_snapshot(gate, lease, &vault, &staged)?;
         VaultCaptureStore::mark_restored_import_jobs(&staged, &vault, gate, lease)?;
-        forget_restored_sign_ins(gate, lease, &vault, &staged)?;
+        forget_web_sign_ins(gate, lease, &vault, &staged)?;
         checkpoint(OnlineCheckpoint::RestoreVerified)?;
         gate.validate_lease(lease)
             .map_err(|_| IndexError::Revoked)?;
@@ -403,8 +405,9 @@ impl VaultOnlineBackup {
     }
 }
 
-/// MP-ADR-018 Amendment 3: a backup never brings a web sign-in back.
-fn forget_restored_sign_ins(
+/// MP-ADR-018 Amendment 3: a backup never carries a web sign-in or node key,
+/// and restoring an older one never brings them back.
+fn forget_web_sign_ins(
     gate: &SecurityGate,
     lease: UnlockLease,
     vault: &CryptoVault,

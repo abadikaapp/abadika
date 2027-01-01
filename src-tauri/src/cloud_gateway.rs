@@ -74,6 +74,9 @@ const HEALTH_INTERVAL: Duration = Duration::from_secs(5);
 
 /// Bytes of the helper received by the download in progress.
 static DOWNLOADED: AtomicU64 = AtomicU64::new(0);
+/// Moves when the saved connection is forgotten. A helper started before that
+/// can no longer save anything.
+static NODE_GENERATION: Mutex<u64> = Mutex::new(0);
 /// Why the last built-in session ended, for the setup page.
 static LAST_PROBLEM: Mutex<Option<&'static str>> = Mutex::new(None);
 
@@ -135,6 +138,8 @@ pub(crate) struct GatewaySession {
     host: Option<GatewayHost>,
     /// The built-in helper's per-start secret.
     helper_secret: Option<Zeroizing<String>>,
+    /// The unlock the owner consented in. A later one never inherits it.
+    lease: abadika_security::UnlockLease,
     /// Result of the public self-test, and the WARP warning, both written by
     /// the health thread.
     reach: Reach,
@@ -296,6 +301,8 @@ fn problem_text(problem: FunnelProblem) -> String {
 /// listener (revokes every token, code and pending sign-in). Idempotent and
 /// safe on every Lock/exit path; never blocks on the network.
 pub(crate) fn stop(state: &AppState) {
+    // A failure shown before a Lock or a stop is not news afterwards.
+    set_problem(None);
     stop_session(state, None);
 }
 
@@ -408,16 +415,26 @@ fn serve_built_in(
     turn: &StoreTurn,
 ) -> Result<(), &'static str> {
     let host = GatewayHost::parse(name).map_err(|_| "MP_WEB_HELPER_FAILED")?;
-    let secret = with_session(state, session_id, |s| s.helper_secret.clone())
-        .flatten()
-        .ok_or("MP_WEB_HELPER_FAILED")?;
-    let server =
-        tauri::async_runtime::block_on(start_server(state, &host, turn.clone(), Some(secret)))
-            .map_err(|_| "MP_WEB_GATEWAY")?;
+    let (secret, lease) = with_session(state, session_id, |s| {
+        s.helper_secret.clone().map(|secret| (secret, s.lease))
+    })
+    .flatten()
+    .ok_or("MP_WEB_HELPER_FAILED")?;
+    let server = tauri::async_runtime::block_on(start_server(
+        state,
+        &host,
+        turn.clone(),
+        Some(secret),
+        lease,
+    ))
+    .map_err(|_| "MP_WEB_GATEWAY")?;
     let installed = with_session(state, session_id, |s| {
+        state.security.validate_lease(lease).ok()?;
         s.server = Some(server);
         s.host = Some(host);
-    });
+        Some(())
+    })
+    .flatten();
     installed.ok_or("MP_WEB_GATEWAY")
 }
 
@@ -522,10 +539,17 @@ async fn start_server(
     host: &GatewayHost,
     turn: StoreTurn,
     helper_secret: Option<Zeroizing<String>>,
+    lease: abadika_security::UnlockLease,
 ) -> Result<CloudGatewayServer, String> {
     let oauth = oauth_for(state, host);
     let consent =
         OwnerConsent::given(&state.security).map_err(|_| "MP_LOCKED:Locked".to_owned())?;
+    // Epochs only move forward: a lease still valid now means the consent above
+    // belongs to the same unlock.
+    state
+        .security
+        .validate_lease(lease)
+        .map_err(super::security_error)?;
     let config = CloudGatewayConfig {
         helper_secret,
         ..CloudGatewayConfig::default()
@@ -601,8 +625,13 @@ async fn start_built_in(
         state.state_path.clone(),
     );
     let mut store = None;
+    let generation = *NODE_GENERATION.lock().unwrap_or_else(|e| e.into_inner());
     let persist = Box::new(move |key: &str, value: Option<&str>| {
         if security.validate_lease(lease).is_err() {
+            return false;
+        }
+        let current = NODE_GENERATION.lock().unwrap_or_else(|e| e.into_inner());
+        if *current != generation {
             return false;
         }
         if store.is_none() {
@@ -644,6 +673,7 @@ async fn start_built_in(
             tunnel: Tunnel::BuiltIn(helper),
             host: None,
             helper_secret: Some(secret),
+            lease,
             reach: Reach::Preparing,
             warp_warning: false,
             session_id,
@@ -668,14 +698,24 @@ pub(super) struct WebDownload {
 
 /// Size, source and progress of the one download the built-in path needs.
 #[tauri::command]
-pub(super) fn get_web_access_download(state: State<'_, AppState>) -> WebDownload {
+pub(super) fn get_web_access_download(state: State<'_, AppState>) -> Result<WebDownload, String> {
+    begin_unlocked(&state)?;
     let file = web_access::helper_file(&data_dir(&state), web_access::PIN);
-    WebDownload {
+    Ok(WebDownload {
         received: DOWNLOADED.load(Ordering::Acquire),
         total: web_access::HELPER_SIZE,
         source: "github.com/abadikaapp/abadika",
         installed: file.is_file(),
-    }
+    })
+}
+
+/// Whether WARP carries traffic right now, so the owner hears it before setup.
+#[tauri::command]
+pub(super) async fn check_web_access_warp(state: State<'_, AppState>) -> Result<bool, String> {
+    begin_unlocked(&state)?;
+    tauri::async_runtime::spawn_blocking(|| warp_guard::read_warp() == WarpState::Carrying)
+        .await
+        .map_err(|_| "MP_WEB_WARP:Check failed".to_owned())
 }
 
 /// Opens the Tailscale page the helper is waiting on (sign-in, HTTPS or
@@ -719,6 +759,7 @@ pub(super) async fn start_cloud_gateway(
     if !acknowledged_public_access {
         return Err("MP_GATEWAY_CONSENT:Confirm remote access first".into());
     }
+    settle_sign_out(&state, lease).await?;
     if state
         .gateway
         .lock()
@@ -765,7 +806,7 @@ pub(super) async fn start_cloud_gateway(
         .validate_lease(lease)
         .map_err(super::security_error)?;
 
-    let server = start_server(&state, &host, turn.clone(), None).await?;
+    let server = start_server(&state, &host, turn.clone(), None, lease).await?;
 
     let dir = data_dir(&state);
     let funnel = match tauri::async_runtime::spawn_blocking(move || {
@@ -821,6 +862,7 @@ pub(super) async fn start_cloud_gateway(
             tunnel: Tunnel::External(funnel),
             host: Some(host),
             helper_secret: None,
+            lease,
             reach: Reach::Preparing,
             warp_warning: false,
             session_id,
@@ -926,6 +968,58 @@ pub(super) async fn list_cloud_clients(
         .collect())
 }
 
+/// A password reset happens while locked, so the sign-out it owes is noted
+/// here, outside the vault, and paid before web access next starts.
+pub(super) fn sign_out_marker(state: &AppState) -> std::path::PathBuf {
+    data_dir(state).join("web-sign-out.pending")
+}
+
+/// Notes the debt before the password changes, so a crash cannot lose it.
+/// `true` when this call created the note.
+fn note_sign_out(marker: &std::path::Path) -> Result<bool, String> {
+    match std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(marker)
+    {
+        Ok(_) => Ok(true),
+        Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => Ok(false),
+        Err(_) => Err("MP_GATEWAY_CLIENT:Could not sign out web apps".to_owned()),
+    }
+}
+
+/// Runs a password change or reset owing a sign-out of every web app. The debt
+/// is dropped only when the password certainly did not change.
+pub(super) fn owing_sign_out(
+    marker: &std::path::Path,
+    change: impl FnOnce() -> Result<(), String>,
+) -> Result<(), String> {
+    let created = note_sign_out(marker)?;
+    let result = change();
+    let unchanged = result
+        .as_ref()
+        .is_err_and(|error| !error.contains("MP_SECURITY_CHANGE_PENDING"));
+    if unchanged && created {
+        let _ = std::fs::remove_file(marker);
+    }
+    result
+}
+
+/// Pays a noted sign-out: sign-ins and the tunnel's keys.
+async fn settle_sign_out(
+    state: &AppState,
+    lease: abadika_security::UnlockLease,
+) -> Result<(), String> {
+    let marker = sign_out_marker(state);
+    if !marker.exists() {
+        return Ok(());
+    }
+    forget_sign_ins(state, lease).await?;
+    forget_node(state, lease).await?;
+    std::fs::remove_file(marker)
+        .map_err(|_| "MP_GATEWAY_CLIENT:Could not sign out web apps".to_owned())
+}
+
 /// MP-ADR-018 Amendment 3: every web app has to sign in again. Kept sign-ins
 /// are deleted, and the tokens in memory with them.
 pub(super) async fn forget_sign_ins(
@@ -955,6 +1049,7 @@ pub(super) async fn sign_out_web_apps(state: State<'_, AppState>) -> Result<(), 
 }
 
 async fn forget_node(state: &AppState, lease: abadika_security::UnlockLease) -> Result<(), String> {
+    *NODE_GENERATION.lock().unwrap_or_else(|e| e.into_inner()) += 1;
     stop(state);
     super::mcp_commands::with_owner_authority(state, lease, |authority, _| {
         authority
@@ -1056,4 +1151,26 @@ pub(super) fn deny_cloud_sign_in(
             .map_err(|_| "MP_GATEWAY_SIGN_IN:This sign-in is no longer waiting".to_owned())?;
     }
     finish_unlocked(&state, lease)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_password_change_keeps_owing_the_sign_out_unless_it_did_not_happen() {
+        let dir = tempfile::tempdir().unwrap();
+        let marker = dir.path().join("web-sign-out.pending");
+        let wrong = || Err("MP_SECURITY_WRONG_SECRET:no".to_owned());
+        assert!(owing_sign_out(&marker, wrong).is_err());
+        assert!(!marker.exists(), "a typo signs nobody out");
+        let pending = || Err("MP_SECURITY_CHANGE_PENDING:later".to_owned());
+        assert!(owing_sign_out(&marker, pending).is_err());
+        assert!(marker.exists(), "a decided change still owes it");
+        assert!(owing_sign_out(&marker, wrong).is_err());
+        assert!(marker.exists(), "an earlier debt is not dropped");
+        std::fs::remove_file(&marker).unwrap();
+        owing_sign_out(&marker, || Ok(())).unwrap();
+        assert!(marker.exists());
+    }
 }

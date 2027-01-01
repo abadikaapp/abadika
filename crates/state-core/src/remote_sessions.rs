@@ -135,6 +135,8 @@ impl StateStore {
     /// "Sign out all", password change and restore from backup.
     pub fn forget_remote_sign_ins(&self) -> Result<usize> {
         let mut db = self.connection()?;
+        // Removed secrets must not stay readable in free pages.
+        db.pragma_update(None, "secure_delete", true)?;
         let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
         // By prefix, not by parsing: a damaged row must go too.
         let removed = tx.execute(
@@ -223,6 +225,7 @@ impl StateStore {
     /// sign in to Tailscale again.
     pub fn forget_remote_node(&self) -> Result<usize> {
         let db = self.connection()?;
+        db.pragma_update(None, "secure_delete", true)?;
         Ok(db.execute(
             "DELETE FROM settings WHERE substr(key,1,?1)=?2",
             params![NODE_PREFIX.len() as i64, NODE_PREFIX],

@@ -15,3 +15,10 @@ After any change: put the new hash and size in `web_access.rs`, raise the
 Publishing (owner): create the release `web-access-vN` with
 `abadika-web-access.exe` and `THIRD-PARTY-NOTICES.txt`. Until it exists, the
 built-in connection fails with "could not download".
+
+Before publishing, check the certificate storage once against real Funnel:
+copy the built file to
+`<app data>/web-access/<first 16 characters of the hash>/abadika-web-access.exe`,
+start **Built in**, finish the setup, and confirm that no `.key`, `.pem` or
+`tailscaled.state` file appears under `web-access/node`. Do not publish the
+release until this has passed (MP-ADR-018 Amendment 3).

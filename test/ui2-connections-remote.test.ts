@@ -521,7 +521,7 @@ test("the standing line and the private-chat step are in Indonesian too", async 
 });
 
 // MP-WP40: the built-in connection.
-function builtInRig(options: { installed?: boolean; apps?: App[]; status?: Record<string, unknown>; startError?: string; locale?: "en" | "id" } = {}) {
+function builtInRig(options: { installed?: boolean; apps?: App[]; status?: Record<string, unknown>; startError?: string; warp?: boolean; locale?: "en" | "id" } = {}) {
   const dom = openDom();
   const doc = dom.window.document;
   Object.assign(globalThis, { document: doc, window: dom.window });
@@ -529,6 +529,8 @@ function builtInRig(options: { installed?: boolean; apps?: App[]; status?: Recor
   const invoke: Invoke = async <T>(command: string, args: Record<string, unknown> = {}) => {
     calls.push({ command, args });
     switch (command) {
+      case "check_web_access_warp":
+        return (options.warp ?? false) as T;
       case "get_web_access_download":
         return { received: 0, total: 22_728_704, source: "github.com/abadikaapp/abadika", installed: options.installed ?? false } as T;
       case "get_cloud_gateway_status":
@@ -585,7 +587,14 @@ test("waiting for the sign-in shows one button that opens it, without the link",
   button(doc, "Sign in with Tailscale")!.click();
   await tick();
   assert.equal(calls.some((c) => c.command === "open_web_access_page"), true);
-  assert.doesNotMatch(doc.body.textContent!, /login\.tailscale\.com/);
+  assert.equal(doc.body.textContent!.indexOf("login.tail"), -1);
+  section.destroy();
+});
+
+test("WARP is mentioned before the setup starts", async () => {
+  const { doc, section } = builtInRig({ warp: true });
+  await tick();
+  assert.match(doc.body.textContent!, /Before you set this up, switch WARP/);
   section.destroy();
 });
 

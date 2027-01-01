@@ -788,6 +788,7 @@ export const ID_CATALOG: Record<Ui2TranslationKey, string> = {
   "conn.remote.web.openError": "Tidak bisa membuka halamannya. Coba lagi.",
   "conn.remote.web.warpT": "Cloudflare WARP bisa menghalangi aplikasi webmu",
   "conn.remote.web.warpV": "Ubah WARP ke mode 1.1.1.1 (DNS only), atau matikan WARP. Pesan ini hilang setelah alamat publikmu menjawab lagi.",
+  "conn.remote.web.warpBeforeV": "Sebelum menyiapkannya, ubah WARP ke mode 1.1.1.1 (DNS only), atau matikan WARP.",
   "conn.remote.web.p.download": "Tidak bisa mengunduh pembantu koneksi. Periksa internet, lalu mulai lagi.",
   "conn.remote.web.p.content": "Berkas pembantu yang diunduh tidak cocok, jadi sudah dihapus. Mulai lagi.",
   "conn.remote.web.p.storage": "Tidak bisa menyimpan pembantu di komputer ini. Kosongkan sebagian disk, lalu mulai lagi.",

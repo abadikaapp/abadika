@@ -65,7 +65,11 @@ pub(crate) fn get(request: &Request<'_>, sink: &mut dyn FnMut(&[u8]) -> bool) ->
             null(),
             WINHTTP_FLAG_SECURE,
         ))?;
-        let disable: u32 = WINHTTP_DISABLE_COOKIES | WINHTTP_DISABLE_AUTHENTICATION;
+        let mut disable: u32 = WINHTTP_DISABLE_COOKIES | WINHTTP_DISABLE_AUTHENTICATION;
+        // A pinned address is only worth something if no redirect leaves it.
+        if request.connect_to.is_some() {
+            disable |= WINHTTP_DISABLE_REDIRECTS;
+        }
         if WinHttpSetOption(
             call.0,
             WINHTTP_OPTION_DISABLE_FEATURE,
