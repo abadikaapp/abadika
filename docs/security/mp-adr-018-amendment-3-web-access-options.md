@@ -23,9 +23,9 @@ Rules proposed for any option, so the probe is judged the same way:
 2. The address stays the same after a restart, otherwise every web app must be set up again each time.
 3. It works with WARP on, or Abadika says so before setup.
 
-From documentation alone: the quick tunnel fails rule 2. Portal fails rule 1 against a dishonest relay.
-ngrok and the quick tunnel need confirmation for rule 1. Option A meets 1 and 2, and rule 3 is in doubt.
-No recommendation yet.
+From documentation alone: the quick tunnel fails rules 1 and 2 (TLS ends at Cloudflare). ngrok fails rule 1
+in its default setup (TLS ends at ngrok). Portal fails rule 1 against a dishonest relay. Option A meets 1 and
+2, and rule 3 is in doubt. No recommendation yet.
 
 Whatever is chosen, these parts of MP-ADR-018 stay: off by default, consent, local sign-in approval, closed
 registration, the private list, read-only cloud tier, closed on lock, and the D3 redirect list. A bundled
@@ -57,5 +57,11 @@ For WP40; no product code here. Proposed shape, to be settled by the planner:
 - A fixed, validated `warp-cli` path and fixed arguments, as for the Tailscale CLI (T14). No shell.
 - `warp-cli` marks split-tunnel commands "Consumer only". A WARP managed by an organisation is shown as
   not changeable.
-- Not yet known: whether the ranges are enough, whether a host entry is needed, whether administrator
-  rights are needed, and whether Tailscale's relay addresses must be excluded too.
+- **Fixed relay addresses are brittle.** The probe excluded four Singapore relay nodes by IP. Tailscale says
+  relays are added and changed often, names them `derpN-all.tailscale.com`, and recommends domain rules over
+  IP addresses. A button must not ship a hard-coded address list, and other regions need the same exclusion.
+- `warp-cli tunnel host add` exists ("Consumer only", read from `warp-cli --help` on the owner's computer).
+  Host entries for the control and relay names are the next thing to test. Cloudflare documents domain
+  exclusions for its Zero Trust client and recommends IP addresses where possible.
+- Not yet known: whether host entries are enough, whether administrator rights are needed (no page read says),
+  and whether a real Funnel connection works with them.

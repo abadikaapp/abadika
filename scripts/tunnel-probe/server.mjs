@@ -24,13 +24,17 @@ const same = (a, b) => timingSafeEqual(digest(a), digest(b));
 const token = () => randomBytes(24).toString('base64url');
 const clean = value => String(value ?? '').replace(/[\r\n]/g, '').replace(/[^\x20-\x7e]/g, '').slice(0, 60);
 
-// The same redirect rule as MP-ADR-018 D3.
-export function redirectAllowed(value) {
-  let url;
-  try { url = new URL(value); } catch { return false; }
-  if (url.protocol !== 'https:' || url.port || url.username || url.password || url.search || url.hash) return false;
-  if (url.host === 'claude.ai') return url.pathname === '/api/mcp/auth_callback';
-  return GOOGLE_HOSTS.includes(url.host) && /^\/r\/user_bound_custom-mcp-[^/]+$/.test(url.pathname);
+// The same redirect rule as MP-ADR-018 D3, on the raw string: nothing is
+// normalised first, so `..`, `%`, a port or a query cannot slip through.
+const GOOGLE_REDIRECT = new RegExp(`^https://(?:${GOOGLE_HOSTS.join('|').replaceAll('.', '\\.')})/r/user_bound_custom-mcp-[A-Za-z0-9_-]{1,128}$`);
+export const redirectAllowed = value => value === 'https://claude.ai/api/mcp/auth_callback' || GOOGLE_REDIRECT.test(String(value));
+
+// Client ID and secret from a Basic header, split at the first colon. Null when malformed.
+function basicCredentials(encoded) {
+  const text = Buffer.from(encoded, 'base64').toString('utf8');
+  const colon = text.indexOf(':');
+  if (colon < 0) return null;
+  try { return [decodeURIComponent(text.slice(0, colon)), decodeURIComponent(text.slice(colon + 1))]; } catch { return null; }
 }
 
 function remember(map, key, value) {
@@ -79,9 +83,7 @@ export async function startProbe({ port = 0, clientSecret = token(), log = () =>
 
   function exchange(request, response, form) {
     const basic = /^Basic (.+)$/.exec(request.headers.authorization ?? '')?.[1];
-    const [id, secret] = basic
-      ? Buffer.from(basic, 'base64').toString('utf8').split(':').map(decodeURIComponent)
-      : [form.get('client_id'), form.get('client_secret')];
+    const [id, secret] = (basic ? basicCredentials(basic) : [form.get('client_id'), form.get('client_secret')]) ?? [];
     if (id !== CLIENT_ID || !same(secret ?? '', clientSecret)) return send(response, 401, { error: 'invalid_client' });
     if (form.get('grant_type') === 'refresh_token') {
       return refresh.delete(form.get('refresh_token')) ? issue(response) : send(response, 400, { error: 'invalid_grant' });
@@ -174,6 +176,8 @@ export async function startProbe({ port = 0, clientSecret = token(), log = () =>
   });
   server.maxConnections = 32;
   await new Promise((done, fail) => { server.once('error', fail); server.listen(port, HOST, done); });
+  // A later failure leaves a line, so an unexpected stop can be explained.
+  server.on('error', error => log(`${new Date().toISOString()} server error ${clean(error.code)}`));
   return {
     port: server.address().port,
     clientSecret,
@@ -190,13 +194,24 @@ async function main() {
     return;
   }
   const at = process.argv.indexOf('--port');
+  const port = at < 0 ? 8765 : Number(process.argv[at + 1]);
+  if (!Number.isInteger(port) || port < 1 || port > 65535) {
+    console.error('--port needs a number from 1 to 65535.');
+    process.exitCode = 2;
+    return;
+  }
   // Only a value made here is printed, never one from the environment.
   const oneTime = given ? undefined : token();
-  const probe = await startProbe({ port: at < 0 ? 8765 : Number(process.argv[at + 1]), clientSecret: given || oneTime, log: console.log });
+  const probe = await startProbe({ port, clientSecret: given || oneTime, log: console.log });
   console.log(`Test server on ${HOST}:${probe.port}, invented data only. It stops by itself after 2 hours, or with Ctrl+C.`);
   console.log(`Address for the AI app: <tunnel address>/mcp\nClient ID: ${CLIENT_ID}`);
   if (oneTime) console.log(`Client secret: ${oneTime}`);
-  setTimeout(() => probe.stop(), 120 * 60_000).unref();
+  const stop = async why => {
+    console.log(`${new Date().toISOString()} stopping: ${why}`);
+    await probe.stop();
+  };
+  setTimeout(() => stop('the 2 hour limit'), 120 * 60_000).unref();
+  for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.once(signal, () => stop(signal));
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) await main();

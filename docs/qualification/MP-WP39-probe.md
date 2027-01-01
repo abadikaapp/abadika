@@ -20,17 +20,28 @@ socket in a way forbidden by its access permissions"*.
 | --- | --- | --- | --- | --- | --- |
 | Account | Tailscale, with HTTPS and the `funnel` attribute | ngrok, paste a token | none | none (local key file) | none for the user |
 | Address | stable `*.ts.net` | one assigned dev domain, stable | **new on every start** | stable only with `--name`, first come first served | ours |
-| TLS ends | on this computer | not stated for HTTPS endpoints | not stated | on this computer | our design |
-| Who could read or fake traffic | Funnel relays cannot decrypt | ngrok (to confirm) | Cloudflare (to confirm) | **the relay holds the certificate key and can impersonate the address** | us |
+| TLS ends | on this computer | at ngrok's cloud service | at Cloudflare's edge (inferred) | on this computer | our design |
+| Who could read or fake traffic | Funnel relays cannot decrypt | ngrok | Cloudflare | **the relay holds the certificate key and can impersonate the address** | us |
 | Limits | bandwidth limit, no number given; Funnel is beta | 1 GB and 20,000 requests a month; warning page for browser visits | 200 requests at once, no SSE, no uptime promise, "testing and development" | no public figure for relays | server cost and abuse handling |
-| Licence | BSD-3-Clause (not re-checked) | proprietary service | `cloudflared` is Apache-2.0 (not re-checked) | MIT | ours |
+| Licence | BSD-3-Clause | proprietary service | `cloudflared` is Apache-2.0 | MIT | ours |
 | Added download | Go helper, size not measured | agent, size not measured | `cloudflared` 55 MB installed here | `portal-windows-amd64.exe` 34 MB, with `checksums.txt` | none |
 
 Sources: [Funnel](https://tailscale.com/kb/1223/funnel), [tsnet](https://pkg.go.dev/tailscale.com/tsnet),
 [ngrok free limits](https://ngrok.com/docs/pricing-limits/free-plan-limits),
 [quick tunnels](https://developers.cloudflare.com/tunnel/get-started/quick-tunnels/),
 [Portal](https://github.com/gosuda/portal-tunnel),
-[Portal security model](https://gosuda.github.io/portal-tunnel/security-model).
+[Portal security model](https://gosuda.github.io/portal-tunnel/security-model),
+[ngrok TLS termination](https://ngrok.com/docs/universal-gateway/tls-termination/),
+[Cloudflare edge certificates](https://developers.cloudflare.com/ssl/concepts/), the two licence files, and
+[Tailscale firewall ports](https://tailscale.com/kb/1082/firewall-ports).
+
+The quick tunnel page does not say where TLS ends; the edge reading comes from Cloudflare's certificate page
+and from the tunnel forwarding plain HTTP to `127.0.0.1`. ngrok can also be set up to end TLS on this computer;
+that setup was not looked at.
+
+**Option D, assumptions only, not priced:** one always-on server and a domain, paid by us; cost grows with
+traffic and users; we would have to handle abuse (others relaying their own traffic), updates and outages. It
+needs an owner decision because MAIN-PLAN decision 7 asks for a zero-cost remote path.
 
 Two things that change the picture:
 
@@ -67,14 +78,14 @@ and start the tunnel and server (same client secret), call again.
 
 `PASS`, `FAIL`, `PROVIDER_BLOCKED` or `NOT_RUN`.
 
-| Check | A | B | C | Portal |
-| --- | --- | --- | --- | --- |
-| Setup steps and accounts | NOT_RUN | NOT_RUN | NOT_RUN | NOT_RUN |
-| Starts with WARP off / on | NOT_RUN | NOT_RUN | PASS / PASS | NOT_RUN |
-| Claude connects, WARP off / on | NOT_RUN | NOT_RUN | PASS / PASS | NOT_RUN |
-| Gemini connects, WARP off / on | NOT_RUN | NOT_RUN | PASS / PASS | NOT_RUN |
-| Same address after restart; app reconnects | NOT_RUN | NOT_RUN | NOT_RUN | NOT_RUN |
-| Download size, memory while running | NOT_RUN | NOT_RUN | NOT_RUN | NOT_RUN |
+| Check | A | B | C | Portal | D (no run) |
+| --- | --- | --- | --- | --- | --- |
+| Setup steps and accounts | NOT_RUN | NOT_RUN | NOT_RUN | NOT_RUN | NOT_RUN |
+| Starts with WARP off / on | NOT_RUN | NOT_RUN | PASS / PASS | NOT_RUN | NOT_RUN |
+| Claude connects, WARP off / on | NOT_RUN | NOT_RUN | PASS / PASS | NOT_RUN | NOT_RUN |
+| Gemini connects, WARP off / on | NOT_RUN | NOT_RUN | PASS / PASS | NOT_RUN | NOT_RUN |
+| Same address after restart; app reconnects | NOT_RUN | NOT_RUN | NOT_RUN | NOT_RUN | NOT_RUN |
+| Download size, memory while running | NOT_RUN | NOT_RUN | NOT_RUN | NOT_RUN | NOT_RUN |
 
 Run C, 2027-01-01, `cloudflared` 2026.10.0, `warp-cli` Connected: the server log shows `/authorize` 302,
 `/token` 200 and `/mcp` 200 from both Claude and Gemini. Setup: no account and one command; the user types the

@@ -35,7 +35,8 @@ Salin alamat `https://….trycloudflare.com`.
 Di Claude web dan di Gemini, tambahkan konektor dengan URL `<alamat>/mcp`, lalu isi Client ID dan Client
 secret tadi. Lalu tulis di chat: *"Panggil read_test_note dari konektor uji."*
 
-Ulangi dengan WARP menyala. Di jendela server harus terlihat baris `POST /mcp 200`.
+Di jendela server harus terlihat baris `POST /mcp 200`. Lakukan sekali dengan WARP mati dan sekali dengan WARP
+menyala.
 
 ## 5. Uji mulai ulang
 
