@@ -25,6 +25,7 @@ mod tray;
 mod vault_commands;
 mod warp_guard;
 mod web_access;
+mod web_tunnel;
 
 use document_refresh::DocumentRefreshRegistry;
 
