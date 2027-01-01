@@ -699,7 +699,7 @@ export const EN_CATALOG = {
   "conn.remote.p.nameUnreadable": "Could not read this computer's Tailscale name. Update Tailscale, then check again.",
   "conn.remote.p.cliFailed": "Tailscale did not answer as expected. Try again in a moment.",
   "conn.remote.p.cliTimeout": "Tailscale took too long to answer. Try again in a moment.",
-  "conn.remote.consent": "I understand my computer has a public web address while this is on.",
+  "conn.remote.consent": "I understand my computer has a public web address whenever Abadika is unlocked, until I press Stop.",
   "conn.remote.start": "Start remote access",
   "conn.remote.stop": "Stop remote access",
   "conn.remote.on": "Remote access is on. Claude and Gemini can ask to sign in, and you decide each time here.",

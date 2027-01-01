@@ -208,6 +208,8 @@ pub(super) fn stop_local_mcp(state: State<'_, AppState>) -> Result<McpStatus, St
     // the listener first, then stop the gateway: a gateway start that is
     // still in flight then either sees no listener and refuses, or has
     // already installed its session and is stopped here.
+    // Sharing off turns remote access off too, also after the next unlock.
+    super::cloud_gateway::forget_choice(&state);
     super::cloud_gateway::stop(&state);
     let tunnel_stop = super::hosted_tunnel::stop_and_revoke(&state);
     drop(local);

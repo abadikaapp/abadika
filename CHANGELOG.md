@@ -6,6 +6,7 @@ The project follows Semantic Versioning. The browser extension has an independen
 
 ## Unreleased
 
+- Remote access that you leave on starts again after each unlock, until you press Stop or turn Sharing off.
 - Web access no longer needs Tailscale installed: choose **Built in** and Abadika downloads a small checked helper once, then guides the Tailscale sign-in. Your existing Tailscale app keeps working; the two ways have different addresses.
 - With an owner password, web apps stay signed in after Lock (until 7 days unused, or 30 days after you allowed them). **Sign out all** ends every sign-in.
 - Abadika warns when Cloudflare WARP may block web apps (DNS-only mode is fine).

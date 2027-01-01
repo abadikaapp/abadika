@@ -1175,6 +1175,8 @@ async fn unlock_security(
     let status = open_owner_session(&state, secret).await?;
     // MP-WP13: only after a successful unlock, and never failing it.
     mcp_commands::restore_sharing(&state).await;
+    // Remote access left on comes back with it, without holding the unlock.
+    cloud_gateway::restore_remote(state.inner().clone());
     Ok(status)
 }
 

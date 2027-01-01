@@ -133,7 +133,7 @@ function rig(options: RigOptions = {}) {
   const buttons = () => [...doc.querySelectorAll<HTMLButtonElement>("button")];
   const button = (label: string) => buttons().find((b) => b.textContent === label && !b.closest("[hidden]"));
   const consentSwitch = () =>
-    doc.querySelector<HTMLButtonElement>('[role=switch][aria-label="I understand my computer has a public web address while this is on."]');
+    doc.querySelector<HTMLButtonElement>('[role=switch][aria-label="I understand my computer has a public web address whenever Abadika is unlocked, until I press Stop."]');
   return { dom, doc, section, calls, settle, button, buttons, consentSwitch, written, apps, i18n, counter };
 }
 

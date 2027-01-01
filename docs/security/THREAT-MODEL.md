@@ -167,6 +167,7 @@ Limits:
 - `tsnet` writes certificate keys to disk unless it believes it runs in Kubernetes. The helper sets those two variables for itself. A new `tsnet` version can change this; the helper then stops, but a key could exist on disk for up to a second.
 - The public self-test asks a public resolver (`dns.google`) for the machine's `ts.net` name, so that resolver sees the name.
 - Tailscale can see the machine, its name and connection metadata. Traffic is TLS-terminated inside the helper on this computer.
+- **Owner decision, 1 January 2027 (not yet in MP-ADR-018):** remote access left on starts again after every unlock, without asking again. The public address is then open whenever Abadika is unlocked, until Stop, Sharing off, Disconnect Tailscale, Sign out all or a password reset.
 - The WARP warning reads `warp-cli` state. It advises; it does not change any setting.
 
 ### 4.7 Forgetting a chat

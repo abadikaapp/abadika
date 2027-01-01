@@ -21,6 +21,6 @@ The return address Gemini uses must look like `https://oauth-redirect.googleuser
 
 ## After Lock
 
-Lock closes the public address at once. With an owner password, Gemini stays signed in: unlock, start remote access, and carry on, until it has not been used for 7 days or 30 days have passed since you allowed it. If Gemini still asks to connect again, connect and allow the sign-in from the notification.
+Lock closes the public address at once. With an owner password, Gemini stays signed in: unlock, remote access starts again by itself, and carry on, until it has not been used for 7 days or 30 days have passed since you allowed it. If Gemini still asks to connect again, connect and allow the sign-in from the notification.
 
 **Sign out all**, revoking the app, changing your password or restoring a backup ends the sign-in.

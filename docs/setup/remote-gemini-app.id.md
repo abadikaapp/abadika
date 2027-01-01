@@ -21,6 +21,6 @@ Alamat kembali yang dipakai Gemini harus berbentuk `https://oauth-redirect.googl
 
 ## Setelah Lock
 
-Lock langsung menutup alamat publik. Dengan kata sandi pemilik, Gemini tetap masuk: buka kunci, nyalakan akses jarak jauh, dan lanjutkan, sampai tidak dipakai 7 hari atau lewat 30 hari sejak kamu mengizinkannya. Kalau Gemini tetap minta disambungkan lagi, sambungkan dan izinkan dari notifikasi.
+Lock langsung menutup alamat publik. Dengan kata sandi pemilik, Gemini tetap masuk: buka kunci, akses jarak jauh menyala sendiri, dan lanjutkan, sampai tidak dipakai 7 hari atau lewat 30 hari sejak kamu mengizinkannya. Kalau Gemini tetap minta disambungkan lagi, sambungkan dan izinkan dari notifikasi.
 
 **Keluarkan semua**, mencabut aplikasi, mengganti kata sandi, atau memulihkan cadangan mengakhiri akses itu.

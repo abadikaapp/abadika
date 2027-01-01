@@ -701,7 +701,7 @@ export const ID_CATALOG: Record<Ui2TranslationKey, string> = {
   "conn.remote.p.nameUnreadable": "Tidak bisa membaca nama Tailscale komputer ini. Perbarui Tailscale, lalu periksa lagi.",
   "conn.remote.p.cliFailed": "Tailscale tidak menjawab seperti seharusnya. Coba lagi sebentar lagi.",
   "conn.remote.p.cliTimeout": "Tailscale terlalu lama menjawab. Coba lagi sebentar lagi.",
-  "conn.remote.consent": "Saya paham komputerku punya alamat web publik selama ini aktif.",
+  "conn.remote.consent": "Saya paham komputerku punya alamat web publik setiap kali Abadika tidak terkunci, sampai saya menekan Hentikan.",
   "conn.remote.start": "Mulai akses jarak jauh",
   "conn.remote.stop": "Hentikan akses jarak jauh",
   "conn.remote.on": "Akses jarak jauh aktif. Claude dan Gemini bisa meminta masuk, dan kamu memutuskan setiap kali di sini.",

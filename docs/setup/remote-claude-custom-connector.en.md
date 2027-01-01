@@ -34,6 +34,8 @@ Claude is told to use the notes first for what is true now, and the chats for de
 
 Obvious secrets in returned text (API keys, tokens, passwords, private keys, links to your own network) are replaced with "[masked …]" before they leave your computer, including in search snippets. This is best-effort: keep private any chat that holds secrets you would not share with Anthropic.
 
+Remote access that you left on starts again after each unlock, until you press **Stop remote access** or turn Sharing off.
+
 ## Private chats
 
 One private list covers every web app you add this way, including ones you add later. A ChatGPT connection is separate and stays chat by chat. Change it with **Change private chats** next to an app, or with the switch **Don't share with AI apps on the web** in a chat's Info panel in Archive. A change takes effect on the next read. A note that quotes a private chat is hidden from web apps too. AI apps on your own computer can still read private chats.
@@ -44,6 +46,6 @@ A web app you added before this setting keeps the chats you allowed one by one u
 
 Stop remote access, turn off Sharing or lock Abadika, and the public address closes at once and nothing is served.
 
-With an owner password, you stay signed in: after you unlock and start remote access again, Claude carries on without a new sign-in, until it has not been used for 7 days or 30 days have passed since you allowed it. Without a password, every app has to sign in again.
+With an owner password, you stay signed in: after you unlock, remote access starts again by itself and Claude carries on without a new sign-in, until it has not been used for 7 days or 30 days have passed since you allowed it. Without a password, every app has to sign in again.
 
 To end sign-ins now, press **Sign out all** (every web app, and the built-in Tailscale connection), or revoke one app under **Web apps with access**. Changing your password or restoring a backup also signs everyone out.

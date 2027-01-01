@@ -24,7 +24,7 @@ use abadika_integration::oauth::{
 use abadika_integration::transport::StoreTurn;
 use abadika_integration::ClientAuthority;
 use serde::Serialize;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
 use tauri::State;
@@ -77,6 +77,8 @@ static DOWNLOADED: AtomicU64 = AtomicU64::new(0);
 /// Moves when the saved connection is forgotten. A helper started before that
 /// can no longer save anything.
 static NODE_GENERATION: Mutex<u64> = Mutex::new(0);
+/// An unlock is bringing remote access back right now.
+static RESTORING: AtomicBool = AtomicBool::new(false);
 /// Why the last built-in session ended, for the setup page.
 static LAST_PROBLEM: Mutex<Option<&'static str>> = Mutex::new(None);
 
@@ -384,6 +386,15 @@ fn health_session(state: AppState, session_id: u64) {
                 attempts = Attempts::default();
                 carried = carrying;
             }
+            // Said at once: the public test below can take a long time on a
+            // blocked network.
+            if guard.observe(true, warp, passed) == GuardChange::Raised {
+                warp_guard::notify();
+            }
+            let warning = guard.warning();
+            if with_session(&state, session_id, |s| s.warp_warning = warning).is_none() {
+                break;
+            }
             if !passed {
                 if let Some(host) = &host {
                     passed = public_check::probe(host.as_str());
@@ -490,7 +501,15 @@ pub(super) fn get_cloud_gateway_status(state: State<'_, AppState>) -> GatewaySta
     }
     let mut slot = state.gateway.lock().unwrap_or_else(|e| e.into_inner());
     let Some(session) = slot.as_mut() else {
-        return stopped();
+        return match RESTORING.load(Ordering::Acquire) {
+            true => GatewayStatus {
+                running: true,
+                stage: Some("starting"),
+                problem: None,
+                ..stopped()
+            },
+            false => stopped(),
+        };
     };
     let closed = session.server.as_ref().is_some_and(|s| !s.is_active());
     if closed || !session.tunnel.running() {
@@ -760,6 +779,17 @@ pub(super) async fn start_cloud_gateway(
         return Err("MP_GATEWAY_CONSENT:Confirm remote access first".into());
     }
     settle_sign_out(&state, lease).await?;
+    let built_in = built_in == Some(true);
+    let status = start_gateway(&state, lease, built_in).await?;
+    remember_choice(&state, built_in);
+    Ok(status)
+}
+
+async fn start_gateway(
+    state: &AppState,
+    lease: abadika_security::UnlockLease,
+    built_in: bool,
+) -> Result<GatewayStatus, String> {
     if state
         .gateway
         .lock()
@@ -778,8 +808,8 @@ pub(super) async fn start_cloud_gateway(
         .map(|server| server.store_turn())
         .ok_or_else(|| "MP_GATEWAY_LOCAL:Start local MCP first".to_owned())?;
 
-    if built_in == Some(true) {
-        return start_built_in(&state, lease, turn).await;
+    if built_in {
+        return start_built_in(state, lease, turn).await;
     }
     set_problem(None);
 
@@ -806,9 +836,9 @@ pub(super) async fn start_cloud_gateway(
         .validate_lease(lease)
         .map_err(super::security_error)?;
 
-    let server = start_server(&state, &host, turn.clone(), None, lease).await?;
+    let server = start_server(state, &host, turn.clone(), None, lease).await?;
 
-    let dir = data_dir(&state);
+    let dir = data_dir(state);
     let funnel = match tauri::async_runtime::spawn_blocking(move || {
         hosted_tunnel::launch_funnel(&dir, CLOUD_GATEWAY_PORT)
     })
@@ -831,7 +861,7 @@ pub(super) async fn start_cloud_gateway(
             return Err("MP_FUNNEL_SPAWN:Could not start Tailscale Funnel".into());
         }
     };
-    if let Err(error) = finish_unlocked(&state, lease) {
+    if let Err(error) = finish_unlocked(state, lease) {
         discard(server, funnel);
         return Err(error);
     }
@@ -869,19 +899,24 @@ pub(super) async fn start_cloud_gateway(
             turn,
         });
     }
-    watch_session(state.inner().clone(), session_id);
-    health_session(state.inner().clone(), session_id);
+    watch_session(state.clone(), session_id);
+    health_session(state.clone(), session_id);
     let slot = state.gateway.lock().unwrap_or_else(|e| e.into_inner());
     Ok(slot
         .as_ref()
-        .map_or_else(stopped, |session| status_of(&state, session)))
+        .map_or_else(stopped, |session| status_of(state, session)))
 }
 
 #[tauri::command]
 pub(super) fn stop_cloud_gateway(state: State<'_, AppState>) -> Result<GatewayStatus, String> {
     let lease = begin_unlocked(&state)?;
+    // The choice first: remote access then stays off after the next unlock.
+    let forgotten = forget_choice(&state);
     stop(&state);
     finish_unlocked(&state, lease)?;
+    if !forgotten {
+        return Err("MP_GATEWAY_STOP:Stopped, but it may start again".to_owned());
+    }
     Ok(stopped())
 }
 
@@ -970,6 +1005,70 @@ pub(super) async fn list_cloud_clients(
 
 /// A password reset happens while locked, so the sign-out it owes is noted
 /// here, outside the vault, and paid before web access next starts.
+/// Owner decision, 1 January 2027: remote access left on comes back after an
+/// unlock. Holds `builtin` or `external`; no file means off.
+fn choice_file(state: &AppState) -> std::path::PathBuf {
+    data_dir(state).join("remote-access.on")
+}
+
+/// `Some(built_in)` only for an intact file written by `remember_choice`.
+fn read_choice(path: &std::path::Path) -> Option<bool> {
+    let meta = std::fs::symlink_metadata(path).ok()?;
+    if !meta.is_file() || meta.len() > 16 {
+        return None;
+    }
+    match std::fs::read(path).ok()?.as_slice() {
+        b"builtin" => Some(true),
+        b"external" => Some(false),
+        _ => None,
+    }
+}
+
+fn remember_choice(state: &AppState, built_in: bool) {
+    let text: &[u8] = if built_in { b"builtin" } else { b"external" };
+    if std::fs::write(choice_file(state), text).is_err() {
+        // Remote access works; it just will not come back by itself.
+        crate::app_log::record("MP_REMOTE_SAVE_FAILED", "MP_REMOTE_ON");
+    }
+}
+
+/// The owner turned remote access off, or ended it. `false` if the file stays.
+pub(super) fn forget_choice(state: &AppState) -> bool {
+    match std::fs::remove_file(choice_file(state)) {
+        Err(error) => error.kind() == std::io::ErrorKind::NotFound,
+        Ok(()) => true,
+    }
+}
+
+/// Brings remote access back after an unlock when the owner left it on. Runs on
+/// its own, so the unlock never waits for the network, and never fails it.
+pub(super) fn restore_remote(state: AppState) {
+    if read_choice(&choice_file(&state)).is_none() {
+        return;
+    }
+    RESTORING.store(true, Ordering::Release);
+    tauri::async_runtime::spawn(async move {
+        let result = async {
+            let lease = begin_unlocked(&state)?;
+            // A password reset ends it: paid first, which also forgets it.
+            settle_sign_out(&state, lease).await?;
+            match read_choice(&choice_file(&state)) {
+                Some(built_in) => start_gateway(&state, lease, built_in).await.map(drop),
+                None => Ok(()),
+            }
+        }
+        .await;
+        // Stopped by the owner while it was starting.
+        if read_choice(&choice_file(&state)).is_none() {
+            stop(&state);
+        }
+        RESTORING.store(false, Ordering::Release);
+        if result.is_err() {
+            crate::app_log::record("MP_REMOTE_RESTORE_FAILED", "MP_GATEWAY_START");
+        }
+    });
+}
+
 pub(super) fn sign_out_marker(state: &AppState) -> std::path::PathBuf {
     data_dir(state).join("web-sign-out.pending")
 }
@@ -1050,6 +1149,7 @@ pub(super) async fn sign_out_web_apps(state: State<'_, AppState>) -> Result<(), 
 
 async fn forget_node(state: &AppState, lease: abadika_security::UnlockLease) -> Result<(), String> {
     *NODE_GENERATION.lock().unwrap_or_else(|e| e.into_inner()) += 1;
+    forget_choice(state);
     stop(state);
     super::mcp_commands::with_owner_authority(state, lease, |authority, _| {
         authority
@@ -1156,6 +1256,19 @@ pub(super) fn deny_cloud_sign_in(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_an_intact_choice_brings_remote_access_back() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("remote-access.on");
+        assert_eq!(read_choice(&file), None);
+        std::fs::write(&file, b"builtin").unwrap();
+        assert_eq!(read_choice(&file), Some(true));
+        std::fs::write(&file, b"external").unwrap();
+        assert_eq!(read_choice(&file), Some(false));
+        std::fs::write(&file, b"built").unwrap();
+        assert_eq!(read_choice(&file), None);
+    }
 
     #[test]
     fn a_password_change_keeps_owing_the_sign_out_unless_it_did_not_happen() {
