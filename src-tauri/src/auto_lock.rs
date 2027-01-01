@@ -1,5 +1,5 @@
-//! MP-SEC-13 automatic lock: the PC sleeps, Windows locks, or 30 minutes pass
-//! without use. Every trigger goes through `teardown_owner_session`, so capture,
+//! MP-SEC-13 automatic lock: the PC sleeps, Windows locks, or the chosen idle
+//! time (30 minutes unless the owner changed it) passes without use. Every trigger goes through `teardown_owner_session`, so capture,
 //! local MCP, the remote gateway and the search update all stop.
 //!
 //! "Use" is the person (the window reports it), a browser save, or an
@@ -19,7 +19,9 @@ use tauri::{Emitter, Manager, State};
 
 /// The page shows the locked gate when it receives this.
 pub(crate) const AUTO_LOCKED_EVENT: &str = "abadika://auto-locked";
-const IDLE_LIMIT: Duration = Duration::from_secs(30 * 60);
+/// Idle lock choices in minutes; 0 is off (MP-WP13). Sleep always locks.
+const IDLE_CHOICES: [u32; 4] = [30, 60, 240, 0];
+const DEFAULT_IDLE_MINUTES: u32 = 30;
 const TICK: Duration = Duration::from_secs(15);
 /// A tick this late means the PC was asleep and no notification arrived.
 const SLEEP_GAP: Duration = Duration::from_secs(3 * 60);
@@ -37,7 +39,16 @@ pub(crate) enum Trigger {
 #[serde(deny_unknown_fields)]
 pub(crate) struct AutoLockSettings {
     pub lock_with_windows: bool,
+    #[serde(default = "default_idle_minutes")]
+    pub idle_minutes: u32,
 }
+
+fn default_idle_minutes() -> u32 {
+    DEFAULT_IDLE_MINUTES
+}
+
+/// One change to the settings file at a time.
+static SETTINGS_WRITE: Mutex<()> = Mutex::new(());
 
 /// Backups and data upgrades in progress. Imports are seen through their slot.
 static IDLE_HOLDS: AtomicUsize = AtomicUsize::new(0);
@@ -60,24 +71,28 @@ fn data_dir(state: &AppState) -> &Path {
     state.archive_root.parent().unwrap_or(&state.archive_root)
 }
 
-/// On unless a readable file says otherwise.
-fn lock_with_windows(data_dir: &Path) -> bool {
+/// Both locks on, at 30 minutes, unless a readable file says otherwise.
+fn settings(data_dir: &Path) -> AutoLockSettings {
     let path = data_dir.join(SETTINGS_FILE);
     let small = std::fs::symlink_metadata(&path)
         .is_ok_and(|meta| meta.is_file() && meta.len() <= MAX_SETTINGS_BYTES);
-    !small
-        || std::fs::read(path)
-            .ok()
-            .and_then(|bytes| serde_json::from_slice::<AutoLockSettings>(&bytes).ok())
-            .is_none_or(|settings| settings.lock_with_windows)
+    let mut settings = small
+        .then(|| std::fs::read(path).ok())
+        .flatten()
+        .and_then(|bytes| serde_json::from_slice::<AutoLockSettings>(&bytes).ok())
+        .unwrap_or(AutoLockSettings {
+            lock_with_windows: true,
+            idle_minutes: DEFAULT_IDLE_MINUTES,
+        });
+    if !IDLE_CHOICES.contains(&settings.idle_minutes) {
+        settings.idle_minutes = DEFAULT_IDLE_MINUTES;
+    }
+    settings
 }
 
-fn save_lock_with_windows(data_dir: &Path, enabled: bool) -> std::io::Result<()> {
-    let settings = AutoLockSettings {
-        lock_with_windows: enabled,
-    };
+fn save(data_dir: &Path, settings: &AutoLockSettings) -> std::io::Result<()> {
     let mut file = tempfile::NamedTempFile::new_in(data_dir)?;
-    file.write_all(&serde_json::to_vec(&settings)?)?;
+    file.write_all(&serde_json::to_vec(settings)?)?;
     file.as_file().sync_all()?;
     file.persist(data_dir.join(SETTINGS_FILE))
         .map_err(|error| error.error)?;
@@ -97,12 +112,14 @@ fn busy(state: &AppState) -> bool {
 pub(crate) fn handle(state: &AppState, trigger: Trigger, now: Instant) -> bool {
     let due = match trigger {
         Trigger::Sleep => true,
-        Trigger::WindowsLock => lock_with_windows(data_dir(state)),
+        Trigger::WindowsLock => settings(data_dir(state)).lock_with_windows,
         Trigger::Idle => {
-            state
-                .security
-                .idle_for(now)
-                .is_some_and(|idle| idle >= IDLE_LIMIT)
+            let minutes = settings(data_dir(state)).idle_minutes;
+            minutes != 0
+                && state
+                    .security
+                    .idle_for(now)
+                    .is_some_and(|idle| idle >= Duration::from_secs(u64::from(minutes) * 60))
                 && !busy(state)
         }
     };
@@ -184,9 +201,7 @@ pub(super) fn get_auto_lock_settings(
     state: State<'_, AppState>,
 ) -> Result<AutoLockSettings, String> {
     begin_unlocked(&state)?;
-    Ok(AutoLockSettings {
-        lock_with_windows: lock_with_windows(data_dir(&state)),
-    })
+    Ok(settings(data_dir(&state)))
 }
 
 #[tauri::command]
@@ -195,11 +210,33 @@ pub(super) fn set_lock_with_windows(
     enabled: bool,
 ) -> Result<AutoLockSettings, String> {
     begin_unlocked(&state)?;
-    save_lock_with_windows(data_dir(&state), enabled)
-        .map_err(|_| "MP_AUTO_LOCK_SAVE_FAILED".to_owned())?;
-    Ok(AutoLockSettings {
-        lock_with_windows: enabled,
-    })
+    update(data_dir(&state), |next| next.lock_with_windows = enabled)
+}
+
+#[tauri::command]
+pub(super) fn set_idle_lock_minutes(
+    state: State<'_, AppState>,
+    minutes: u32,
+) -> Result<AutoLockSettings, String> {
+    begin_unlocked(&state)?;
+    if !IDLE_CHOICES.contains(&minutes) {
+        return Err("MP_AUTO_LOCK_CHOICE".to_owned());
+    }
+    update(data_dir(&state), |next| next.idle_minutes = minutes)
+}
+
+/// Read, change one field and save, without another change in between.
+fn update(
+    data_dir: &Path,
+    change: impl FnOnce(&mut AutoLockSettings),
+) -> Result<AutoLockSettings, String> {
+    let _write = SETTINGS_WRITE
+        .lock()
+        .unwrap_or_else(|error| error.into_inner());
+    let mut next = settings(data_dir);
+    change(&mut next);
+    save(data_dir, &next).map_err(|_| "MP_AUTO_LOCK_SAVE_FAILED".to_owned())?;
+    Ok(next)
 }
 
 /// A hidden top-level window: power broadcasts and session notifications are
