@@ -1,7 +1,17 @@
 # MP-WP39: web access without installing Tailscale, probe
 
-Invented data only. Status: **started 2027-01-01. Only option C has been run, with WARP on and off.** Lock: `remote-gateway`.
+Invented data only. Status 2027-01-01: option C run with WARP on and off; a real Funnel run through the installed
+Tailscale app **fails with WARP on**; the owner chose option A (`tsnet`), whose prototype is `NOT_RUN`. Lock:
+`remote-gateway`.
 The choice is written up in [amendment 3 (draft)](../security/mp-adr-018-amendment-3-web-access-options.md).
+
+## 0. Owner decisions, 2027-01-01
+
+- Rule 1 stays: TLS ends on the owner's computer. **ngrok (B), Cloudflare quick or named tunnel (C) and Portal are
+  rejected** because a third party ends TLS or holds the key. No further runs for them.
+- **Option A, `tsnet` inside Abadika**, is chosen. People who already use the Tailscale app keep that path.
+- WARP is handled by telling the user to turn it off, with a detector and warnings (see the amendment). The
+  one-click exclusion button is dropped.
 
 ## 1. Baseline seen on the owner's computer (2027-01-01, read-only commands)
 
@@ -20,7 +30,7 @@ socket in a way forbidden by its access permissions"*.
 | --- | --- | --- | --- | --- | --- |
 | Account | Tailscale, with HTTPS and the `funnel` attribute | ngrok, paste a token | none | none (local key file) | none for the user |
 | Address | stable `*.ts.net` | one assigned dev domain, stable | **new on every start** | stable only with `--name`, first come first served | ours |
-| TLS ends | on this computer | at ngrok's cloud service | at Cloudflare's edge (inferred) | on this computer | our design |
+| TLS ends | on this computer | at ngrok's cloud service | at Cloudflare's edge | on this computer | our design |
 | Who could read or fake traffic | Funnel relays cannot decrypt | ngrok | Cloudflare | **the relay holds the certificate key and can impersonate the address** | us |
 | Limits | bandwidth limit, no number given; Funnel is beta | 1 GB and 20,000 requests a month; warning page for browser visits | 200 requests at once, no SSE, no uptime promise, "testing and development" | no public figure for relays | server cost and abuse handling |
 | Licence | BSD-3-Clause | proprietary service | `cloudflared` is Apache-2.0 | MIT | ours |
@@ -35,8 +45,8 @@ Sources: [Funnel](https://tailscale.com/kb/1223/funnel), [tsnet](https://pkg.go.
 [Cloudflare edge certificates](https://developers.cloudflare.com/ssl/concepts/), the two licence files, and
 [Tailscale firewall ports](https://tailscale.com/kb/1082/firewall-ports).
 
-The quick tunnel page does not say where TLS ends; the edge reading comes from Cloudflare's certificate page
-and from the tunnel forwarding plain HTTP to `127.0.0.1`. ngrok can also be set up to end TLS on this computer;
+Cloudflare ends public TLS at its edge: its certificate page says the edge certificate is the one presented to
+visitors, and the tunnel forwards plain HTTP to `127.0.0.1`. The quick tunnel page itself does not repeat this. ngrok can also be set up to end TLS on this computer;
 that setup was not looked at.
 
 **Option D, assumptions only, not priced:** one always-on server and a domain, paid by us; cost grows with
@@ -86,6 +96,23 @@ and start the tunnel and server (same client secret), call again.
 | Gemini connects, WARP off / on | NOT_RUN | NOT_RUN | PASS / PASS | NOT_RUN | NOT_RUN |
 | Same address after restart; app reconnects | NOT_RUN | NOT_RUN | NOT_RUN | NOT_RUN | NOT_RUN |
 | Download size, memory while running | NOT_RUN | NOT_RUN | NOT_RUN | NOT_RUN | NOT_RUN |
+| Owner verdict (2027-01-01) | chosen | rejected, Rule 1 | rejected, Rule 1 | rejected, Rule 1 | not pursued |
+
+B and Portal were not run and will not be: **rejected by the owner (Rule 1)**. C passed its run and is rejected for
+the same reason.
+
+### WARP detection on Windows (option A guard)
+
+Measured on the owner's computer with WARP **disconnected**, single process, no administrator rights:
+
+| Method | Result | Time |
+| --- | --- | --- |
+| List network interfaces (.NET, the same data as `GetAdaptersAddresses`) and look for `CloudflareWARP` | no such interface while disconnected | 15 to 26 ms |
+| `warp-cli status` at its install path, no shell | says `Disconnected` | 27 ms |
+| State of the `CloudflareWARP` service | `Running` while disconnected, so **useless** as a signal | |
+
+The interface name and state while WARP is **connected**, its modes (DNS only, proxy), and organisation-managed
+installs are `NOT_RUN`.
 
 Run C, 2027-01-01, `cloudflared` 2026.10.0, `warp-cli` Connected: the server log shows `/authorize` 302,
 `/token` 200 and `/mcp` 200 from both Claude and Gemini. Setup: no account and one command; the user types the
@@ -121,3 +148,16 @@ Test data folder; the same control and Singapore relay exclusions; `tailscale st
 - The one-click exclusion button must not be built on this evidence.
 
 WARP changes only this computer's outgoing path; Claude and Gemini reach the tunnel from their own servers.
+
+## 6. `tsnet` prototype: NOT_RUN
+
+Go is not installed on the owner's computer; the download waits for the owner's OK. To measure with a throwaway
+program serving invented data, outside `src-tauri/` and `crates/`:
+
+- Windows x64 size, raw and compressed; memory idle and serving.
+- Whether user-space `tsnet` also fails with WARP on. Its sockets leave the computer like any other program's, so
+  expect the same failure until the run shows otherwise.
+- Whether it offers a one-click Funnel approval link, without editing the access rules.
+- Reconnect after a restart with the same `*.ts.net` address.
+- Licence of `tsnet` and of the modules it pulls in (`tailscale` itself is BSD-3-Clause, checked 2027-01-01).
+- Where it keeps the node key, and whether a custom state store can keep it inside Abadika's encrypted state.

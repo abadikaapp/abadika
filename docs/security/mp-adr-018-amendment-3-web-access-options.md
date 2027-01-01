@@ -1,67 +1,98 @@
 # MP-ADR-018 Amendment 3: web access without installing Tailscale
 
-**Status: DRAFT, NOT ACCEPTED, NOT ADOPTED.** Written 2027-01-01 by the WP39 implementor (Claude Sonnet
-5.6). Under the planner-class rule in `AGENTS.md` it stays a draft until a planner-class model adopts it,
-and it decides nothing until the owner chooses. Work package: `MP-WP39`. Lock: `remote-gateway`. It changes
-no code. Independent review is required.
+**Status: DRAFT. Owner decisions taken on 2027-01-01; NOT ADOPTED.** Written by the WP39 implementor (Claude
+Sonnet 5.6). Under the planner-class rule in `AGENTS.md` it stays a draft until a planner-class model adopts it,
+and it needs independent review (lock `remote-gateway`). It changes no code. Work package: `MP-WP39`; build:
+`MP-WP40`.
 
 ## Problem
 
-MP-ADR-018 D1 allows only the installed Tailscale app, and "tunnel providers other than Tailscale Funnel"
-are a non-goal. That needs an install, an account and three admin-console settings, and on the owner's
-computer it could not reach Tailscale while Cloudflare WARP was connected.
+MP-ADR-018 D1 allows only the installed Tailscale app. That needs an install, an account and three admin-console
+settings, and it fails while Cloudflare WARP is connected. Facts and measurements:
+[MP-WP39-probe.md](../qualification/MP-WP39-probe.md).
 
-Facts and test plan: [MP-WP39-probe.md](../qualification/MP-WP39-probe.md).
+## Owner decisions (2027-01-01)
 
-## Decision 1: which option (open until the probe has run)
+### A1. Tunnel: `tsnet` inside Abadika (amends D1)
 
-Rules proposed for any option, so the probe is judged the same way:
+- Rule 1 stays: TLS ends on the owner's computer and no outside party holds the key for the public address.
+  ngrok, Cloudflare tunnels and Portal are rejected.
+- Abadika offers Funnel through a helper built on `tsnet`. The existing path through the installed Tailscale app
+  stays for people who use it. The two paths are two Tailscale machines with **different addresses**, so switching
+  path means setting up each web app again; Abadika says so before the switch.
+- Local connections (`127.0.0.1:43731`) are not affected by anything here.
 
-1. TLS ends on the owner's computer, and no outside party holds the key for the public address. An option
-   that fails this is acceptable only if the owner accepts, in plain words, that the operator of that
-   service can read or fake what Claude and Gemini exchange with Abadika.
-2. The address stays the same after a restart, otherwise every web app must be set up again each time.
-3. It works with WARP on, or Abadika says so before setup.
+### A2. WARP: warn, do not work around
 
-From documentation alone: the quick tunnel fails rules 1 and 2 (TLS ends at Cloudflare). ngrok fails rule 1
-in its default setup (TLS ends at ngrok). Portal fails rule 1 against a dishonest relay. Option A meets 1 and
-2, and rule 3 is in doubt. No recommendation yet.
+The owner accepts that the user turns WARP off. Required in the app:
 
-Whatever is chosen, these parts of MP-ADR-018 stay: off by default, consent, local sign-in approval, closed
-registration, the private list, read-only cloud tier, closed on lock, and the D3 redirect list. A bundled
-helper needs a pinned hash and the packaging and licence checks. Option D also amends MAIN-PLAN decision 7
-(zero-cost remote path).
+- Detect WARP without a shell and without administrator rights.
+- While Web access is on and WARP is connected: one Windows notification when that state begins, also when the
+  window is in the tray, not repeated while it lasts.
+- A warning banner that the user cannot close. It goes only when WARP is off **and** the public address passes a
+  self-test.
+- No button that changes WARP. Excluding addresses did not work (probe, real Funnel test).
 
-## Decision 2: do web apps stay signed in after a lock?
+A passing `tailscale status` did not mean Funnel worked. The self-test therefore goes through the public entrance:
+resolve the name with a public resolver (the computer's own resolver answers with the private address), connect
+to that entrance and fetch the metadata. This tells that resolver the host name.
 
-Today (T11) every lock revokes all gateway tokens, so each app signs in again, which works against use
-from a phone.
+### A3. Setup guided and checked step by step
 
-| Choice | Effect |
+WARP check, then Tailscale sign-in through the browser link, then HTTPS and Funnel through direct links, then the
+self-test, then "first request from Claude or Gemini seen". Each step is verified before the next. The sign-in link
+is a credential: never logged, never stored (T15). The new screens follow the UI gap protocol.
+
+### A4. Sign-in survives Lock (amends T11, T8)
+
+Lock still closes the public endpoint at once, serves nothing, and drops access tokens and pending codes. **Refresh
+tokens survive.** After unlock and the session consent, web and phone apps renew without a new sign-in.
+
+- Only hashes are stored, with client, class, resource, token family, used flag and expiry, so reuse detection and
+  family revocation keep working across a lock.
+- Stored as rows of the existing `settings` table of the encrypted state, as the private list does, so the
+  `state-core` schema version does not change. If the state is not encrypted, nothing is persisted.
+- Expiry, **proposed numbers for the planner**: 7 days without use, and 30 days after the owner approved the
+  sign-in, whichever comes first. Today the life is 24 hours in memory.
+- Revoking the client, "sign out all", a password change and a restore from backup delete the rows. A backup must
+  not bring a sign-in back.
+- Accepted risk: a refresh token stolen before a lock works again after the next unlock, until it expires or the
+  owner revokes the client.
+
+### A5. The helper is downloaded once, on first use (amends T14)
+
+T14 says "no automatic download". This amendment allows exactly one, and only for this helper, started by the user
+turning Web access on with a plain statement of the size and source. It is not in the installer.
+
+- HTTPS from a release of `abadikaapp/abadika` whose version and **SHA-256 are compiled into the app**. Redirects
+  stay on HTTPS; the hash is the authority.
+- Download to a temporary file in an Abadika-controlled folder, verify, then move into place. Any failure deletes
+  the file and leaves Web access off. Verify the hash again before each start.
+- No `PATH` search, no shell. The rest of T14 applies: kill-on-close Job Object without breakaway, parent
+  heartbeat, orphan sweep of Abadika's own processes only.
+- Nothing secret on the command line or in the environment (T15).
+- The helper is built in CI from pinned Go modules and passes the licence and supply-chain checks.
+
+## Unchanged
+
+Off by default, consent per session, local sign-in approval, closed registration, the private list, read-only cloud
+tier, the D3 redirect list, short access tokens.
+
+## For the planner to settle before WP40
+
+1. **Node key.** `tsnet` keeps its state in a folder by default, which would leave the node key unprotected on
+   disk. Proposed: a state store that hands the bytes to Abadika over the parent pipe, kept in encrypted state.
+2. Where TLS terminates between helper and gateway: the helper must pass traffic only to the loopback gateway
+   listener, with a per-start secret so that other local programs cannot pose as the helper.
+3. The numbers in A4.
+4. **Conditions that could reopen A1**, all unmeasured: `tsnet` may fail with WARP exactly as the app does; it may
+   not offer a one-click Funnel approval; its size and memory are unknown.
+
+## Considered and rejected
+
+| Option | Why |
 | --- | --- |
-| Keep T11 | Nothing valid exists after a lock. The user signs in again every time. |
-| Keep the sign-in, serve nothing while locked | The public endpoint still closes on lock. The refresh token (hashed, in the encrypted state) survives, so the app resumes after the next unlock and consent. A token stolen earlier works again after unlock, until the owner revokes the client. |
-
-Proposed: the second, with a fixed maximum age and the existing revoke. It is a change to T11 and needs the
-owner's explicit yes. It is independent of Decision 1, except that it is pointless with an address that
-changes.
-
-## Owner request (2027-01-01): keep Tailscale and exclude it from WARP with one button
-
-If excluding Tailscale from WARP works, Abadika offers a button that does it for a WARP user in one click.
-For WP40; no product code here. Proposed shape, to be settled by the planner:
-
-- Abadika detects WARP itself (`warp-cli status`) instead of asking the user which VPN they use.
-- The button says in plain words that Tailscale traffic will leave outside WARP, runs only after that
-  click, and has an undo that removes only the entries Abadika added.
-- A fixed, validated `warp-cli` path and fixed arguments, as for the Tailscale CLI (T14). No shell.
-- `warp-cli` marks split-tunnel commands "Consumer only". A WARP managed by an organisation is shown as
-  not changeable.
-- **Fixed relay addresses are brittle.** The probe excluded four Singapore relay nodes by IP. Tailscale says
-  relays are added and changed often, names them `derpN-all.tailscale.com`, and recommends domain rules over
-  IP addresses. A button must not ship a hard-coded address list, and other regions need the same exclusion.
-- `warp-cli tunnel host add` exists ("Consumer only", read from `warp-cli --help` on the owner's computer).
-  Host entries for the control and relay names are the next thing to test. Cloudflare documents domain
-  exclusions for its Zero Trust client and recommends IP addresses where possible.
-- Not yet known: whether host entries are enough, whether administrator rights are needed (no page read says),
-  and whether a real Funnel connection works with them.
+| ngrok, Cloudflare quick or named tunnel | TLS ends at the provider (Rule 1) |
+| Portal | a dishonest relay can serve the address itself (Rule 1) |
+| Own relay | server cost and abuse handling; MAIN-PLAN decision 7 |
+| One-click WARP exclusion | real Funnel test failed with WARP on; relay addresses change |
