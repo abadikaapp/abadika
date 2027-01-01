@@ -1,6 +1,6 @@
 # MP-WP39: web access without installing Tailscale, probe
 
-Invented data only. Status: **started 2027-01-01. Only option C has been run, with WARP on.** Lock: `remote-gateway`.
+Invented data only. Status: **started 2027-01-01. Only option C has been run, with WARP on and off.** Lock: `remote-gateway`.
 The choice is written up in [amendment 3 (draft)](../security/mp-adr-018-amendment-3-web-access-options.md).
 
 ## 1. Baseline seen on the owner's computer (2027-01-01, read-only commands)
@@ -70,9 +70,9 @@ and start the tunnel and server (same client secret), call again.
 | Check | A | B | C | Portal |
 | --- | --- | --- | --- | --- |
 | Setup steps and accounts | NOT_RUN | NOT_RUN | NOT_RUN | NOT_RUN |
-| Starts with WARP off / on | NOT_RUN | NOT_RUN | NOT_RUN / PASS | NOT_RUN |
-| Claude connects, WARP off / on | NOT_RUN | NOT_RUN | NOT_RUN / PASS | NOT_RUN |
-| Gemini connects, WARP off / on | NOT_RUN | NOT_RUN | NOT_RUN / PASS | NOT_RUN |
+| Starts with WARP off / on | NOT_RUN | NOT_RUN | PASS / PASS | NOT_RUN |
+| Claude connects, WARP off / on | NOT_RUN | NOT_RUN | PASS / PASS | NOT_RUN |
+| Gemini connects, WARP off / on | NOT_RUN | NOT_RUN | PASS / PASS | NOT_RUN |
 | Same address after restart; app reconnects | NOT_RUN | NOT_RUN | NOT_RUN | NOT_RUN |
 | Download size, memory while running | NOT_RUN | NOT_RUN | NOT_RUN | NOT_RUN |
 
@@ -80,5 +80,10 @@ Run C, 2027-01-01, `cloudflared` 2026.10.0, `warp-cli` Connected: the server log
 `/token` 200 and `/mcp` 200 from both Claude and Gemini. Setup: no account and one command; the user types the
 address, client ID and secret into each app. The test server stopped twice without a message while it ran in a
 terminal tab (cause not found), which gave the apps a 502.
+
+With WARP then switched off (owner), both apps answered again through the same address, and `tailscale status`
+on this computer showed the tailnet again. So the Tailscale failure in section 1 goes away without WARP. WARP's
+default exclude list already holds `100.64.0.0/10`; it does not hold Tailscale's control or relay servers.
+Excluding those is **not yet tested**.
 
 WARP changes only this computer's outgoing path; Claude and Gemini reach the tunnel from their own servers.
