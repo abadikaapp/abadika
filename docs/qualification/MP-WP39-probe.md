@@ -86,4 +86,9 @@ on this computer showed the tailnet again. So the Tailscale failure in section 1
 default exclude list already holds `100.64.0.0/10`; it does not hold Tailscale's control or relay servers.
 Excluding those is **not yet tested**.
 
+Later the same day, WARP on with `192.200.0.0/24` and `2606:b740:49::/48` excluded: `tailscale status` was
+connected and the control server answered, but the Singapore relay (DERP) was blocked with the same socket
+error. `tailscale debug derp-map` listed 27 regions and 93 relay nodes. **Tailscale Funnel with WARP is not
+proven**; excluding relay addresses is the next test.
+
 WARP changes only this computer's outgoing path; Claude and Gemini reach the tunnel from their own servers.
