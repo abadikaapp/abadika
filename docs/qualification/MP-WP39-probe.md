@@ -91,4 +91,8 @@ connected and the control server answered, but the Singapore relay (DERP) was bl
 error. `tailscale debug derp-map` listed 27 regions and 93 relay nodes. **Tailscale Funnel with WARP is not
 proven**; excluding relay addresses is the next test.
 
+Then the four Singapore relay nodes (IPv4 and IPv6) were excluded too: with WARP on, `tailscale debug derp sin`
+connected to all four, `netcheck` reported UDP and IPv4, and `tailscale status` had no health warning. A real
+Funnel connection through Abadika with these exclusions is **NOT_RUN**. Other regions are not excluded.
+
 WARP changes only this computer's outgoing path; Claude and Gemini reach the tunnel from their own servers.
