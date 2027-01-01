@@ -27,6 +27,8 @@ settings, and it fails while Cloudflare WARP is connected. Facts and measurement
 The owner accepts that the user turns WARP off. Required in the app:
 
 - Detect WARP without a shell and without administrator rights.
+- Probe result: WARP in DNS-only mode did not break `tsnet` Funnel. **Proposed for the planner:** warn only when
+  the mode carries traffic, and offer DNS-only as a way out beside turning WARP off.
 - While Web access is on and WARP is connected: one Windows notification when that state begins, also when the
   window is in the tray, not repeated while it lasts.
 - A warning banner that the user cannot close. It goes only when WARP is off **and** the public address passes a

@@ -149,15 +149,30 @@ Test data folder; the same control and Singapore relay exclusions; `tailscale st
 
 WARP changes only this computer's outgoing path; Claude and Gemini reach the tunnel from their own servers.
 
-## 6. `tsnet` prototype: NOT_RUN
+## 6. `tsnet` prototype, 2027-01-01
 
-Go is not installed on the owner's computer; the download waits for the owner's OK. To measure with a throwaway
-program serving invented data, outside `src-tauri/` and `crates/`:
+Throwaway program in `scripts/tunnel-probe/tsnet/`: `tsnet` v1.106.8, Go 1.27.5 (zip from go.dev, SHA-256
+checked), Funnel on 443 in front of the invented-data test server. Run on the owner's computer, which also has the
+Tailscale app; it joined the same tailnet as a second device.
 
-- Windows x64 size, raw and compressed; memory idle and serving.
-- Whether user-space `tsnet` also fails with WARP on. Its sockets leave the computer like any other program's, so
-  expect the same failure until the run shows otherwise.
-- Whether it offers a one-click Funnel approval link, without editing the access rules.
-- Reconnect after a restart with the same `*.ts.net` address.
-- Licence of `tsnet` and of the modules it pulls in (`tailscale` itself is BSD-3-Clause, checked 2027-01-01).
-- Where it keeps the node key, and whether a custom state store can keep it inside Abadika's encrypted state.
+| Check | Result |
+| --- | --- |
+| Windows x64 size (`-trimpath -s -w`) | 23.0 MB; 8.9 MB gzip; 6.7 MB xz |
+| Memory while serving a few requests | private 66 to 77 MB, working set 43 to 85 MB (`Get-Process`) |
+| Licences, 36 modules built in | 19 BSD-3-Clause, 9 MIT, 4 Apache-2.0, 2 mixed (Apache/BSD/MIT), 1 BSD-2-Clause, 1 ISC; none copyleft, by reading licence files |
+| Sign-in | one browser link; signed in 56 s after start, the time the owner took |
+| Funnel approval link | **NOT_TESTED**: this tailnet already allows Funnel, so nothing was asked |
+| Restart | same `*.ts.net` address, no new sign-in, up in 1.8 s |
+| WARP disconnected | PASS: all four public entrances 200 (two were silent in the first minute) |
+| WARP **DNS only** (`doh`) | PASS: 200 on all four entrances, four rounds over five minutes |
+| WARP **Traffic and DNS** (`warp+doh`) | **NOT_RUN**: WARP stayed at "Initializing tunnel interface" and did not connect |
+| Claude or Gemini through this address | NOT_RUN |
+
+Also seen:
+
+- Just after a start or restart some public entrances do not answer yet. A self-test must retry for a few minutes
+  before it reports failure.
+- Scanners from the internet hit the address within minutes (TLS handshake errors in the log).
+- The node key sits in `tailscaled.state` in the state folder, as the amendment's open point 1 says.
+- For the guard: `warp-cli status` says `Connected` in DNS-only mode too, and that mode did not break Funnel. The
+  detector should read the mode, and warn only for modes that carry traffic.
