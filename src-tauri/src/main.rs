@@ -22,6 +22,7 @@ mod state_migration_commands;
 mod storage_use;
 mod tray;
 mod vault_commands;
+mod warp_guard;
 
 use document_refresh::DocumentRefreshRegistry;
 

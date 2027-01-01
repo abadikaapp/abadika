@@ -557,7 +557,10 @@ pub(super) async fn list_cloud_clients(
 
 /// MP-ADR-018 Amendment 3: every web app has to sign in again. Kept sign-ins
 /// are deleted, and the tokens in memory with them.
-pub(super) async fn forget_sign_ins(state: &AppState, lease: UnlockLease) -> Result<(), String> {
+pub(super) async fn forget_sign_ins(
+    state: &AppState,
+    lease: abadika_security::UnlockLease,
+) -> Result<(), String> {
     let core = current_oauth(state);
     super::mcp_commands::with_owner_authority(state, lease, move |authority, _| {
         // Memory first: nothing issued before this stays usable.
