@@ -29,3 +29,25 @@ Agrees with the recommendation. The HMAC alternative is not implemented; the own
 | Owner decision | **ACCEPTED as a false positive** (owner, in the agent session, 2026-12-05). The HMAC alternative is not requested. |
 | CI policy change | None |
 | `CodeQL rust` check | Still red: `sarif.mjs` blocks every security-extended result, and this record does not suppress anything. Whether to dismiss the two alerts in GitHub code scanning, or to adjust the policy, is a separate owner action that the agent does not take. |
+
+## Re-triage, 2027-01-01 (`dev` at `e7a66002`)
+
+The same rule still fails `CodeQL rust` on PRs 333, 334 and 335, including PR 335, which changes one document. SARIF
+classification: `UNCHANGED_SOURCE_REQUIRES_TRIAGE` for both.
+
+| Finding now | Input that reaches the hash | Verdict |
+| --- | --- | --- |
+| `crates/integration-core/src/clients.rs:164` (`credential_hash`) | `mpc_v1_` + 64 hex digits. Any other shape is refused before hashing. Callers: issue of a client credential, authorization of a presented one, and `curation_write.rs` | False positive |
+| `crates/integration-core/src/oauth/mod.rs:185` (`random_token_hash`, which replaced `sha256_hex` above) | Issued prefix + 64 hex digits: authorization codes, consent tickets, access and refresh tokens. Any other shape returns `None` before hashing | False positive |
+
+- Since the decision above, `dcb8850a` (WP09.8) added the shape check and two tests that prove the hashed values are
+  exactly the random generator's output. Both tests pass on 2027-01-01
+  (`cargo test -p abadika-integration --lib hashed_`).
+- A value the owner chose cannot reach either hash, so a slow password hash would add cost and no protection. No code
+  change is proposed.
+- This is implementor triage. It needs an independent read-only review (`remote-gateway`), and it does not extend the
+  owner's decision of 2026-12-05 by itself.
+- The check **stays red**. The workflow keeps SARIF as artifacts and does not upload alerts, so there is no alert to
+  dismiss in GitHub, and `scripts/supply-chain/sarif.mjs` blocks every result. Turning it green needs an owner decision
+  on the policy, for example letting it accept findings recorded here, matched by rule, file and file hash. That change
+  is not made here.

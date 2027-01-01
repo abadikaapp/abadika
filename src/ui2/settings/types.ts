@@ -54,6 +54,14 @@ export function asLockWithWindows(value: unknown): boolean | null {
   return typeof flag === "boolean" ? flag : null;
 }
 
+export const IDLE_CHOICES = [30, 60, 240, 0] as const;
+export type IdleMinutes = (typeof IDLE_CHOICES)[number];
+
+export function asIdleMinutes(value: unknown): IdleMinutes | null {
+  const minutes = record(value)?.idle_minutes;
+  return IDLE_CHOICES.find((choice) => choice === minutes) ?? null;
+}
+
 export function asAutostart(value: unknown): boolean | null {
   const flag = record(value)?.enabled;
   return typeof flag === "boolean" ? flag : null;

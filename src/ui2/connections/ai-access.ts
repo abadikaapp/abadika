@@ -21,6 +21,7 @@ import type { ConnectionsSection } from "./section.js";
 
 interface McpStatus {
   running: boolean;
+  wanted?: boolean;
 }
 interface IssuedKey {
   client_id: string;
@@ -71,6 +72,8 @@ export function createAiAccessSection(deps: AiAccessDeps): ConnectionsSection {
 
   let alive = true;
   let running: boolean | null = null;
+  // The owner left sharing on but the listener is not up (MP-WP13).
+  let startFailed = false;
   let sharingBusy = false;
   let creating = false;
   let message: string | null = null;
@@ -167,6 +170,19 @@ export function createAiAccessSection(deps: AiAccessDeps): ConnectionsSection {
 
     if (message) {
       body.append(createUi2Banner(doc, { tone: "danger", title: message, message: i18n.t("state.errorHint") }));
+    }
+
+    if (startFailed && !message) {
+      const banner = createUi2Banner(doc, {
+        tone: "danger",
+        title: i18n.t("conn.shareStartFailed"),
+        message: i18n.t("conn.shareStartFailedV"),
+        actionLabel: i18n.t("conn.shareKeepOff"),
+        // Stopping forgets the choice, even though nothing is running.
+        onAction: () => void changeSharing(false),
+      });
+      mark(banner, "keep-off");
+      body.append(banner);
     }
 
     // Sharing switch (starts or stops the local listener).
@@ -457,14 +473,24 @@ export function createAiAccessSection(deps: AiAccessDeps): ConnectionsSection {
     }
   }
 
+  function apply(status: McpStatus): void {
+    running = status.running;
+    startFailed = status.wanted === true && !status.running;
+  }
+
   async function changeSharing(next: boolean): Promise<void> {
+    if (sharingBusy) return;
     sharingBusy = true;
     message = null;
     try {
       const result = await invoke<McpStatus>(next ? "start_local_mcp" : "stop_local_mcp");
-      running = result.running;
-    } catch {
-      message = i18n.t("conn.shareError");
+      apply(result);
+    } catch (error) {
+      if (/MP_SHARING_SAVE_FAILED/.test(String(error))) {
+        running = false;
+        startFailed = false;
+        message = i18n.t("conn.shareNotSaved");
+      } else message = i18n.t("conn.shareError");
     }
     sharingBusy = false;
     if (live()) render();
@@ -500,7 +526,7 @@ export function createAiAccessSection(deps: AiAccessDeps): ConnectionsSection {
       await loadClients(true);
       try {
         const status = await invoke<McpStatus>("get_local_mcp_status");
-        running = status.running;
+        apply(status);
       } catch {
         // Keep the last known state; revoking may also stop a hosted tunnel.
       }
@@ -513,7 +539,7 @@ export function createAiAccessSection(deps: AiAccessDeps): ConnectionsSection {
   render();
   void invoke<McpStatus>("get_local_mcp_status")
     .then((status) => {
-      running = status.running;
+      apply(status);
       if (live()) render();
     })
     .catch(() => {
