@@ -29,6 +29,20 @@ interface GatewayStatus {
   waiting: number;
   /** Moves when the app list may have changed; null if the backend does not say. */
   changes: number | null;
+  path: Path | null;
+  /** How far the public address is: see the backend's `GatewayStatus.stage`. */
+  stage: string | null;
+  warpWarning: boolean;
+  /** `MP_WEB_*` code of the last failed built-in start. */
+  problem: string | null;
+}
+/** The built-in helper, or the Tailscale app the owner installed. */
+type Path = "builtin" | "external";
+interface Download {
+  received: number;
+  total: number;
+  source: string;
+  installed: boolean;
 }
 interface SetupCheck {
   ready: boolean;
@@ -87,6 +101,20 @@ const PROBLEM_KEYS: Record<string, Ui2TranslationKey> = {
   cli_timeout: "conn.remote.p.cliTimeout",
 };
 
+/** Problems of the built-in connection, by the backend's stable code. */
+const WEB_PROBLEM_KEYS: Record<string, Ui2TranslationKey> = {
+  MP_WEB_HELPER_DOWNLOAD: "conn.remote.web.p.download",
+  MP_WEB_HELPER_CONTENT: "conn.remote.web.p.content",
+  MP_WEB_HELPER_STORAGE: "conn.remote.web.p.storage",
+  MP_WEB_NEEDS_PASSWORD: "conn.remote.web.p.password",
+  MP_WEB_SIGN_IN_TIMEOUT: "conn.remote.web.p.signInTimeout",
+  MP_WEB_FUNNEL_NOT_ENABLED: "conn.remote.web.p.funnel",
+};
+
+function webProblem(value: unknown): string | null {
+  return /MP_WEB_[A-Z_]+/.exec(String(value ?? ""))?.[0] ?? null;
+}
+
 /** The suffix of a setup problem code ("MP_FUNNEL_SIGNED_OUT:..." -> "signed_out"), or null. */
 function problemSuffix(value: unknown): string | null {
   const match = /MP_FUNNEL_([A-Z_]+)/.exec(String(value ?? ""));
@@ -101,6 +129,10 @@ function asStatus(value: unknown): GatewayStatus | null {
         address: candidate.address ?? null,
         waiting: Number(candidate.waiting) || 0,
         changes: typeof candidate.changes === "number" ? candidate.changes : null,
+        path: candidate.path === "builtin" || candidate.path === "external" ? candidate.path : null,
+        stage: candidate.stage ?? null,
+        warpWarning: (value as { warp_warning?: unknown }).warp_warning === true,
+        problem: candidate.problem ?? null,
       }
     : null;
 }
@@ -157,6 +189,21 @@ export function createRemoteSection(deps: RemoteDeps): RemoteSection {
   // Per-chat grants, for apps that have not finished the step (none by default).
   const counts = new Map<string, number | null>();
   let openDialog: Ui2DialogHandle | undefined;
+  // Null while the backend has no built-in connection to offer.
+  let download: Download | null = null;
+  let chosenPath: Path | null = null;
+  let progressTimer: ReturnType<typeof setInterval> | undefined;
+
+  function defaultPath(): Path {
+    if (!download) return "external";
+    if (download.installed) return "builtin";
+    // People who already connected apps keep their address.
+    return apps.some((app) => app.state !== "revoked") ? "external" : "builtin";
+  }
+
+  function path(): Path {
+    return status?.path ?? chosenPath ?? defaultPath();
+  }
 
   // Focus survives re-renders (the poll re-renders while someone may be typing).
   const mark = <T extends HTMLElement>(element: T, key: string): T => {
@@ -252,6 +299,171 @@ export function createRemoteSection(deps: RemoteDeps): RemoteSection {
       const key = suffix ? PROBLEM_KEYS[suffix] : undefined;
       body.append(hint(key ? i18n.t(key) : i18n.t("conn.remote.p.cliFailed"), "status"));
     }
+  }
+
+  function megabytes(bytes: number): string {
+    return i18n.formatNumber(Math.round(bytes / 1_000_000));
+  }
+
+  function renderPathChoice(body: HTMLElement): void {
+    if (!download || status?.running) return;
+    body.append(label(i18n.t("conn.remote.web.how")));
+    const choice = createUi2Segmented<Path>(doc, {
+      ariaLabel: i18n.t("conn.remote.web.how"),
+      options: [
+        { value: "builtin", label: i18n.t("conn.remote.web.builtin") },
+        { value: "external", label: i18n.t("conn.remote.web.external") },
+      ],
+      value: path(),
+      onChange: (value) => {
+        chosenPath = value;
+        message = null;
+        if (value === "external" && !setup) void checkSetup();
+        else render();
+      },
+    });
+    body.append(mark(choice, "path"));
+    if (path() !== defaultPath() && apps.some((app) => app.state !== "revoked")) {
+      body.append(
+        createUi2Banner(doc, {
+          tone: "warn",
+          title: i18n.t("conn.remote.web.switchT"),
+          message: i18n.t("conn.remote.web.switchV"),
+        }),
+      );
+    }
+  }
+
+  /** The built-in setup, one row per step; the current one carries its action. */
+  function renderSteps(body: HTMLElement): void {
+    if (!download) return;
+    const stage = status?.running ? status.stage : null;
+    const connected = apps.some((app) => app.state !== "revoked" && app.facts?.token_called);
+    const current = stage === null
+      ? 0
+      : stage === "starting" || stage === "sign_in"
+        ? 1
+        : stage === "need_https" || stage === "need_funnel"
+          ? 2
+          : stage === "ready"
+            ? connected ? 5 : 4
+            : 3;
+    const open = (key: Ui2TranslationKey): HTMLElement =>
+      mark(
+        createUi2Button(doc, {
+          label: i18n.t(key),
+          variant: "primary",
+          size: "sm",
+          onClick: () => void openPage(),
+        }),
+        "open-page",
+      );
+    const size = megabytes(download.total);
+    const steps: { name: Ui2TranslationKey; meta: string; action?: HTMLElement }[] = [
+      {
+        name: "conn.remote.web.s1",
+        meta: busy && !status?.running && download.received > 0
+          ? i18n.t("conn.remote.web.s1Progress", { done: megabytes(download.received), size })
+          : download.installed
+            ? i18n.t("conn.remote.web.s1Done")
+            : i18n.t("conn.remote.web.s1V", { size, source: download.source }),
+      },
+      {
+        name: "conn.remote.web.s2",
+        meta: i18n.t("conn.remote.web.s2V"),
+        ...(stage === "sign_in" ? { action: open("conn.remote.web.signIn") } : {}),
+      },
+      {
+        name: "conn.remote.web.s3",
+        meta: i18n.t(stage === "need_funnel" ? "conn.remote.web.s3Funnel" : "conn.remote.web.s3V"),
+        ...(current === 2 ? { action: open("conn.remote.web.openSettings") } : {}),
+      },
+      {
+        name: "conn.remote.web.s4",
+        meta: i18n.t(stage === "unreachable" ? "conn.remote.web.unreachable" : "conn.remote.web.preparing"),
+      },
+      { name: "conn.remote.web.s5", meta: i18n.t(connected ? "conn.remote.web.connected" : "conn.remote.web.s5V") },
+    ];
+    body.append(
+      createUi2ListCard(
+        doc,
+        steps.map((step, index) =>
+          asAppRow(createUi2ListRow(doc, {
+            title: i18n.t(step.name),
+            meta: step.meta,
+            tag: index < current
+              ? { label: i18n.t("conn.remote.web.done") }
+              : index === current
+                ? { label: i18n.t("conn.remote.web.now"), tone: "warn" as const }
+                : { label: i18n.t("conn.remote.web.next") },
+            ...(step.action ? { trailing: step.action } : {}),
+          })),
+        ),
+      ),
+    );
+  }
+
+  function renderSignOut(body: HTMLElement): void {
+    if (!download) return;
+    const previous = previousConfirmations;
+    const actions = doc.createElement("div");
+    actions.className = "ui2-row-flex";
+    const add = (key: string, text: Ui2TranslationKey, ask: Ui2TranslationKey, run: () => void): void => {
+      const question = i18n.t(ask);
+      const old = previous.get(key);
+      const control = old?.question === question && old.control.isOpen()
+        ? old.control
+        : createUi2InlineConfirm(doc, {
+            triggerLabel: i18n.t(text),
+            question,
+            confirmLabel: i18n.t(text),
+            cancelLabel: i18n.t("action.cancel"),
+            onConfirm: run,
+          });
+      confirmations.set(key, { question, control });
+      actions.append(mark(control.element, key));
+    };
+    if (apps.some((app) => app.state !== "revoked")) {
+      add("signout", "conn.remote.web.signOut", "conn.remote.web.signOutQ", () => void forget("sign_out_web_apps"));
+    }
+    if (download.installed && path() === "builtin") {
+      add("disconnect", "conn.remote.web.disconnect", "conn.remote.web.disconnectQ",
+        () => void forget("disconnect_web_tailscale"));
+    }
+    if (actions.childElementCount > 0) body.append(actions);
+  }
+
+  async function forget(command: "sign_out_web_apps" | "disconnect_web_tailscale"): Promise<void> {
+    message = null;
+    try {
+      await invoke(command);
+    } catch {
+      message = i18n.t("conn.remote.web.signOutError");
+    }
+    if (!alive) return;
+    lastPoll = "";
+    await poll();
+    await loadApps();
+  }
+
+  async function openPage(): Promise<void> {
+    try {
+      await invoke("open_web_access_page");
+    } catch {
+      message = i18n.t("conn.remote.web.openError");
+      render();
+    }
+  }
+
+  async function loadDownload(): Promise<void> {
+    try {
+      const result = await invoke<Download>("get_web_access_download");
+      if (!alive) return;
+      download = result && typeof result.total === "number" ? result : null;
+    } catch {
+      download = null;
+    }
+    if (alive) render();
   }
 
   function renderSignIns(body: HTMLElement): void {
@@ -515,7 +727,9 @@ export function createRemoteSection(deps: RemoteDeps): RemoteSection {
   /** One tag per row: Paused wins; otherwise how many chats the app may read. */
   function tagFor(app: RemoteApp): { label: string; tone?: "warn" } | undefined {
     if (app.paused) return { label: i18n.t("conn.remote.paused"), tone: "warn" };
-    if (isConfirmed(app.id)) return undefined;
+    if (isConfirmed(app.id)) {
+      return app.facts?.token_called ? { label: i18n.t("conn.remote.web.connected") } : undefined;
+    }
     const count = counts.get(app.id);
     if (count === undefined || count === null) return undefined;
     return count === 0
@@ -625,7 +839,17 @@ export function createRemoteSection(deps: RemoteDeps): RemoteSection {
       body.append(createUi2Banner(doc, { tone: "danger", title: message, message: i18n.t("state.errorHint") }));
     }
 
-    renderSetup(body);
+    const problem = status?.running ? null : webProblem(status?.problem);
+    if (problem && !message) {
+      const key = WEB_PROBLEM_KEYS[problem] ?? "conn.remote.web.p.other";
+      body.append(
+        createUi2Banner(doc, { tone: "danger", title: i18n.t(key), message: i18n.t("state.errorHint") }),
+      );
+    }
+
+    renderPathChoice(body);
+    if (path() === "builtin") renderSteps(body);
+    else renderSetup(body);
 
     if (!status?.running) {
       body.append(
@@ -667,6 +891,12 @@ export function createRemoteSection(deps: RemoteDeps): RemoteSection {
         "status",
       ),
     );
+    if (status?.running && path() === "external" && (status.stage === "preparing" || status.stage === "unreachable")) {
+      body.append(
+        hint(i18n.t(status.stage === "preparing" ? "conn.remote.web.preparing" : "conn.remote.web.unreachable")),
+      );
+    }
+    renderSignOut(body);
 
     renderSignIns(body);
     renderAdd(body);
@@ -683,14 +913,25 @@ export function createRemoteSection(deps: RemoteDeps): RemoteSection {
     disclosure.addEventListener("toggle", () => {
       open = disclosure.open;
     });
-    root.replaceChildren(disclosure);
+    // Outside the collapsed section and without a close button: it leaves only
+    // when WARP no longer carries the traffic and the address answers again.
+    if (status?.running && status.warpWarning) {
+      const banner = createUi2Banner(doc, {
+        tone: "warn",
+        title: i18n.t("conn.remote.web.warpT"),
+        message: i18n.t("conn.remote.web.warpV"),
+      });
+      root.replaceChildren(banner, disclosure);
+    } else {
+      root.replaceChildren(disclosure);
+    }
     // An open two-step confirmation keeps its buttons across a background refresh.
     if (keep && root.contains(keep) && keep.closest(".ui2-inline-confirm-box")) keep.focus();
     else restoreFocus(saved);
   }
 
   function canStart(): boolean {
-    return !busy && consent && status?.running !== true && setup?.ready === true;
+    return !busy && consent && status?.running !== true && (path() === "builtin" || setup?.ready === true);
   }
 
   async function checkSetup(): Promise<void> {
@@ -798,19 +1039,34 @@ export function createRemoteSection(deps: RemoteDeps): RemoteSection {
     busy = true;
     message = null;
     render();
+    const builtIn = path() === "builtin";
+    if (builtIn) {
+      progressTimer = setInterval(() => void loadDownload(), 1000);
+    }
     try {
-      status = asStatus(await invoke<GatewayStatus>("start_cloud_gateway", { acknowledgedPublicAccess: consent }));
+      status = asStatus(
+        await invoke<GatewayStatus>("start_cloud_gateway", {
+          acknowledgedPublicAccess: consent,
+          ...(builtIn ? { builtIn: true } : {}),
+        }),
+      );
     } catch (error) {
       const text = String(error);
       const suffix = problemSuffix(text);
-      if (suffix) {
+      const web = webProblem(text);
+      if (web) {
+        message = i18n.t(WEB_PROBLEM_KEYS[web] ?? "conn.remote.web.p.other");
+      } else if (suffix) {
         setup = { ready: false, problem: text, address: null };
       } else {
         message = /MP_GATEWAY_LOCAL:/.test(text) ? i18n.t("conn.remote.errLocal") : i18n.t("conn.remote.errStart");
       }
     }
     busy = false;
+    if (progressTimer !== undefined) clearInterval(progressTimer);
+    progressTimer = undefined;
     if (!alive) return;
+    if (builtIn) await loadDownload();
     await poll();
     render();
   }
@@ -904,6 +1160,7 @@ export function createRemoteSection(deps: RemoteDeps): RemoteSection {
   void poll();
   void checkSetup();
   void loadApps();
+  void loadDownload();
 
   return {
     element: root,
@@ -912,6 +1169,7 @@ export function createRemoteSection(deps: RemoteDeps): RemoteSection {
       alive = false;
       if (timer !== undefined) clearInterval(timer);
       timer = undefined;
+      if (progressTimer !== undefined) clearInterval(progressTimer);
       // Nothing secret survives the page: the one-time ID and secret, the typed
       // name and the consent are dropped.
       issued = null;
