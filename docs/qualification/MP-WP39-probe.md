@@ -165,7 +165,7 @@ Tailscale app; it joined the same tailnet as a second device.
 | Restart | same `*.ts.net` address, no new sign-in, up in 1.8 s |
 | WARP disconnected | PASS: all four public entrances 200 (two were silent in the first minute) |
 | WARP **DNS only** (`doh`) | PASS: 200 on all four entrances, four rounds over five minutes |
-| WARP **Traffic and DNS** (`warp+doh`) | **NOT_RUN**: WARP stayed at "Initializing tunnel interface" and did not connect |
+| WARP **Traffic and DNS** (`warp+doh`) | **NOT_RUN**, closed by the owner on 2027-01-01: WARP stayed at "Initializing tunnel interface" and did not connect. The design assumes it fails, as the Tailscale app does |
 | Claude or Gemini through this address | NOT_RUN |
 
 Also seen:
