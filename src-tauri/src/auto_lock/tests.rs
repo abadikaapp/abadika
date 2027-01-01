@@ -51,8 +51,14 @@ fn sleep_closes_everything_even_during_an_import() {
 fn a_windows_lock_closes_everything_unless_switched_off() {
     let fixture = open_session();
     let folder = data_dir(&fixture.state).to_owned();
-    assert!(lock_with_windows(&folder), "on by default");
-    save_lock_with_windows(&folder, false).unwrap();
+    assert!(settings(&folder).lock_with_windows, "on by default");
+    // A file from before the idle setting keeps 30 minutes.
+    std::fs::write(
+        folder.join(SETTINGS_FILE),
+        br#"{"lock_with_windows":false}"#,
+    )
+    .unwrap();
+    assert_eq!(settings(&folder).idle_minutes, 30);
     assert!(!handle(
         &fixture.state,
         Trigger::WindowsLock,
@@ -75,6 +81,31 @@ fn thirty_minutes_without_use_closes_everything() {
     assert_closed(&fixture);
     // Locked already: the idle check has nothing to do.
     assert!(!handle(&fixture.state, Trigger::Idle, after(90)));
+}
+
+#[test]
+fn the_idle_time_follows_the_owners_choice_and_sleep_still_locks() {
+    let _serial = IDLE.lock().unwrap_or_else(|error| error.into_inner());
+    let fixture = open_session();
+    let folder = data_dir(&fixture.state).to_owned();
+    let choose = |idle_minutes| {
+        let next = AutoLockSettings {
+            lock_with_windows: true,
+            idle_minutes,
+        };
+        save(&folder, &next).unwrap();
+    };
+    choose(240);
+    assert!(!handle(&fixture.state, Trigger::Idle, after(239)));
+    choose(0);
+    assert!(!handle(&fixture.state, Trigger::Idle, after(100_000)));
+    assert_open(&fixture);
+    // A value that was never offered is read as the default.
+    choose(100_000);
+    assert_eq!(settings(&folder).idle_minutes, 30);
+    choose(0);
+    assert!(handle(&fixture.state, Trigger::Sleep, Instant::now()));
+    assert_closed(&fixture);
 }
 
 #[test]

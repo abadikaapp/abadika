@@ -3202,6 +3202,9 @@ mod tests {
 
         let orphan_token = orphan_hosted.credential().to_owned();
         let unrelated_token = unrelated_chatgpt.credential().to_owned();
+        let _port = crate::mcp_commands::TEST_PORT
+            .lock()
+            .unwrap_or_else(|error| error.into_inner());
         tauri::async_runtime::block_on(async move {
             let server = abadika_integration::transport::LocalMcpServer::start(
                 archive, security, state_path, index_path,
