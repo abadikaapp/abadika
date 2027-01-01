@@ -22,7 +22,7 @@ const TOOL = {
 const digest = value => createHash('sha256').update(String(value)).digest();
 const same = (a, b) => timingSafeEqual(digest(a), digest(b));
 const token = () => randomBytes(24).toString('base64url');
-const clean = value => String(value ?? '').replace(/[^\x20-\x7e]/g, '').slice(0, 60);
+const clean = value => String(value ?? '').replace(/[\r\n]/g, '').replace(/[^\x20-\x7e]/g, '').slice(0, 60);
 
 // The same redirect rule as MP-ADR-018 D3.
 export function redirectAllowed(value) {
@@ -165,7 +165,7 @@ export async function startProbe({ port = 0, clientSecret = token(), log = () =>
       try {
         const url = new URL(request.url, 'http://probe.invalid');
         // Never the query, a header value that holds a secret, or a body.
-        response.on('finish', () => log(`${new Date().toISOString()} ${request.method} ${clean(url.pathname)} ${response.statusCode} "${clean(request.headers['user-agent'])}"`));
+        response.on('finish', () => log(`${new Date().toISOString()} ${clean(request.method)} ${clean(url.pathname)} ${response.statusCode} "${clean(request.headers['user-agent'])}"`));
         route(request, response, url, Buffer.concat(chunks).toString('utf8'));
       } catch {
         if (!response.headersSent) send(response, 400);
@@ -190,10 +190,12 @@ async function main() {
     return;
   }
   const at = process.argv.indexOf('--port');
-  const probe = await startProbe({ port: at < 0 ? 8765 : Number(process.argv[at + 1]), clientSecret: given || undefined, log: console.log });
+  // Only a value made here is printed, never one from the environment.
+  const oneTime = given ? undefined : token();
+  const probe = await startProbe({ port: at < 0 ? 8765 : Number(process.argv[at + 1]), clientSecret: given || oneTime, log: console.log });
   console.log(`Test server on ${HOST}:${probe.port}, invented data only. It stops by itself after 2 hours, or with Ctrl+C.`);
   console.log(`Address for the AI app: <tunnel address>/mcp\nClient ID: ${CLIENT_ID}`);
-  if (!given) console.log(`Client secret: ${probe.clientSecret}`);
+  if (oneTime) console.log(`Client secret: ${oneTime}`);
   setTimeout(() => probe.stop(), 120 * 60_000).unref();
 }
 
