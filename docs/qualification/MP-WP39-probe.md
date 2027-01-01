@@ -1,0 +1,80 @@
+# MP-WP39: web access without installing Tailscale, probe
+
+Invented data only. Status: **started 2027-01-01. No tunnel has been run yet.** Lock: `remote-gateway`.
+The choice is written up in [amendment 3 (draft)](../security/mp-adr-018-amendment-3-web-access-options.md).
+
+## 1. Baseline seen on the owner's computer (2027-01-01, read-only commands)
+
+`warp-cli status` said **Connected**. `tailscale status` said **logged out**, with this last error: the
+connection to `controlplane.tailscale.com:443` over IPv6 failed with *"an attempt was made to access a
+socket in a way forbidden by its access permissions"*.
+
+- This fits the owner's report: the current remote access cannot start in this state.
+- It does not prove WARP is the cause. The same command with WARP off is step 1 of the probe.
+- Inference, not tested: that error usually means a local firewall rule blocks the socket. Tailscale built
+  into Abadika would open ordinary sockets too, so option A may fail the same way.
+
+## 2. What the documentation says (read 2027-01-01)
+
+| | A. Tailscale built in (`tsnet`) | B. ngrok | C. Cloudflare quick tunnel | Portal 2.9.0 | D. Own relay |
+| --- | --- | --- | --- | --- | --- |
+| Account | Tailscale, with HTTPS and the `funnel` attribute | ngrok, paste a token | none | none (local key file) | none for the user |
+| Address | stable `*.ts.net` | one assigned dev domain, stable | **new on every start** | stable only with `--name`, first come first served | ours |
+| TLS ends | on this computer | not stated for HTTPS endpoints | not stated | on this computer | our design |
+| Who could read or fake traffic | Funnel relays cannot decrypt | ngrok (to confirm) | Cloudflare (to confirm) | **the relay holds the certificate key and can impersonate the address** | us |
+| Limits | bandwidth limit, no number given; Funnel is beta | 1 GB and 20,000 requests a month; warning page for browser visits | 200 requests at once, no SSE, no uptime promise, "testing and development" | no public figure for relays | server cost and abuse handling |
+| Licence | BSD-3-Clause (not re-checked) | proprietary service | `cloudflared` is Apache-2.0 (not re-checked) | MIT | ours |
+| Added download | Go helper, size not measured | agent, size not measured | `cloudflared` 55 MB installed here | `portal-windows-amd64.exe` 34 MB, with `checksums.txt` | none |
+
+Sources: [Funnel](https://tailscale.com/kb/1223/funnel), [tsnet](https://pkg.go.dev/tailscale.com/tsnet),
+[ngrok free limits](https://ngrok.com/docs/pricing-limits/free-plan-limits),
+[quick tunnels](https://developers.cloudflare.com/tunnel/get-started/quick-tunnels/),
+[Portal](https://github.com/gosuda/portal-tunnel),
+[Portal security model](https://gosuda.github.io/portal-tunnel/security-model).
+
+Two things that change the picture:
+
+- **Portal.** A dishonest relay can serve the public address itself. It could then receive the tokens that
+  Claude or Gemini send. And an address claimed with `--name` may be taken by someone else while this
+  computer is off.
+- **ngrok.** The sign-in page (`/authorize`) is a browser visit, so the user would see ngrok's warning page
+  first.
+
+## 3. The test server
+
+`scripts/tunnel-probe/server.mjs` is a throwaway MCP server with one read tool and a sign-in that approves
+itself, because the Gemini app needs a sign-in and the write probe has none. It accepts only the Claude and
+Gemini redirect addresses of MP-ADR-018 D3, listens on `127.0.0.1`, stops after 2 hours, and logs method,
+path, status and user agent. `test/tunnel-probe.test.mjs` covers the sign-in on the local port. **Neither
+Claude nor Gemini has connected to it yet.**
+
+## 4. Steps
+
+Each program run or download needs the owner's OK first. Nothing is installed as a service.
+
+| # | Step | Needs |
+| --- | --- | --- |
+| 1 | `tailscale status` with WARP off, then on | owner toggles WARP |
+| 2 | Cloudflare quick tunnel (already installed) | OK to run |
+| 3 | Portal: download `portal-windows-amd64.exe`, check its SHA-256 | OK to download and run |
+| 4 | ngrok | OK to download; owner makes the account |
+| 5 | `tsnet` helper | OK to download Go; owner signs in |
+| 6 | D | no run: cost estimate only |
+
+For each of steps 2 to 5, WARP off and on: connect from Claude web and the Gemini app, call the tool, stop
+and start the tunnel and server (same client secret), call again.
+
+## 5. Results
+
+`PASS`, `FAIL`, `PROVIDER_BLOCKED` or `NOT_RUN`.
+
+| Check | A | B | C | Portal |
+| --- | --- | --- | --- | --- |
+| Setup steps and accounts | NOT_RUN | NOT_RUN | NOT_RUN | NOT_RUN |
+| Starts with WARP off / on | NOT_RUN | NOT_RUN | NOT_RUN | NOT_RUN |
+| Claude connects, WARP off / on | NOT_RUN | NOT_RUN | NOT_RUN | NOT_RUN |
+| Gemini connects, WARP off / on | NOT_RUN | NOT_RUN | NOT_RUN | NOT_RUN |
+| Same address after restart; app reconnects | NOT_RUN | NOT_RUN | NOT_RUN | NOT_RUN |
+| Download size, memory while running | NOT_RUN | NOT_RUN | NOT_RUN | NOT_RUN |
+
+WARP changes only this computer's outgoing path; Claude and Gemini reach the tunnel from their own servers.
