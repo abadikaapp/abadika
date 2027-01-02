@@ -81,7 +81,10 @@ function computeMaxVisibleTopics(containerWidth: number, topics: readonly { name
  * The map stays mounted across repaints, language/theme switches and Map/List
  * switches so camera, card and filters survive.
  */
-export function createConstellationPage(deps: ConstellationPageDeps): Ui2PageHandle {
+export function createConstellationPage(deps: ConstellationPageDeps): Ui2PageHandle & {
+  /** The map inside the page; used by pictures and measurements. */
+  readonly living: LivingMapPageHandle;
+} {
   const { doc, i18n, invoke } = deps;
   const win = doc.defaultView;
   const root = doc.createElement("div");
@@ -515,9 +518,12 @@ export function createConstellationPage(deps: ConstellationPageDeps): Ui2PageHan
   }
 
   function paintSearchLabels(): void {
+    // The map searches saved chats, the List view the accepted notes.
+    const map = viewMode === "map";
     const label = searchFieldHost.querySelector("label");
-    if (label) label.textContent = i18n.t("constellation.find.label");
-    searchField.input.placeholder = i18n.t("constellation.find.placeholder");
+    if (label) label.textContent = i18n.t(map ? "constellation.find.mapLabel" : "constellation.find.label");
+    searchField.input.placeholder =
+      i18n.t(map ? "constellation.find.mapPlaceholder" : "constellation.find.placeholder");
     const showTruncatedHint = viewMode === "list" && Boolean(graph?.nodes_truncated);
     searchHintEl.hidden = !showTruncatedHint;
     if (showTruncatedHint) {
@@ -695,6 +701,7 @@ export function createConstellationPage(deps: ConstellationPageDeps): Ui2PageHan
 
   function syncViewHosts(): void {
     root.dataset.view = viewMode;
+    living.setShown(viewMode === "map");
     mapHost.hidden = viewMode !== "map";
     listHost.hidden = viewMode !== "list";
     paintFootnotes();
@@ -730,6 +737,7 @@ export function createConstellationPage(deps: ConstellationPageDeps): Ui2PageHan
   function syncUi(): void {
     if (!alive) return;
     if (reviewing) {
+      living.setShown(false);
       reviewBannerHost.hidden = true;
       workspaceEl.hidden = true;
       reviewHost.hidden = false;
@@ -764,6 +772,7 @@ export function createConstellationPage(deps: ConstellationPageDeps): Ui2PageHan
 
   return {
     element: root,
+    living,
     destroy() {
       alive = false;
       loadToken += 1;

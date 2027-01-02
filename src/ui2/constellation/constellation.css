@@ -261,3 +261,8 @@
     justify-content: flex-start;
   }
 }
+
+/* The map fills what the controls above it leave of the window. */
+.ui2-constellation-map-host .ui2-living-stage {
+  height: calc(100vh - 332px);
+}

@@ -587,6 +587,20 @@ test("WP44: published notes move their chats to the topic without a reload", asy
   assert.ok(Math.hypot(end[0] - start[0], end[1] - start[1]) > 5, "it travelled");
 });
 
+test("WP44: line meanings open where a card would, by keyboard, and close again", async (t) => {
+  const view = page(t, (async () => livingMapColumns(livingMapFixture(600))) as Invoke);
+  await settle();
+  view.button("Line meanings").click();
+  const legend = view.handle.element.querySelector<HTMLElement>(".ui2-living-card")!;
+  for (const word of ["Related", "Continues", "Replaced", "Supports", "Conflicts", "Hollow ring"]) {
+    assert.ok(legend.textContent!.includes(word), word);
+  }
+  assert.equal(view.doc.activeElement, legend.querySelector("h2"));
+  view.key("Escape");
+  assert.equal(view.handle.element.querySelector(".ui2-living-card"), null);
+  assert.equal(view.button("Line meanings").getAttribute("aria-expanded"), "false");
+});
+
 test("WP43: Lock clears every title from the page, and a late answer does nothing", async (t) => {
   const columns = livingMapColumns(livingMapFixture(600));
   const view = page(t, (async () => columns) as Invoke);

@@ -13,7 +13,9 @@ import type { Ui2PageContext, Ui2PageHandle } from "../../shell/page.js";
 import {
   createUi2Button, createUi2EmptyState, createUi2LoadingSkeleton, createUi2Segmented,
 } from "../../ui-kit/index.js";
-import { chatDate, chatTitle, createLivingCard, createTopicCard, pointName, type CardNotes } from "./card.js";
+import {
+  chatDate, chatTitle, createLegend, createLivingCard, createTopicCard, pointName, type CardNotes,
+} from "./card.js";
 import { asLivingCard, asLivingChats, STATE_UNCURATED, wipeLivingChats, type LivingChats } from "./data.js";
 import { createLivingEngine, type LivingEngine, type LivingEngineOptions, type LivingMode } from "./engine.js";
 import { buildLivingScene } from "./layout.js";
@@ -50,6 +52,8 @@ export interface LivingMapPageHandle extends Ui2PageHandle {
   /** Brings a topic into view. */
   showTopic(slug: string): void;
   showAll(): void;
+  /** Off while another view covers the map: it then draws nothing. */
+  setShown(shown: boolean): void;
 }
 
 export function createLivingMapPage(deps: LivingMapPageDeps): LivingMapPageHandle {
@@ -105,6 +109,8 @@ export function createLivingMapPage(deps: LivingMapPageDeps): LivingMapPageHandl
   let cardNotes: CardNotes = "loading";
   /** Counts card reads, so that a late answer is dropped. */
   let cardRead = 0;
+  let legendOpen = false;
+  let shown = true;
   let search = "";
   let topicFilter: string | null = null;
   let readAt = 0;
@@ -143,8 +149,16 @@ export function createLivingMapPage(deps: LivingMapPageDeps): LivingMapPageHandl
       if (moving) moving.disabled = true;
     }
     const fit = createUi2Button(doc, { label: i18n.t("livingMap.fit"), variant: "secondary", onClick: () => engine?.fit() });
-    toolbar.append(modes, fit);
-    if (focused) (onModes ? modes.querySelector<HTMLButtonElement>('[aria-checked="true"]') : fit)?.focus();
+    const meanings = createUi2Button(doc, {
+      label: i18n.t("livingMap.legend.button"), variant: "ghost", onClick: () => showLegend(!legendOpen),
+    });
+    meanings.dataset.ui2Control = "legend";
+    meanings.setAttribute("aria-expanded", String(legendOpen));
+    toolbar.append(modes, fit, meanings);
+    if (focused) {
+      (onModes ? modes.querySelector<HTMLButtonElement>('[aria-checked="true"]')
+        : focused.dataset.ui2Control === "legend" ? meanings : fit)?.focus();
+    }
     const reason = engine.lightReason();
     if (reason === "reducedMotion") note.textContent = i18n.t("livingMap.light.reducedMotion");
     else if (reason === "noWebgl") note.textContent = i18n.t("livingMap.light.noWebgl");
@@ -193,7 +207,8 @@ export function createLivingMapPage(deps: LivingMapPageDeps): LivingMapPageHandl
 
   function keepClear(): void {
     const { right, bottom } = placeCard();
-    engine?.setCover(cardNode >= 0 ? right : 0, cardNode >= 0 ? bottom : 0);
+    const covered = cardNode >= 0 || legendOpen;
+    engine?.setCover(covered ? right : 0, covered ? bottom : 0);
     if (cardNode >= 0) engine?.reveal(cardNode, right, bottom);
   }
 
@@ -208,9 +223,29 @@ export function createLivingMapPage(deps: LivingMapPageDeps): LivingMapPageHandl
     if (had) stage.focus({ preventScroll: true });
   }
 
+  /** The legend stands where a card stands, one at a time. */
+  function showLegend(open: boolean): void {
+    if (open && cardNode >= 0) closeCard();
+    legendOpen = open;
+    paintCard();
+    const button = toolbar.querySelector<HTMLButtonElement>('[data-ui2-control="legend"]');
+    button?.setAttribute("aria-expanded", String(open));
+    if (open) {
+      placeCard();
+      cardHost.querySelector<HTMLElement>("h2")?.focus({ preventScroll: true });
+    } else {
+      button?.focus({ preventScroll: true });
+    }
+    keepClear();
+  }
+
   function paintCard(): void {
     const focused = cardHost.contains(doc.activeElement);
     cardHost.replaceChildren();
+    if (legendOpen && cardNode < 0) {
+      cardHost.append(createLegend(doc, i18n, () => showLegend(false)));
+      return;
+    }
     if (cardNode < 0 || !chats) return;
     const actions = { open: openReader, close: closeCard, go };
     cardHost.append(cardNode >= chats.count
@@ -246,6 +281,8 @@ export function createLivingMapPage(deps: LivingMapPageDeps): LivingMapPageHandl
       closeCard();
       return;
     }
+    legendOpen = false;
+    toolbar.querySelector('[data-ui2-control="legend"]')?.setAttribute("aria-expanded", "false");
     cardNode = node;
     cardNotes = "loading";
     engine?.select(node);
@@ -286,7 +323,7 @@ export function createLivingMapPage(deps: LivingMapPageDeps): LivingMapPageHandl
     reader = null;
     view.hidden = false;
     deps.setDetail?.(null);
-    engine?.resume();
+    if (shown) engine?.resume();
     cardHost.querySelector<HTMLButtonElement>(".ui2-living-open")?.focus({ preventScroll: true });
   }
 
@@ -313,10 +350,11 @@ export function createLivingMapPage(deps: LivingMapPageDeps): LivingMapPageHandl
   stage.addEventListener("keydown", (event) => {
     if (!engine) return;
     if (event.key === "Escape") {
-      if (cardNode < 0 && engine.selected() < 0) return;
+      if (cardNode < 0 && engine.selected() < 0 && !legendOpen) return;
       event.preventDefault();
       event.stopPropagation();
-      closeCard();
+      if (legendOpen) showLegend(false);
+      else closeCard();
       return;
     }
     if (event.target !== stage || event.ctrlKey || event.metaKey || event.altKey) return;
@@ -360,6 +398,7 @@ export function createLivingMapPage(deps: LivingMapPageDeps): LivingMapPageHandl
       ...(deps.createFull ? { createFull: deps.createFull } : {}),
       ...(deps.createLight ? { createLight: deps.createLight } : {}),
     });
+    if (!shown) engine.pause();
     paintToolbar();
   }
 
@@ -521,6 +560,12 @@ export function createLivingMapPage(deps: LivingMapPageDeps): LivingMapPageHandl
       if (topic >= 0) engine?.focusTopic(topic);
     },
     showAll: () => engine?.fit(),
+    setShown(next) {
+      if (next === shown) return;
+      shown = next;
+      if (!shown) engine?.pause();
+      else if (!reader) engine?.resume();
+    },
     destroy() {
       if (!alive) return;
       alive = false;

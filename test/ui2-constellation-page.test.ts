@@ -108,7 +108,8 @@ function reviewFixture(overrides: Partial<StagedReview> = {}): StagedReview {
 }
 
 /** jsdom cannot draw; the map is given renderers that only count. */
-const stillRenderer: RendererFactory = () => ({ resize() {}, draw() {}, offsetsChanged() {}, destroy() {} });
+let drawn = 0;
+const stillRenderer: RendererFactory = () => ({ resize() {}, draw() { drawn += 1; }, offsetsChanged() {}, destroy() {} });
 
 interface RigOptions {
   graph?: unknown | ((args: Record<string, unknown>) => unknown | Promise<unknown>);
@@ -241,6 +242,21 @@ test("on the map, search and topic chips filter the chats, Enter opens the first
   r.page.element.querySelector<HTMLButtonElement>('[data-ui2-chip="sibambo"]');
   assert.equal(r.calls.filter((c) => c.command === "read_constellation").length, 1);
 });
+test("the map draws nothing while the List view covers it", async () => {
+  const r = rig();
+  const wait = () => new Promise((resolve) => setTimeout(resolve, 150));
+  await r.settle();
+  await wait();
+  r.page.element.querySelector<HTMLButtonElement>('[data-ui2-seg-value="list"]')!.click();
+  await wait();
+  const before = drawn;
+  await wait();
+  assert.equal(drawn, before);
+  r.page.element.querySelector<HTMLButtonElement>('[data-ui2-seg-value="map"]')!.click();
+  await wait();
+  assert.ok(drawn > before);
+});
+
 test("list view shows the same items as the accessible alternative and announces match count", async () => {
   const r = rig();
   await r.settle();

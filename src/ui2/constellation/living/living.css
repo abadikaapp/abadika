@@ -183,3 +183,46 @@
 .ui2-living-card > * {
   flex-shrink: 0;
 }
+
+.ui2-living-legend-row {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--s2);
+}
+
+.ui2-living-sample {
+  flex: 0 0 auto;
+  width: var(--s7);
+  fill: none;
+  stroke-width: 1.5;
+  stroke-linecap: round;
+}
+
+.ui2-living-sample-related {
+  stroke: var(--fg-2);
+  stroke-width: 1;
+}
+
+.ui2-living-sample-continues {
+  stroke: var(--map-continues);
+}
+
+.ui2-living-sample-continues path {
+  stroke-width: 2.5;
+}
+
+.ui2-living-sample-replaced {
+  stroke: var(--map-dead);
+  stroke-width: 2;
+  stroke-dasharray: 4 3;
+}
+
+.ui2-living-sample-supports {
+  stroke: var(--map-supports);
+  stroke-width: 2;
+  stroke-dasharray: 0.1 4;
+}
+
+.ui2-living-sample-conflicts {
+  stroke: var(--map-conflicts);
+}

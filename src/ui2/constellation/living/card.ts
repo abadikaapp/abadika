@@ -213,6 +213,40 @@ export function createLivingCard(
   return card;
 }
 
+const LINE_SAMPLES = [
+  ["related", "M0 6H40"],
+  ["continues", "M0 6H40M22 6h.01"],
+  ["replaced", "M0 6H40"],
+  ["supports", "M0 6H40"],
+  ["conflicts", "M0 6l5-4 5 8 5-8 5 8 5-8 5 8 5-8 5 4"],
+] as const;
+const DOT_KEYS = ["dotRaw", "dotLive", "dotPart", "dotDead", "dotSun"] as const;
+
+/** What the lines and points mean, each told by shape as well as colour. */
+export function createLegend(doc: Document, i18n: Ui2I18nController, close: () => void): HTMLElement {
+  const card = frame(doc, i18n, "livingMap.legend.title", i18n.t("livingMap.legend.title"), close);
+  for (const [kind, shape] of LINE_SAMPLES) {
+    const row = element(doc, "div", "ui2-living-legend-row");
+    const svg = doc.createElementNS("http://www.w3.org/2000/svg", "svg");
+    svg.setAttribute("viewBox", "0 0 40 12");
+    svg.setAttribute("aria-hidden", "true");
+    svg.setAttribute("class", `ui2-living-sample ui2-living-sample-${kind}`);
+    const path = doc.createElementNS("http://www.w3.org/2000/svg", "path");
+    path.setAttribute("d", shape);
+    svg.append(path);
+    const words = element(doc, "p", "ui2-living-why");
+    words.append(
+      element(doc, "strong", "", i18n.t(`livingMap.legend.${kind}`)),
+      ` — ${i18n.t(`livingMap.legend.${kind}Body`)}`,
+    );
+    row.append(svg, words);
+    card.append(row);
+  }
+  card.append(subhead(doc, i18n, "livingMap.legend.dots"));
+  for (const key of DOT_KEYS) card.append(element(doc, "p", "ui2-living-why", i18n.t(`livingMap.legend.${key}`)));
+  return card;
+}
+
 export function createTopicCard(
   doc: Document,
   i18n: Ui2I18nController,

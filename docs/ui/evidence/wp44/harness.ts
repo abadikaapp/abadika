@@ -1,7 +1,7 @@
-// MP-WP44 evidence: the shell and the constellation page as a development build
-// mounts them, answering from the synthetic fixture. Query: theme, lang, chats.
+// MP-WP44 evidence: the real UI2 shell and Constellation page, answering from
+// the synthetic fixture. Query: theme, lang, chats, dense.
 import type { Invoke } from "../../../../src/reader.js";
-import { createLivingMapPage } from "../../../../src/ui2/constellation/living/page.js";
+import { createConstellationPage } from "../../../../src/ui2/constellation/page.js";
 import { createI18nController } from "../../../../src/ui2/i18n/index.js";
 import { createUi2Pages, ensureUi2Styles, mountUi2Shell } from "../../../../src/ui2/shell/entry.js";
 import { livingMapColumns, livingMapFixture } from "../../../../test/fixtures/living-map.js";
@@ -9,29 +9,30 @@ import { livingMapColumns, livingMapFixture } from "../../../../test/fixtures/li
 const query = new URLSearchParams(location.search);
 const columns = livingMapColumns(livingMapFixture(Number(query.get("chats") ?? 9000), query.has("dense")));
 
+const note = (kind: string, title: string, summary = "", why: string | null = null, replacedBy: string | null = null) => ({
+  kind, title, summary, why, superseded: replacedBy !== null, replaced_by: replacedBy, quotes: ["Oke, kita pakai itu dulu."],
+});
+const notes = [
+  note("decision", "Pakai pembayaran QRIS dulu, kartu menyusul", "", "Lebih murah dan bisa diuji lebih cepat."),
+  note("question", "Siapa yang memeriksa hasil akhirnya?"),
+  note("task", "Uji struk di printer kasir"),
+  note("decision", "Bayar tunai saja", "", null, "Pakai pembayaran QRIS dulu, kartu menyusul"),
+];
+
 const invoke = (async (command: string, args?: { id?: string }) => {
   if (command === "read_living_map") return structuredClone(columns);
-  const i = columns.ids.indexOf(args?.id ?? "");
-  if (command === "read_conversation") {
-    const summary = {
-      id: args!.id, provider: columns.apps[columns.app[i]!], conversation_id: "synthetic", title: columns.titles[i],
-      source_url: "", captured_at: "2026-12-31T00:00:00Z", message_count: 2, snapshot_count: 1,
-      completeness: "complete", warnings: [],
-    };
-    return {
-      summary,
-      capture: {
-        title: columns.titles[i], provider: summary.provider, warnings: [], completeness: "complete",
-        messages: [
-          { id: "1", role: "user", text: "Aku mau putuskan ini hari ini. Apa pilihannya?", format: "plain", attachments: [] },
-          { id: "2", role: "assistant", text: "Ada dua pilihan. Yang pertama lebih murah, yang kedua lebih cepat.", format: "plain", attachments: [] },
-        ],
-      },
-    };
+  if (command === "read_living_card") {
+    const i = columns.ids.indexOf(args?.id ?? "");
+    const state = columns.state[i];
+    const shown = state === 3 ? notes.slice(3) : state === 1 ? notes.slice(0, 3) : notes;
+    return { total: shown.length, not_curated: 0, notes: shown };
   }
-  if (command === "list_snapshots") return [];
+  if (command === "read_living_topic") return { total: 3, not_curated: 4, notes: notes.slice(0, 3) };
   if (command === "read_constellation") {
-    return { topics: [], topics_truncated: false, topic_order: [], nodes: [], edges: [], nodes_truncated: false, edges_truncated: false, truncated: false, store_empty: true };
+    return {
+      topics: [], topics_truncated: false, topic_order: [], nodes: [], edges: [], nodes_truncated: false,
+      edges_truncated: false, truncated: false, store_empty: true,
+    };
   }
   if (command === "list_staged_generations") return [];
   return null;
@@ -42,14 +43,10 @@ location.hash = "#ui2=%2Fconstellation";
 const i18n = createI18nController({ initialLocale: query.get("lang") === "id" ? "id" : "en" });
 await ensureUi2Styles();
 const pages = createUi2Pages({ invoke });
-// `switch` shows the development switch as built; otherwise the living page is mounted
-// directly so that measurements can reach its engine.
-if (!query.has("switch")) {
-  pages.constellation = (context) => {
-    const page = createLivingMapPage({ ...context, invoke });
-    Object.assign(window, { living: page });
-    return page;
-  };
-}
+pages.constellation = (context) => {
+  const page = createConstellationPage({ ...context, invoke });
+  Object.assign(window, { living: page.living });
+  return page;
+};
 const shell = mountUi2Shell(document.getElementById("app")!, { i18n, pages, onLock: () => {} });
-Object.assign(window, { shell });
+Object.assign(window, { shell, columns });
