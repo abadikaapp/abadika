@@ -524,3 +524,127 @@ test("WP51 part a: shell owns one shared page frame and reserves scrollbar space
     assert.doesNotMatch(content, /\.ui2-constellation-prose\b/, `${pageCss} must not re-cap prose separately`);
   }
 });
+
+test("WP51 part a (P2-1): every subgrid layer of the map view has column-gap: 0 at all widths", () => {
+  type CssRule = { selector: string; body: string; media: string | null; order: number };
+  const parseRules = (css: string): CssRule[] => {
+    const clean = css.replace(/\/\*[\s\S]*?\*\//g, "");
+    const rules: CssRule[] = [];
+    let order = 0;
+    const walk = (src: string, media: string | null) => {
+      let i = 0;
+      while (i < src.length) {
+        const open = src.indexOf("{", i);
+        if (open === -1) break;
+        const header = src.slice(i, open).trim();
+        let depth = 1;
+        let j = open + 1;
+        while (j < src.length && depth > 0) {
+          if (src[j] === "{") depth += 1;
+          else if (src[j] === "}") depth -= 1;
+          j += 1;
+        }
+        const body = src.slice(open + 1, j - 1);
+        if (header.startsWith("@media")) {
+          walk(body, header);
+        } else if (header && !header.startsWith("@")) {
+          for (const selector of header.split(",").map((s) => s.trim()).filter(Boolean)) {
+            rules.push({ selector, body, media, order: order++ });
+          }
+        }
+        i = j;
+      }
+    };
+    walk(clean, null);
+    return rules;
+  };
+
+  const columnGapOf = (body: string): string | null => {
+    let col: string | null = null;
+    for (const m of body.matchAll(/(?:^|;)\s*(gap|column-gap)\s*:\s*([^;]+)/gi)) {
+      const prop = m[1]!.toLowerCase();
+      const val = m[2]!.trim();
+      if (prop === "column-gap") col = val;
+      else {
+        const parts = val.split(/\s+/);
+        col = parts.length >= 2 ? parts[1]! : parts[0]!;
+      }
+    }
+    return col;
+  };
+
+  const isZero = (value: string | null): boolean => value !== null && /^(?:0(?:px|rem|em|%)?|var\(--s0\))$/i.test(value);
+
+  const specificity = (selector: string): [number, number, number] => {
+    const stripped = selector.replace(/:not\(([^)]*)\)/g, " $1").replace(/:has\(([^)]*)\)/g, " $1");
+    const ids = (stripped.match(/#[a-z0-9_-]+/gi) ?? []).length;
+    const classes = (stripped.match(/\.[a-z0-9_-]+/gi) ?? []).length;
+    const attrs = (stripped.match(/\[[^\]]+\]/g) ?? []).length;
+    const pseudos = (stripped.match(/:(?!:)[a-z-]+/gi) ?? []).length;
+    return [ids, classes + attrs + pseudos, 0];
+  };
+
+  const compareSpec = (a: [number, number, number], b: [number, number, number]): number =>
+    a[0] - b[0] || a[1] - b[1] || a[2] - b[2];
+
+  const files = [
+    "src/ui2/shell/shell.css",
+    "src/ui2/constellation/constellation.css",
+    "src/ui2/constellation/living/living.css",
+  ];
+  const allRules = files.flatMap((file) =>
+    parseRules(fs.readFileSync(path.join(process.cwd(), file), "utf8")).map((rule) => ({ ...rule, file })),
+  );
+
+  // Every rule that sets grid-template-columns: subgrid must explicitly clear column-gap.
+  const subgridRules = allRules.filter((r) => /grid-template-columns\s*:\s*subgrid\b/i.test(r.body));
+  assert.ok(subgridRules.length >= 7, `expected at least 7 map-view subgrid rules, found ${subgridRules.length}`);
+  for (const rule of subgridRules) {
+    const colGap = columnGapOf(rule.body);
+    assert.ok(
+      isZero(colGap),
+      `${rule.file} rule "${rule.selector}"${rule.media ? ` (${rule.media})` : ""} uses subgrid with column-gap "${colGap ?? "inherited"}"; expected 0`,
+    );
+  }
+
+  // Also check winning column-gap across the full cascade for the shell grid and every map-view subgrid layer,
+  // including @media (min-width: 1120px) and @media (max-width: 780px).
+  const layers = [
+    ".ui2-shell-view-wide",
+    ".ui2-constellation-root",
+    ".ui2-constellation-workspace",
+    ".ui2-constellation-layout",
+    ".ui2-constellation-stage",
+    ".ui2-constellation-map-host",
+    ".ui2-living",
+    ".ui2-living-view",
+  ];
+  const subjectClass = (selector: string): string | null => {
+    const clean = selector.replace(/\[[^\]]*\]/g, "").replace(/:{1,2}[a-z-]+(?:\([^)]*\))?/gi, "").trim();
+    const parts = clean.split(/[\s>+~]+/).filter(Boolean);
+    const last = parts.at(-1) ?? "";
+    const match = /\.[a-z0-9_-]+/i.exec(last);
+    return match ? match[0] : null;
+  };
+  const viewports = [
+    { name: "wide (>= 1120px)", matches: (m: string | null) => !m || /min-width:\s*1120px/.test(m) },
+    { name: "laptop (781–1119px)", matches: (m: string | null) => !m },
+    { name: "narrow (<= 780px)", matches: (m: string | null) => !m || /max-width:\s*780px/.test(m) },
+  ];
+  for (const layer of layers) {
+    for (const vp of viewports) {
+      const candidates = allRules
+        .filter((r) => vp.matches(r.media) && subjectClass(r.selector) === layer && columnGapOf(r.body) !== null)
+        // Skip unrelated pseudo-state rules that only match when hidden/empty.
+        .filter((r) => !/:has\(/.test(r.selector));
+      assert.ok(candidates.length > 0, `${layer} at ${vp.name} must declare column-gap`);
+      candidates.sort((a, b) => compareSpec(specificity(a.selector), specificity(b.selector)) || a.order - b.order);
+      const winner = candidates.at(-1)!;
+      const colGap = columnGapOf(winner.body);
+      assert.ok(
+        isZero(colGap),
+        `${layer} at ${vp.name}: winning column-gap from ${winner.file} "${winner.selector}" is "${colGap}", expected 0`,
+      );
+    }
+  }
+});

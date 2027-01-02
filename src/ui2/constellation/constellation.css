@@ -4,6 +4,7 @@
   grid-template-columns: subgrid;
   grid-template-rows: auto 1fr;
   row-gap: var(--s2);
+  column-gap: 0;
   min-height: 0;
 }
 
@@ -37,6 +38,7 @@
   grid-template-columns: subgrid;
   grid-template-rows: auto 1fr;
   row-gap: var(--s2);
+  column-gap: 0;
   min-height: 0;
 }
 
@@ -64,6 +66,7 @@
   display: grid;
   grid-template-columns: subgrid;
   grid-template-rows: 1fr;
+  column-gap: 0;
   min-height: 0;
 }
 
