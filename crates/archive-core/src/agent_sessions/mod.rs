@@ -7,6 +7,7 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
 
+pub mod antigravity;
 pub mod claude_code;
 
 /// Maximum raw line length (excluding trailing `\n`) passed to JSON parsing.
