@@ -1309,6 +1309,7 @@ export const EN_CATALOG = {
   "livingMap.mode.light": "Light",
   "livingMap.light.reducedMotion": "Light was chosen because reduced motion is on.",
   "livingMap.light.noWebgl": "Light was chosen because this computer cannot draw the moving map.",
+  "livingMap.light.lost": "Light was chosen because the graphics were reset. You can choose Moving again.",
   "livingMap.light.slow": "Light was chosen because the moving map ran slowly.",
   "livingMap.fit": "Show all",
   "livingMap.newest": "Newest chat",

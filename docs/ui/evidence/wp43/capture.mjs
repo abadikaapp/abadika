@@ -1,6 +1,6 @@
 // MP-WP43 evidence: pictures of the living map with the shared fixture, from the
 // views of the visual reference, and measurements in the same browser.
-// Usage, from the repository root: node docs/ui/evidence/wp43/capture.mjs [pictures|measure]
+// Usage, from the repository root: node docs/ui/evidence/wp43/capture.mjs [pictures|measure|nogpu|widths]
 import { createRequire } from "node:module";
 import { mkdirSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
@@ -122,6 +122,65 @@ try {
     await dev.getByRole("radio", { name: "Living map (preview)" }).click(); await settle(dev, 2500);
     await shot(dev, "dev-switch-living");
     await dev.context().close();
+  } else if (what === "widths") {
+    // The card never covers the chosen point, at the widths around the switch.
+    const where = (page) => page.evaluate(() => {
+      const engine = window.living.engine();
+      const stage = document.querySelector(".ui2-living-stage");
+      const box = stage.getBoundingClientRect();
+      const card = document.querySelector(".ui2-living-card").getBoundingClientRect();
+      const [x, y] = engine.screenOf(engine.selected());
+      const px = box.left + stage.clientLeft + x;
+      const py = box.top + stage.clientTop + y;
+      return {
+        stage: stage.clientWidth,
+        card: stage.dataset.card,
+        point: [Math.round(px), Math.round(py)],
+        cardBox: [Math.round(card.left), Math.round(card.top), Math.round(card.right), Math.round(card.bottom)],
+        covered: px >= card.left && px <= card.right && py >= card.top && py <= card.bottom,
+      };
+    });
+    const click = async (page) => {
+      const [x, y] = await onPage(page, 1500);
+      await page.mouse.click(x, y); await settle(page);
+    };
+    for (const width of [760, 900, 1000, 1100]) {
+      const page = await open("theme=dark", { width, height: 800 });
+      await settle(page, 2600);
+      await click(page);
+      console.log(width, JSON.stringify(await where(page)));
+      await shot(page, `card-at-${width}`);
+      await page.context().close();
+    }
+    // The same card while the window changes size.
+    const page = await open("theme=dark", { width: 1440, height: 860 });
+    await settle(page, 2600);
+    await click(page);
+    for (const width of [1100, 1000, 900, 760, 1440]) {
+      await page.setViewportSize({ width, height: 800 }); await settle(page);
+      console.log("resized to", width, JSON.stringify(await where(page)));
+    }
+    await page.context().close();
+    const other = await open("theme=dark", { width: 1000, height: 700 });
+    await settle(other, 1500);
+    const zoom = () => other.evaluate(() => +window.living.engine().camera().z.toFixed(3));
+    const small = await zoom();
+    await other.setViewportSize({ width: 1900, height: 1000 }); await settle(other);
+    const large = await zoom();
+    await other.getByRole("button", { name: "Show all" }).click();
+    console.log(`untouched zoom ${small} -> ${large}; Show all ${await zoom()}`);
+    await other.getByRole("radio", { name: "Light", exact: true }).focus();
+    await other.keyboard.press("Enter"); await settle(other, 300);
+    console.log("focus after choosing:", await other.evaluate(() => document.activeElement?.textContent));
+    await other.getByRole("radio", { name: "Moving", exact: true }).click(); await settle(other, 300);
+    await other.evaluate(() => {
+      document.querySelector(".ui2-living-points").getContext("webgl2").getExtension("WEBGL_lose_context").loseContext();
+    });
+    await settle(other, 500);
+    const lost = await other.evaluate(() => [window.living.engine().mode(), window.living.engine().lightReason(), window.living.engine().canMove()]);
+    await other.getByRole("radio", { name: "Moving", exact: true }).click(); await settle(other, 500);
+    console.log("lost context:", JSON.stringify(lost), "then chosen:", await other.evaluate(() => window.living.engine().mode()));
+    await other.context().close();
   } else if (what === "nogpu") {
     const page = await open("theme=dark");
     await settle(page, 2500);

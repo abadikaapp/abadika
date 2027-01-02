@@ -117,7 +117,14 @@ function stage(options: { reducedMotion?: boolean; webgl?: boolean; count?: numb
   win.cancelAnimationFrame = (handle) => { queue.delete(handle); };
   win.HTMLCanvasElement.prototype.getContext = (() => null) as never;
   const host = doc.getElementById("host")!;
-  host.getBoundingClientRect = () => ({ left: 0, top: 0, width: 1000, height: 600 }) as DOMRect;
+  const size = { width: 1000, height: 600 };
+  host.getBoundingClientRect = () => ({ left: 0, top: 0, ...size }) as DOMRect;
+  const resize = (width: number, height: number) => {
+    Object.assign(size, { width, height });
+    win.dispatchEvent(new win.Event("resize"));
+  };
+  let lose = () => {};
+  const ratios: [string, number][] = [];
   /** Advances the clock one frame at a time. */
   const run = (ms: number, frame = 16) => {
     for (let passed = 0; passed < ms; passed += frame) {
@@ -128,10 +135,11 @@ function stage(options: { reducedMotion?: boolean; webgl?: boolean; count?: numb
     }
   };
   const log: string[] = [];
-  const renderer = (name: string): RendererFactory => () => {
+  const renderer = (name: string): RendererFactory => (_canvas, _scene, _colors, onLost) => {
     if (name === "full" && options.webgl === false) return null;
+    if (name === "full") lose = onLost;
     const made: LivingRenderer = {
-      resize() {},
+      resize: (_width, _height, dpr) => { ratios.push([name, dpr]); },
       draw: () => { log.push(name); },
       offsetsChanged() {},
       destroy: () => { log.push(`destroy ${name}`); },
@@ -154,7 +162,10 @@ function stage(options: { reducedMotion?: boolean; webgl?: boolean; count?: numb
     host.dispatchEvent(event);
   };
   const count = (name: string) => log.filter((entry) => entry === name).length;
-  return { win, doc, host, engine, scene, run, queue, log, count, modes, selected, pointer };
+  return {
+    win, doc, host, engine, scene, run, queue, log, count, modes, selected, pointer, resize, ratios,
+    lose: () => lose(),
+  };
 }
 
 function hide(view: ReturnType<typeof stage>, hidden: boolean): void {
@@ -245,6 +256,49 @@ test("WP43: a click selects, a pull moves the point and it swings back to its pl
   assert.equal(view.host.querySelectorAll("canvas").length, 0);
   assert.equal(view.queue.size, 0);
   assert.ok(view.scene.nodes.every((value) => value === 0), "places leave memory with the page");
+});
+
+test("WP43: an untouched map refits to a new size; a moved or zoomed one keeps its view", () => {
+  const view = stage();
+  const first = view.engine.camera().z;
+  view.resize(1900, 1000);
+  const grown = view.engine.camera().z;
+  assert.ok(grown > first * 1.4, `refitted: ${first} to ${grown}`);
+  view.engine.zoomBy(2);
+  const chosen = view.engine.camera();
+  view.resize(1000, 600);
+  assert.deepEqual(view.engine.camera(), chosen);
+  view.engine.fit();
+  view.resize(1900, 1000);
+  assert.equal(view.engine.camera().z, grown, "Show all makes it untouched again");
+  view.pointer("pointerdown", 5, 5);
+  view.pointer("pointermove", 85, 45);
+  view.pointer("pointerup", 85, 45);
+  const dragged = view.engine.camera();
+  view.resize(1000, 600);
+  assert.deepEqual(view.engine.camera(), dragged);
+  view.engine.destroy();
+});
+
+test("WP43: after a lost graphics context Moving can be chosen again", () => {
+  const view = stage();
+  view.lose();
+  assert.deepEqual(view.modes.at(-1), ["light", "lost"]);
+  assert.equal(view.engine.canMove(), true);
+  view.engine.setMode("full");
+  assert.deepEqual(view.modes.at(-1), ["full", null]);
+  view.engine.destroy();
+});
+
+test("WP43: Light chosen automatically uses the Light pixel ratio", () => {
+  const view = stage();
+  Object.defineProperty(view.win, "devicePixelRatio", { value: 2 });
+  view.run(2_400, 50);
+  assert.equal(view.engine.lightReason(), "slow");
+  assert.deepEqual(view.ratios.at(-1), ["light", 1]);
+  view.engine.setMode("full");
+  assert.deepEqual(view.ratios.at(-1), ["full", 2]);
+  view.engine.destroy();
 });
 
 // ---- page ---------------------------------------------------------------
@@ -339,6 +393,45 @@ test("WP43: Lock clears every title from the page, and a late answer does nothin
   assert.equal(late.doc.body.textContent, "");
   assert.equal(late.handle.element.querySelectorAll("canvas").length, 0);
   assert.equal(late.handle.engine(), null);
+});
+
+test("WP43: one rule puts the card below or beside, and the chosen point stays clear of it", async (t) => {
+  const columns = livingMapColumns(livingMapFixture(600));
+  const view = page(t, (async () => columns) as Invoke);
+  await settle();
+  const win = view.doc.defaultView!;
+  const surface = view.handle.element.querySelector<HTMLElement>(".ui2-living-stage")!;
+  const size = { width: 1000, height: 600 };
+  surface.getBoundingClientRect = () => ({ left: 0, top: 0, ...size }) as DOMRect;
+  Object.defineProperty(surface, "clientWidth", { get: () => size.width });
+  Object.defineProperty(surface, "clientHeight", { get: () => size.height });
+  win.dispatchEvent(new win.Event("resize"));
+  view.key("PageDown");
+  view.key("Enter");
+  for (const width of [1100, 900, 760, 721, 720, 500, 1000]) {
+    size.width = width;
+    win.dispatchEvent(new win.Event("resize"));
+    const engine = view.handle.engine()!;
+    const [x, y] = engine.screenOf(engine.selected());
+    assert.equal(surface.dataset.card, width > 720 ? "side" : "bottom", `at ${width}`);
+    if (width > 720) assert.ok(x < width - 372, `point ${x} is left of the card at ${width}`);
+    else assert.ok(y < 600 - 0.56 * 600 - 12, `point ${y} is above the card at ${width}`);
+  }
+  const css = readFileSync(path.join(ROOT, "src/ui2/constellation/living/living.css"), "utf8");
+  assert.ok(!css.includes("@media"), "no second rule by window width");
+});
+
+test("WP43: choosing Moving or Light keeps the keyboard on that control", async (t) => {
+  const view = page(t, (async () => livingMapColumns(livingMapFixture(600))) as Invoke);
+  await settle();
+  for (const label of ["Light", "Moving"]) {
+    const control = view.button(label);
+    control.focus();
+    control.click();
+    assert.notEqual(view.doc.activeElement, view.doc.body);
+    assert.equal(view.doc.activeElement?.textContent, label);
+    assert.equal(view.doc.activeElement?.getAttribute("aria-checked"), "true");
+  }
 });
 
 test("WP43: a failed read says so and can be tried again", async (t) => {

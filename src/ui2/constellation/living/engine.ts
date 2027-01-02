@@ -17,7 +17,7 @@ import {
 
 export type LivingMode = "full" | "light";
 /** Why Light was chosen without being asked. */
-export type LightReason = "reducedMotion" | "noWebgl" | "slow" | null;
+export type LightReason = "reducedMotion" | "noWebgl" | "lost" | "slow" | null;
 
 export const IDLE_AFTER_MS = 4_000;
 const IDLE_FRAME_MS = 31;
@@ -34,6 +34,8 @@ export interface LivingEngineOptions {
   onHover(node: number, x: number, y: number): void;
   onSelect(node: number): void;
   onMode(mode: LivingMode, reason: LightReason): void;
+  /** The map has a new size (and was refitted, if nobody had moved it). */
+  onResize?(): void;
   /** Test seams. */
   createFull?: RendererFactory;
   createLight?: RendererFactory;
@@ -116,7 +118,8 @@ export function createLivingEngine(options: LivingEngineOptions): LivingEngine {
   let paused = false;
   let destroyed = false;
   let draws = 0;
-  let fitted = false;
+  /** The person moved or zoomed the map: a new size keeps their view. */
+  let moved = false;
   let sample: number[] | null = [];
   let sampleStart = 0;
 
@@ -208,10 +211,8 @@ export function createLivingEngine(options: LivingEngineOptions): LivingEngine {
     mode = next;
     reason = why;
     if (next === "full") {
-      renderer = createFull(points, scene, colors, () => {
-        webgl = false;
-        apply("light", "noWebgl");
-      });
+      // A lost context is not "cannot draw": Moving can be chosen again.
+      renderer = createFull(points, scene, colors, () => apply("light", "lost"));
       if (!renderer) {
         webgl = false;
         apply("light", "noWebgl");
@@ -220,23 +221,29 @@ export function createLivingEngine(options: LivingEngineOptions): LivingEngine {
     } else {
       renderer = createLight(points, scene, colors, () => {});
     }
-    renderer?.resize(width, height, dpr);
+    // The pixel ratio follows the mode, however the mode was chosen.
+    resize();
     last = 0;
     options.onMode(mode, reason);
     invalidate();
   }
 
   function resize(): void {
+    dpr = Math.min(win.devicePixelRatio || 1, mode === "light" ? 1 : 2);
     const box = host.getBoundingClientRect();
-    if (box.width < 2 || box.height < 2) return;
+    if (box.width < 2 || box.height < 2) {
+      renderer?.resize(width, height, dpr);
+      return;
+    }
+    const changed = box.width !== width || box.height !== height;
     width = box.width;
     height = box.height;
-    dpr = Math.min(win.devicePixelRatio || 1, mode === "light" ? 1 : 2);
     renderer?.resize(width, height, dpr);
     overlay.width = Math.max(1, Math.round(width * dpr));
     overlay.height = Math.max(1, Math.round(height * dpr));
-    if (!fitted) fit();
+    if (!moved) fit();
     invalidate();
+    if (changed) options.onResize?.();
   }
 
   function fit(): void {
@@ -244,7 +251,7 @@ export function createLivingEngine(options: LivingEngineOptions): LivingEngine {
     camera.x = 0;
     camera.y = scene.rmax * 0.02;
     camera.z = clampZoom(Math.min(width / (2 * reach), Math.max(1, height - 48) / (2 * reach * TILT)));
-    fitted = width > 1;
+    moved = false;
     invalidate();
   }
 
@@ -284,6 +291,7 @@ export function createLivingEngine(options: LivingEngineOptions): LivingEngine {
     const after = toWorld(x, y);
     camera.x += before[0] - after[0];
     camera.y += before[1] - after[1];
+    moved = true;
     invalidate();
   }
 
@@ -380,6 +388,7 @@ export function createLivingEngine(options: LivingEngineOptions): LivingEngine {
     } else {
       camera.x -= dx / camera.z;
       camera.y -= dy / camera.z;
+      if (travelled >= CLICK_SLACK) moved = true;
       dirty = true;
     }
     request();
@@ -427,7 +436,6 @@ export function createLivingEngine(options: LivingEngineOptions): LivingEngine {
 
   if (options.reducedMotion) apply("light", "reducedMotion");
   else apply("full", null);
-  resize();
 
   return {
     mode: () => mode,
@@ -438,7 +446,6 @@ export function createLivingEngine(options: LivingEngineOptions): LivingEngine {
       chosen = true;
       sample = null;
       apply(next, null);
-      resize();
     },
     fit,
     select,
@@ -458,7 +465,7 @@ export function createLivingEngine(options: LivingEngineOptions): LivingEngine {
       camera.x = next.x;
       camera.y = next.y;
       camera.z = clampZoom(next.z);
-      fitted = true;
+      moved = true;
       invalidate();
     },
     screenOf,
@@ -471,6 +478,7 @@ export function createLivingEngine(options: LivingEngineOptions): LivingEngine {
       touched();
       camera.x += dx / camera.z;
       camera.y += dy / camera.z;
+      moved = true;
       invalidate();
     },
     pause() {

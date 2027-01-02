@@ -145,7 +145,6 @@ impl VaultCaptureStore {
         }
         let hidden = serde_json::to_string(&hidden).map_err(|_| IndexError::InvalidEvidence)?;
 
-        let titles = Self::title_histories(&tx, None)?;
         let mut rows: Vec<ConversationSummary> = Vec::new();
         {
             let mut statement = tx.prepare(
@@ -163,15 +162,11 @@ impl VaultCaptureStore {
                 let id: String = row.get(0)?;
                 let (provider, conversation_id, own): (String, String, String) =
                     (row.get(1)?, row.get(2)?, row.get(3)?);
-                let title = titles.get(&id).map_or_else(
-                    || own.clone(),
-                    |history| history.shown(&provider, &conversation_id, &own),
-                );
                 rows.push(ConversationSummary {
                     id,
-                    conversation_id: String::new(),
+                    conversation_id,
                     provider,
-                    title,
+                    title: own,
                     source_url: String::new(),
                     captured_at: row.get(4)?,
                     message_count: 0,
@@ -181,6 +176,14 @@ impl VaultCaptureStore {
                     conversation_date: None,
                     date_source: None,
                 });
+            }
+        }
+        // Title history of the visible chats only: a forgotten one is not read.
+        let visible: Vec<String> = rows.iter().map(|row| row.id.clone()).collect();
+        let titles = Self::title_histories(&tx, Some(&visible))?;
+        for row in &mut rows {
+            if let Some(history) = titles.get(&row.id) {
+                row.title = history.shown(&row.provider, &row.conversation_id, &row.title);
             }
         }
         tx.commit()?;

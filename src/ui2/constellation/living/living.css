@@ -132,11 +132,10 @@
   white-space: nowrap;
 }
 
-@media (max-width: 780px) {
-  .ui2-living-card {
-    top: auto;
-    height: 56%;
-    left: var(--s3);
-    width: auto;
-  }
+/* A narrow map puts the card below; page.ts decides (data-card). */
+.ui2-living-stage[data-card="bottom"] .ui2-living-card {
+  top: auto;
+  height: 56%;
+  left: var(--s3);
+  width: auto;
 }

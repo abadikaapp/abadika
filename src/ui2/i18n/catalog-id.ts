@@ -1310,6 +1310,7 @@ export const ID_CATALOG: Record<Ui2TranslationKey, string> = {
   "livingMap.mode.light": "Ringan",
   "livingMap.light.reducedMotion": "Mode Ringan dipilih karena pengurangan gerak aktif.",
   "livingMap.light.noWebgl": "Mode Ringan dipilih karena komputer ini tidak bisa menggambar peta bergerak.",
+  "livingMap.light.lost": "Mode Ringan dipilih karena grafis komputer diatur ulang. Kamu bisa memilih Bergerak lagi.",
   "livingMap.light.slow": "Mode Ringan dipilih karena peta bergerak berjalan lambat.",
   "livingMap.fit": "Tampilkan semua",
   "livingMap.newest": "Obrolan terbaru",

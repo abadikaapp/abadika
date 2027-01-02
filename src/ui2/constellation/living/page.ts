@@ -96,6 +96,9 @@ export function createLivingMapPage(deps: LivingMapPageDeps): LivingMapPageHandl
   }
 
   function paintToolbar(): void {
+    // Rebuilding must not drop the keyboard: focus goes back to the same control.
+    const focused = toolbar.contains(doc.activeElement) ? (doc.activeElement as HTMLElement) : null;
+    const onModes = focused?.dataset.ui2SegValue !== undefined;
     toolbar.replaceChildren();
     note.textContent = "";
     if (!engine) return;
@@ -114,9 +117,11 @@ export function createLivingMapPage(deps: LivingMapPageDeps): LivingMapPageHandl
     }
     const fit = createUi2Button(doc, { label: i18n.t("livingMap.fit"), variant: "secondary", onClick: () => engine?.fit() });
     toolbar.append(modes, fit);
+    if (focused) (onModes ? modes.querySelector<HTMLButtonElement>('[aria-checked="true"]') : fit)?.focus();
     const reason = engine.lightReason();
     if (reason === "reducedMotion") note.textContent = i18n.t("livingMap.light.reducedMotion");
     else if (reason === "noWebgl") note.textContent = i18n.t("livingMap.light.noWebgl");
+    else if (reason === "lost") note.textContent = i18n.t("livingMap.light.lost");
     else if (reason === "slow") note.textContent = i18n.t("livingMap.light.slow");
   }
 
@@ -148,6 +153,20 @@ export function createLivingMapPage(deps: LivingMapPageDeps): LivingMapPageHandl
     tip.style.top = `${y + 16}px`;
   }
 
+  /** One rule for where the card is; the style sheet follows it. */
+  function placeCard(): { right: number; bottom: number } {
+    const below = stage.clientWidth <= CARD_WIDTH * 2;
+    stage.dataset.card = below ? "bottom" : "side";
+    return below
+      ? { right: 0, bottom: Math.round(stage.clientHeight * 0.6) }
+      : { right: CARD_WIDTH + 24, bottom: 0 };
+  }
+
+  function keepClear(): void {
+    const { right, bottom } = placeCard();
+    if (cardNode >= 0) engine?.reveal(cardNode, right, bottom);
+  }
+
   function closeCard(): void {
     const had = cardNode >= 0;
     cardNode = -1;
@@ -172,8 +191,7 @@ export function createLivingMapPage(deps: LivingMapPageDeps): LivingMapPageHandl
     engine?.select(node);
     paintCard();
     // The card never covers the point that was chosen.
-    const wide = stage.clientWidth > CARD_WIDTH * 2;
-    engine?.reveal(node, wide ? CARD_WIDTH + 24 : 0, wide ? 0 : Math.round(stage.clientHeight * 0.6));
+    keepClear();
     if (focus) cardHost.querySelector<HTMLElement>("h2")?.focus({ preventScroll: true });
   }
 
@@ -263,6 +281,7 @@ export function createLivingMapPage(deps: LivingMapPageDeps): LivingMapPageHandl
       onHover: showTip,
       onSelect: (node) => openCard(node, false),
       onMode: () => paintToolbar(),
+      onResize: keepClear,
       ...(deps.createFull ? { createFull: deps.createFull } : {}),
       ...(deps.createLight ? { createLight: deps.createLight } : {}),
     });
