@@ -680,6 +680,94 @@ function isInsideAllowedTechnicalContext(source, pos) {
   return false;
 }
 
+const NON_PAGE_CSS_PREFIXES = [
+  "src/ui2/shell/",
+  "src/ui2/ui-kit/",
+  "src/ui2/security/",
+  "src/ui2/search/",
+];
+
+const SHELL_FRAME_CLASS_RX = /\.(?:ui2-shell-view(?:-wide)?|ui2-shell-main-column|ui2-shell-frame|ui2-wrap)\b/;
+const PAGE_CONTAINER_CLASS_RX =
+  /^\.ui2-[a-z0-9]+(?:-(?:root|page|view|reader|detail|prose|wrap|frame|container|workspace))?$/;
+const OUTER_FRAME_PROP_RX = /^(?:width|max-width|min-width|margin(?:-[a-z]+)*|padding(?:-[a-z]+)*)$/i;
+
+function isPageCssFile(relPath) {
+  return (
+    relPath.startsWith("src/ui2/") &&
+    relPath.endsWith(".css") &&
+    !NON_PAGE_CSS_PREFIXES.some((prefix) => relPath.startsWith(prefix))
+  );
+}
+
+function parseCssRules(clean, start = 0, end = clean.length, out = []) {
+  let i = start;
+  while (i < end) {
+    while (i < end && /\s/.test(clean[i])) i += 1;
+    if (i >= end) break;
+    const open = clean.indexOf("{", i);
+    if (open === -1 || open >= end) break;
+    const selector = clean.slice(i, open).trim();
+    let depth = 1;
+    let j = open + 1;
+    while (j < end && depth > 0) {
+      if (clean[j] === "{") depth += 1;
+      else if (clean[j] === "}") depth -= 1;
+      j += 1;
+    }
+    const bodyStart = open + 1;
+    const bodyEnd = depth === 0 ? j - 1 : end;
+    if (selector.startsWith("@")) {
+      if (/^@(?:media|supports|layer|container)\b/i.test(selector)) {
+        parseCssRules(clean, bodyStart, bodyEnd, out);
+      }
+    } else if (selector) {
+      out.push({ selector, body: clean.slice(bodyStart, bodyEnd), bodyStart });
+    }
+    i = j;
+  }
+  return out;
+}
+
+function stripPseudoAndAttrs(simpleSelector) {
+  return simpleSelector
+    .replace(/\[[^\]]*\]/g, "")
+    .replace(/:{1,2}[a-z-]+(?:\([^)]*\))?/gi, "")
+    .trim();
+}
+
+function isOuterPageFrameSelector(singleSelector) {
+  const trimmed = singleSelector.trim();
+  if (!trimmed) return false;
+  if (SHELL_FRAME_CLASS_RX.test(trimmed)) return true;
+  // Ignore descendant / child / sibling rules; only check rules targeting the container itself.
+  if (/[\s>+~]/.test(trimmed.replace(/\([^)]*\)/g, ""))) return false;
+  const base = stripPseudoAndAttrs(trimmed);
+  return PAGE_CONTAINER_CLASS_RX.test(base);
+}
+
+function checkPageFrameCss(relPath, clean, violations) {
+  if (!isPageCssFile(relPath)) return;
+  for (const rule of parseCssRules(clean)) {
+    const selectors = rule.selector.split(",").map((s) => s.trim()).filter(Boolean);
+    const matching = selectors.filter(isOuterPageFrameSelector);
+    if (matching.length === 0) continue;
+    for (const m of rule.body.matchAll(/(?:^|;)\s*([a-z-]+)\s*:\s*([^;]+)/gi)) {
+      const prop = m[1].trim().toLowerCase();
+      const value = m[2].trim();
+      if (!OUTER_FRAME_PROP_RX.test(prop)) continue;
+      if (prop === "min-width" && /^0(?:px|rem|em|%)?$/i.test(value)) continue;
+      const offset = rule.bodyStart + (m.index ?? 0) + m[0].indexOf(m[1]);
+      violations.push({
+        code: "MP_UI2_RULE_PAGE_FRAME",
+        file: relPath,
+        line: lineNumberAt(clean, offset),
+        detail: `Page CSS must not set outer "${prop}: ${value}" on "${matching.join(", ")}"; the shell owns the page frame.`,
+      });
+    }
+  }
+}
+
 function checkCssFile(relPath, content, violations) {
   const clean = stripCssComments(content);
   const isTokenCss = relPath.endsWith("src/ui2/ui-kit/tokens.css");
@@ -744,6 +832,9 @@ function checkCssFile(relPath, content, violations) {
       }
     }
   }
+
+  // Rule 6: WP51 part a — pages do not set their own outer width, margin or padding
+  checkPageFrameCss(relPath, clean, violations);
 }
 
 function checkTsFile(relPath, content, violations) {

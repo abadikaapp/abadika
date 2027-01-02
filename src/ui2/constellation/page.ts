@@ -118,7 +118,7 @@ export function createConstellationPage(deps: ConstellationPageDeps): Ui2PageHan
   let nodeToken = 0;
   // Persistent DOM sections so the map never tears down on repaints.
   const reviewBannerHost = doc.createElement("div");
-  reviewBannerHost.className = "ui2-constellation-prose";
+  reviewBannerHost.className = "ui2-constellation-review-banner";
   reviewBannerHost.hidden = true;
 
   const workspaceEl = doc.createElement("div");
@@ -179,7 +179,7 @@ export function createConstellationPage(deps: ConstellationPageDeps): Ui2PageHan
   workspaceEl.append(controlsBar, layoutEl);
 
   const reviewHost = doc.createElement("div");
-  reviewHost.className = "ui2-constellation-prose";
+  reviewHost.className = "ui2-constellation-review";
   reviewHost.hidden = true;
 
   root.append(reviewBannerHost, workspaceEl, reviewHost);

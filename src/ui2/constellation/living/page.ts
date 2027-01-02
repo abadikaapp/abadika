@@ -98,8 +98,12 @@ export function createLivingMapPage(deps: LivingMapPageDeps): LivingMapPageHandl
       event.stopPropagation();
     });
   }
+  const chrome = doc.createElement("div");
+  chrome.className = "ui2-living-chrome";
+  stateHost.className = "ui2-living-state";
+  chrome.append(head, note, stateHost);
   stage.append(tip, cardHost);
-  view.append(head, note, stateHost, stage, hint, live);
+  view.append(chrome, stage, hint, live);
   root.append(view);
 
   let alive = true;

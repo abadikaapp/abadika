@@ -1,25 +1,80 @@
 /* MP-R1-WP07 & MP-CONST-02: Constellation page: toolbar, List view, aside and review. Tokens only; no new colours or sizes. */
 .ui2-constellation-root {
-  display: flex;
-  flex-direction: column;
-  gap: var(--s2);
-  flex: 1 1 auto;
+  display: grid;
+  grid-template-columns: subgrid;
+  grid-template-rows: auto 1fr;
+  row-gap: var(--s2);
+  column-gap: 0;
   min-height: 0;
 }
 
-.ui2-constellation-prose {
-  max-width: var(--w-page);
+.ui2-constellation-root > * {
+  grid-column: 3;
+  min-width: 0;
 }
 
-.ui2-constellation-workspace {
-  display: flex;
-  flex-direction: column;
-  gap: var(--s2);
-  flex: 1 1 auto;
+.ui2-constellation-root:has(> .ui2-constellation-review-banner[hidden]) {
+  grid-template-rows: 1fr;
+  row-gap: 0;
+}
+
+.ui2-constellation-root > .ui2-constellation-review-banner:not([hidden]) {
+  grid-row: 1;
+}
+
+.ui2-constellation-root > .ui2-constellation-workspace:not([hidden]),
+.ui2-constellation-root > .ui2-constellation-review:not([hidden]) {
+  grid-row: 2;
+}
+
+.ui2-constellation-root:has(> .ui2-constellation-review-banner[hidden]) > .ui2-constellation-workspace:not([hidden]),
+.ui2-constellation-root:has(> .ui2-constellation-review-banner[hidden]) > .ui2-constellation-review:not([hidden]) {
+  grid-row: 1;
+}
+
+.ui2-constellation-root > .ui2-constellation-workspace {
+  grid-column: 1 / -1;
+  display: grid;
+  grid-template-columns: subgrid;
+  grid-template-rows: auto 1fr;
+  row-gap: var(--s2);
+  column-gap: 0;
   min-height: 0;
 }
 
-/* Slim, borderless toolbar directly above the map at full map width. */
+.ui2-constellation-workspace > .ui2-constellation-controls,
+.ui2-constellation-workspace > .ui2-constellation-layout {
+  grid-column: 3;
+  min-width: 0;
+}
+
+.ui2-constellation-workspace:has(> .ui2-constellation-controls[hidden]) {
+  grid-template-rows: 1fr;
+  row-gap: 0;
+}
+
+.ui2-constellation-workspace:has(> .ui2-constellation-controls[hidden]) > .ui2-constellation-layout {
+  grid-row: 1;
+}
+
+/* Only when the map view is active do the layout/stage/host pass the shell's
+   full-width subgrid down to .ui2-living-stage. */
+.ui2-constellation-root[data-view="map"] .ui2-constellation-workspace > .ui2-constellation-layout,
+.ui2-constellation-root[data-view="map"] .ui2-constellation-stage,
+.ui2-constellation-root[data-view="map"] .ui2-constellation-map-host {
+  grid-column: 1 / -1;
+  display: grid;
+  grid-template-columns: subgrid;
+  grid-template-rows: 1fr;
+  column-gap: 0;
+  min-height: 0;
+}
+
+.ui2-constellation-root[data-view="map"] .ui2-constellation-map-host {
+  grid-row: 1;
+}
+
+/* Slim, borderless toolbar directly above the map inside the shared frame. */
 .ui2-constellation-controls {
   display: flex;
   flex-direction: column;

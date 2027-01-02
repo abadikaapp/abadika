@@ -174,3 +174,53 @@ test("UI2 rules linter allows internal tokens, i18n keys, DOM helpers, and equal
 
   assert.equal(result.ok, true, JSON.stringify(result.violations, null, 2));
 });
+
+test("WP51 part a: linter rejects outer width, margin or padding set in page CSS", () => {
+  const bad = verifyUiRules({
+    checkParity: false,
+    files: [
+      {
+        path: "src/ui2/settings/settings.css",
+        content: ".ui2-set { max-width: var(--w-narrow); }",
+      },
+      {
+        path: "src/ui2/chats/chats.css",
+        content: ".ui2-chats-reader { width: 100%; margin: var(--s0) auto; }",
+      },
+      {
+        path: "src/ui2/memory/memory.css",
+        content: "@media (max-width: 780px) { .ui2-mem-detail { padding: var(--s4); } }",
+      },
+      {
+        path: "src/ui2/constellation/constellation.css",
+        content: ".ui2-shell-view-wide { padding: var(--s3); }",
+      },
+    ],
+  });
+  assert.equal(bad.ok, false);
+  const frameViolations = bad.violations.filter((v) => v.code === "MP_UI2_RULE_PAGE_FRAME");
+  assert.equal(frameViolations.length, 5, JSON.stringify(frameViolations, null, 2));
+
+  const ok = verifyUiRules({
+    checkParity: false,
+    files: [
+      {
+        path: "src/ui2/shell/shell.css",
+        content: ".ui2-shell-view { max-width: var(--w-page); margin: 0 auto; padding: var(--s6) var(--s5); }",
+      },
+      {
+        path: "src/ui2/memory/memory.css",
+        content: ".ui2-mem-detail { display: flex; flex-direction: column; } .ui2-mem-detail .ui2-constellation-summary { max-width: var(--w-narrow); }",
+      },
+      {
+        path: "src/ui2/constellation/living/living.css",
+        content: ".ui2-living, .ui2-living-view { display: flex; min-width: 0; min-height: 0; }",
+      },
+      {
+        path: "src/ui2/security/gate.css",
+        content: ".ui2-gate { padding: var(--s5); }",
+      },
+    ],
+  });
+  assert.equal(ok.ok, true, JSON.stringify(ok.violations, null, 2));
+});

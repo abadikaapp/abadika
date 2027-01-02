@@ -1,9 +1,5 @@
 /* MP-UI2-10: Settings page and Back up dialog. Layout only, tokens only. */
 
-.ui2-set {
-  max-width: var(--w-narrow);
-}
-
 .ui2-set [data-ui2-status="settings"]:empty {
   display: none;
 }
