@@ -377,3 +377,39 @@ test("Indonesian copy, and the shell mounts /sources", async () => {
   assert.deepEqual(seen, ["list_document_roots"]);
   shell.destroy();
 });
+
+test("WP50a fault: leaving and reopening Sources keeps engine status (ready, indexing, paused, failed, off)", async () => {
+  const dom = new JSDOM('<!doctype html><body><div id="root"></div></body>', { pretendToBeVisual: true });
+  const doc = dom.window.document;
+  Object.assign(globalThis, { document: doc, window: dom.window });
+  const roots: Root[] = [
+    root(1, "Papers", "approved"),
+    root(2, "Notes", "approved"),
+    root(3, "ArchiveBox", "approved"),
+    root(4, "LockedFolder", "approved"),
+  ];
+  const statuses = [
+    { root_id: ID(1), state: "ready", indexed_files: 12, skipped_files: 2, finished_at_ms: 1767264000000, watch_state: "checking" },
+    { root_id: ID(2), state: "indexing", indexed_files: 0, skipped_files: 0, finished_at_ms: null, watch_state: "off" },
+    { root_id: ID(3), state: "failed", indexed_files: 4, skipped_files: 1, finished_at_ms: 1767263000000, watch_state: "off" },
+    { root_id: ID(4), state: "ready", indexed_files: 7, skipped_files: 0, finished_at_ms: 1767262000000, watch_state: "paused" },
+  ];
+  const i18n = createI18nController({ initialLocale: "en", storage: { getItem: () => null, setItem: () => {} } });
+  const invoke: Invoke = async <T>(command: string) => {
+    if (command === "list_document_roots") return roots.map((r) => ({ ...r })) as T;
+    if (command === "list_document_root_statuses") return statuses.map((s) => ({ ...s })) as T;
+    throw new Error(`unexpected ${command}`);
+  };
+  const page = createSourcesPage({ doc, i18n, invoke });
+  doc.getElementById("root")!.append(page.element);
+  for (let i = 0; i < 12; i += 1) await new Promise((resolve) => setTimeout(resolve, 0));
+  const text = page.element.textContent ?? "";
+  // Must NOT forget the engine status on reopen:
+  assert.doesNotMatch(text, /Index status not known yet/);
+  assert.match(text, /Papers.*Ready · 12 files/s);
+  assert.match(text, /Notes.*Indexing…/s);
+  assert.match(text, /ArchiveBox.*Needs attention/s);
+  assert.match(text, /LockedFolder.*Paused/s);
+  assertNoRaw(doc.body.innerHTML);
+  page.destroy();
+});
