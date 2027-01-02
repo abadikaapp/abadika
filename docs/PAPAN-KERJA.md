@@ -5,7 +5,7 @@ Satu halaman untuk memantau semua paket kerja (WP). Terakhir diperbarui: **2 Jan
 
 | ✅ Selesai | 🔵 Dikerjakan | 🟢 Siap mulai | 🟣 Menunggu kamu | ⚪ Belum bisa mulai | Total |
 | :---: | :---: | :---: | :---: | :---: | :---: |
-| 13 | 2 | 5 | 1 | 19 | 40 |
+| 13 | 3 | 3 | 1 | 21 | 41 |
 
 **Selesai** berarti sudah masuk `dev` (satu di antaranya ditutup karena dilebur). Yang selesai tetapi
 belum dirilis: WP43. Petanya belum terlihat di aplikasi sampai WP44 selesai.
@@ -39,41 +39,42 @@ Tanda \* berarti perkiraan kasar, karena rincian ketat paketnya belum ditulis.
 | # | Paket | Hasilnya buat kamu | Rumit | Status | Menunggu |
 | :---: | --- | --- | :---: | --- | --- |
 | 1 | [WP43](implementation-plan/2027-01-01-briefs-living-constellation.md#wp43-every-chat-on-a-living-map) | Semua chat jadi titik di peta yang bergerak | 8 | ✅ Masuk `dev` | |
-| 2 | [WP44](implementation-plan/2027-01-01-briefs-living-constellation.md#wp44-gravity-dead-stars-and-lines) | Topik punya gravitasi, keputusan lama jadi bintang mati, garis punya arti | 8 | 🔵 Dikerjakan (Sonnet 5.6) | |
-| 3 | [WP46](implementation-plan/2027-01-01-briefs-living-constellation.md#wp46-looks) | Tampilan bisa diubah total, juga oleh AI | 9 | ⚪ | WP44 |
+| 2 | [WP44](implementation-plan/2027-01-01-briefs-living-constellation.md#wp44-gravity-dead-stars-and-lines) | Topik punya gravitasi, keputusan lama jadi bintang mati, garis punya arti | 8 | 🔵 Dikerjakan (Gemini 4 Helium, lanjutan dari Sonnet 5.6) | |
+| 3 | [WP51](implementation-plan/2026-12-31-work-packages-wp11-wp35.md#wp51-one-memory-page) | Arsip, peta, dan catatan jadi satu halaman Memori dengan tiga tab | 5 | ⚪ | WP44 |
+| 4 | [WP46](implementation-plan/2027-01-01-briefs-living-constellation.md#wp46-looks) | Tampilan bisa diubah total, juga oleh AI | 9 | ⚪ | WP44 |
 
 ### Penting, jalan di samping sprint
 
 | # | Paket | Hasilnya buat kamu | Rumit | Status | Menunggu |
 | :---: | --- | --- | :---: | --- | --- |
-| 4 | [WP45](implementation-plan/2027-01-01-briefs-living-constellation.md#wp45-an-ai-knows-the-context) | AI langsung tahu konteksmu, termasuk chat kemarin | 7 | 🔵 Dikerjakan (Gemini 4 Helium) | |
-| 5 | [WP21](implementation-plan/2027-01-01-briefs-living-constellation.md#wp21-second-part-the-write-adr) | Aturan tentang apa saja yang boleh ditulis AI | 4 | 🟣 Kamu | Tes di atas |
-| 6 | [WP48](implementation-plan/2027-01-01-briefs-living-constellation.md#wp48-notes-while-you-talk) | Catatan terkurasi sendiri selagi kamu mengobrol | 9 | ⚪ | WP45, aturan dari WP21 |
-| 7 | [WP22](implementation-plan/2027-01-01-briefs-living-constellation.md#wp22-claude-and-gemini-on-the-web-can-write-notes) | Claude dan Gemini web bisa menyimpan catatan | 8 | ⚪ | WP48, tes WP21 lulus |
-| 8 | [WP23](implementation-plan/2027-01-01-briefs-living-constellation.md#wp23-proof-in-the-real-web-apps) | Bukti bahwa itu jalan di aplikasi web aslinya | 4 | ⚪ | WP22 |
-| 9 | [WP19](implementation-plan/2027-01-01-briefs-living-constellation.md#wp19-sessions-from-claude-code-codex-and-antigravity-by-themselves) | Sesi Claude Code, Codex, dan Antigravity masuk otomatis | 10 | 🟢 Siap (rancangan sudah disetujui) | |
-| 10 | [WP50](implementation-plan/2026-12-31-work-packages-wp11-wp35.md#wp50-long-work-keeps-its-status) | Status indeks, backup, dan impor tidak hilang saat pindah halaman | 5 | 🟢 Siap (antre setelah WP45) | |
-| 11 | [WP36](implementation-plan/2026-12-31-work-packages-wp11-wp35.md#wp36-large-folders) | Folder besar bisa diindeks | 6 | ⚪ | WP50 bagian Sources |
+| 5 | [WP45](implementation-plan/2027-01-01-briefs-living-constellation.md#wp45-an-ai-knows-the-context) | AI langsung tahu konteksmu, termasuk chat kemarin | 7 | 🔵 Dikerjakan (Gemini 4 Helium) | |
+| 6 | [WP21](implementation-plan/2027-01-01-briefs-living-constellation.md#wp21-second-part-the-write-adr) | Aturan tentang apa saja yang boleh ditulis AI | 4 | 🟣 Kamu | Tes di atas |
+| 7 | [WP48](implementation-plan/2027-01-01-briefs-living-constellation.md#wp48-notes-while-you-talk) | Catatan terkurasi sendiri selagi kamu mengobrol | 9 | ⚪ | WP45, aturan dari WP21 |
+| 8 | [WP22](implementation-plan/2027-01-01-briefs-living-constellation.md#wp22-claude-and-gemini-on-the-web-can-write-notes) | Claude dan Gemini web bisa menyimpan catatan | 8 | ⚪ | WP48, tes WP21 lulus |
+| 9 | [WP23](implementation-plan/2027-01-01-briefs-living-constellation.md#wp23-proof-in-the-real-web-apps) | Bukti bahwa itu jalan di aplikasi web aslinya | 4 | ⚪ | WP22 |
+| 10 | [WP19](implementation-plan/2027-01-01-briefs-living-constellation.md#wp19-sessions-from-claude-code-codex-and-antigravity-by-themselves) | Sesi Claude Code, Codex, dan Antigravity masuk otomatis | 10 | 🟢 Siap (rancangan sudah disetujui) | |
+| 11 | [WP50](implementation-plan/2026-12-31-work-packages-wp11-wp35.md#wp50-long-work-keeps-its-status) | Status indeks, backup, dan impor tidak hilang saat pindah halaman | 5 | 🔵 Dikerjakan (Gemini 4 Helium) | |
+| 12 | [WP36](implementation-plan/2026-12-31-work-packages-wp11-wp35.md#wp36-large-folders) | Folder besar bisa diindeks | 6 | ⚪ | WP50 bagian Sources |
 
 ### Berikutnya
 
 | # | Paket | Hasilnya buat kamu | Rumit | Status | Menunggu |
 | :---: | --- | --- | :---: | --- | --- |
-| 12 | [WP37](implementation-plan/2026-12-31-work-packages-wp11-wp35.md#wp37-one-click-connect-for-local-ai-apps) | Sambungkan AI lokal beserta skill-nya, satu klik | 6 | 🟢 Siap | |
-| 13 | [WP47](implementation-plan/2027-01-01-briefs-living-constellation.md#wp47-live-ai-activity) | Titik menyala saat AI membacanya | 5 | ⚪ | WP44 |
-| 14 | [WP38](implementation-plan/2026-12-31-work-packages-wp11-wp35.md#wp38-connection-guide-in-the-app) | Panduan menyambungkan AI di dalam aplikasi | 4 | ⚪ | WP37 |
-| 15 | [WP49](implementation-plan/2027-01-01-briefs-living-constellation.md#wp49-files-on-the-map-and-as-evidence) | File dari folder ikut tampil di peta | 7 | ⚪ | WP36, WP44, WP48 |
-| 16 | [WP26](implementation-plan/2026-12-31-work-packages-wp11-wp35.md#4-where-the-detail-lives) | Data yang dihapus tidak kembali lewat backup | 7\* | ⚪ | Rincian dari perencana |
-| 17 | [WP41](implementation-plan/2026-12-31-work-packages-wp11-wp35.md#wp41-detailed-search-in-archive) | Pencarian rinci di Archive | 6 | 🟢 Siap | |
-| 18 | [WP42](implementation-plan/2026-12-31-work-packages-wp11-wp35.md#wp42-map-name-and-colours) | Ganti nama Constellation dan palet warna aplikasi | 3 | 🟢 Siap | |
+| 13 | [WP37](implementation-plan/2026-12-31-work-packages-wp11-wp35.md#wp37-one-click-connect-for-local-ai-apps) | Sambungkan AI lokal beserta skill-nya, satu klik | 6 | 🟢 Siap | |
+| 14 | [WP47](implementation-plan/2027-01-01-briefs-living-constellation.md#wp47-live-ai-activity) | Titik menyala saat AI membacanya | 5 | ⚪ | WP44 |
+| 15 | [WP38](implementation-plan/2026-12-31-work-packages-wp11-wp35.md#wp38-connection-guide-in-the-app) | Panduan menyambungkan AI di dalam aplikasi | 4 | ⚪ | WP37 |
+| 16 | [WP49](implementation-plan/2027-01-01-briefs-living-constellation.md#wp49-files-on-the-map-and-as-evidence) | File dari folder ikut tampil di peta | 7 | ⚪ | WP36, WP44, WP48 |
+| 17 | [WP26](implementation-plan/2026-12-31-work-packages-wp11-wp35.md#4-where-the-detail-lives) | Data yang dihapus tidak kembali lewat backup | 7\* | ⚪ | Rincian dari perencana |
+| 18 | [WP41](implementation-plan/2026-12-31-work-packages-wp11-wp35.md#wp41-detailed-search-in-archive) | Pencarian rinci di Archive | 6 | ⚪ | WP51 |
+| 19 | [WP42](implementation-plan/2026-12-31-work-packages-wp11-wp35.md#wp42-map-name-and-colours) | Ganti nama Constellation dan palet warna aplikasi | 3 | 🟢 Siap | |
 
 ### Nanti
 
 | # | Paket | Hasilnya buat kamu | Rumit | Status | Menunggu |
 | :---: | --- | --- | :---: | --- | --- |
-| 19 | WP18, lalu WP20 | Lanjutkan chat lama di agen lokal, lalu di web | WP18: 4\*, WP20: 6\* | ⚪ | Rincian dari perencana |
-| 20 | WP27, WP28, WP29, WP30 | Workstation, sebagai tambahan opsional di dalam Abadika | WP27: 8\*, WP28: 7\*, WP29: 7\*, WP30: 5\* | ⚪ | WP19, WP23, WP26 |
-| 21 | WP32, WP33, WP34, WP35 | Catatan lama dan baru, skill bersama, pencarian yang paham maksud, kurasi berkala | WP32: 7\*, WP33: 6\*, WP34: 8\*, WP35: 7\* | ⚪ | WP30 |
+| 20 | WP18, lalu WP20 | Lanjutkan chat lama di agen lokal, lalu di web | WP18: 4\*, WP20: 6\* | ⚪ | Rincian dari perencana |
+| 21 | WP27, WP28, WP29, WP30 | Workstation, sebagai tambahan opsional di dalam Abadika | WP27: 8\*, WP28: 7\*, WP29: 7\*, WP30: 5\* | ⚪ | WP19, WP23, WP26 |
+| 22 | WP32, WP33, WP34, WP35 | Catatan lama dan baru, skill bersama, pencarian yang paham maksud, kurasi berkala | WP32: 7\*, WP33: 6\*, WP34: 8\*, WP35: 7\* | ⚪ | WP30 |
 
 ## Apa yang bisa jalan bareng
 
@@ -81,24 +82,25 @@ Paling banyak **lima agen sekaligus**. Satu jalur dikerjakan satu agen; antarjal
 
 | Jalur | Sekarang | Setelah itu |
 | --- | --- | --- |
-| **A. Peta** (utama) | WP44 | WP46 → WP47 |
+| **A. Peta** (utama) | WP44 | WP51 → WP46 → WP47 |
 | **B. Konteks dan tulisan** | WP45 | WP48 → WP22 → WP23 |
 | **C. Koneksi dan pengaturan** | WP37 | WP38, lalu WP42 |
 | **D. Folder** | WP50 | WP36 → WP49 |
 | **E. Sesi agen** | WP19 | WP41 |
 
-WP41 dan WP42 juga sudah siap, tetapi menunggu giliran di jalurnya. Kalau agennya kurang dari lima, urutannya: WP44, WP45, WP19, WP50, WP37.
+WP42 juga sudah siap, tetapi menunggu giliran di jalurnya. Kalau agennya kurang dari lima, urutannya: WP44, WP45, WP19, WP50, WP37.
 
 ## Laporanmu dan paketnya
 
 | Yang kamu laporkan | Ditangani di | Status |
 | --- | --- | --- |
-| Status indeks hilang setelah pindah halaman | WP50 | 🟢 Siap |
+| Status indeks hilang setelah pindah halaman | WP50 | 🔵 Dikerjakan |
 | Folder besar tidak bisa diindeks | WP36 | ⚪ |
 | Menyambungkan AI lokal terlalu ribet | WP37 | 🟢 Siap |
 | Tidak ada panduan menyambungkan | WP38 | ⚪ |
 | Tidak mau pasang Tailscale, bentrok dengan WARP | WP39, WP40 | ✅ Versi 1.0.1. Tailscale tidak perlu dipasang; WARP masih bisa memblokir, sekarang ada peringatannya |
-| Pencarian Archive kurang rinci | WP41 | 🟢 Siap |
+| Pencarian Archive kurang rinci | WP41 | ⚪ |
+| Arsip, Constellation, dan Memori sebenarnya satu hal | WP51 | ⚪ |
 | Nama Constellation dan warna tidak bisa diganti | WP42 | 🟢 Siap |
 
 ## Sudah selesai
