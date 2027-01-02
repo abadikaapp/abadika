@@ -11,6 +11,8 @@ export interface BackupDialogDeps {
   /** Where the dialog's backdrop lives (inside the page, so shell styles apply). */
   host: HTMLElement;
   now: () => Date;
+  /** The backup started; the page can refresh engine status and begin polling. */
+  onStarted?(): void;
   /** The backup finished; `name` is the new folder's name, never its path. */
   onSaved(name: string): void;
   /** The backup failed after the dialog was closed; the page shows the sentence. */
@@ -164,7 +166,9 @@ export function createBackupDialog(deps: BackupDialogDeps): BackupDialogHandle {
     paint();
     focus("backup-close");
     try {
-      await invoke("create_vault_online_backup", { destination, generation });
+      const request = invoke("create_vault_online_backup", { destination, generation });
+      deps.onStarted?.();
+      await request;
       if (!alive) return;
       step = 1;
       folder.clear();

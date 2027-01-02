@@ -149,4 +149,17 @@
   --map-hot: #e8743b;
   --map-glow: #ffdcaa61;
   --map-glow-edge: #ffdcaa00;
+  --map-dead: #8d6f73;
+  --map-sun-core: #ffffff;
+  --map-continues: #8cb8ff;
+  --map-supports: #85d49e;
+  --map-conflicts: #f2615c;
+  --map-hue-0: #ffd9a0;
+  --map-hue-1: #9fc3ff;
+  --map-hue-2: #ffb3a1;
+  --map-hue-3: #b9e3c6;
+  --map-hue-4: #d9c0ff;
+  --map-hue-5: #ffe58f;
+  --map-hue-6: #9fe3e6;
+  --map-hue-7: #f6b6d2;
 }

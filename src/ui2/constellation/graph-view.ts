@@ -6,8 +6,7 @@ import {
   createUi2ListRow,
 } from "../ui-kit/index.js";
 import { kindLabel, relLabel, statusLabel } from "./labels.js";
-import type { LayoutNode, MapLayout } from "./map/layout.js";
-import type { FocusTarget, VisibilityState } from "./map/visibility.js";
+import type { FocusTarget, ListModel, ListNode, ListSelection } from "./list-model.js";
 
 /** Decision 8: page the accessible list 100 rows at a time. */
 export const LIST_PAGE_SIZE = 100;
@@ -15,15 +14,15 @@ export const LIST_PAGE_SIZE = 100;
 export interface ListViewDeps {
   doc: Document;
   i18n: Ui2I18nController;
-  onSelect(node: LayoutNode, opener: HTMLElement): void;
+  onSelect(node: ListNode, opener: HTMLElement): void;
   onExitFocus(): void;
 }
 
 export interface ListView {
   readonly element: HTMLElement;
   update(params: {
-    layout: MapLayout;
-    visibility: VisibilityState;
+    layout: ListModel;
+    visibility: ListSelection;
     focus: FocusTarget | null;
     selectedKey: string | null;
     filterSignature: string;
@@ -63,13 +62,13 @@ export function createListView(deps: ListViewDeps): ListView {
 
   let page = 1;
   let lastFilterSig = "";
-  let currentLayout: MapLayout | null = null;
-  let currentVisibility: VisibilityState | null = null;
+  let currentLayout: ListModel | null = null;
+  let currentVisibility: ListSelection | null = null;
   let currentFocus: FocusTarget | null = null;
   let currentSelectedKey: string | null = null;
   const rows = new Map<string, HTMLElement>();
 
-  function buildRow(node: LayoutNode): HTMLElement {
+  function buildRow(node: ListNode): HTMLElement {
     const row = createUi2ListRow(doc, {
       title: node.title,
       meta: i18n.t("constellation.item.meta", {
@@ -87,8 +86,8 @@ export function createListView(deps: ListViewDeps): ListView {
   }
 
   function renderFocusList(
-    layout: MapLayout,
-    vis: VisibilityState,
+    layout: ListModel,
+    vis: ListSelection,
   ): void {
     const rootNode = layout.nodes[vis.focusRootIndex];
     const totalShown = vis.listMatchedIndices.length;
@@ -101,8 +100,8 @@ export function createListView(deps: ListViewDeps): ListView {
     body.append(rootHeading, rootCard);
 
     const allowedSet = new Set(vis.listMatchedIndices);
-    const directGroups = new Map<string, LayoutNode[]>();
-    const secondStep: LayoutNode[] = [];
+    const directGroups = new Map<string, ListNode[]>();
+    const secondStep: ListNode[] = [];
 
     for (const [nodeIdx, info] of vis.focusNeighbors.entries()) {
       if (!allowedSet.has(nodeIdx)) continue;

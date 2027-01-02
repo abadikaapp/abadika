@@ -20,6 +20,7 @@ import { asMigrationStatus, type MigrationStatus } from "./migration.js";
 import { createMigrationDialog } from "./migration-dialog.js";
 import { createPasswordDialog } from "./password-dialog.js";
 import {
+  asBackupStatus,
   asHelperStatus,
   asIndexStats,
   asListenerStatus,
@@ -30,6 +31,8 @@ import {
   asLockWithWindows,
   asStorageUse,
   asVaultMode,
+  backupErrorKey,
+  type BackupStatus,
   type HelperStatus,
   type IndexStats,
   type ListenerStatus,
@@ -47,6 +50,7 @@ type Loaded<T> = { state: "loading" } | { state: "ready"; value: T } | { state: 
 
 const LOCALES = ["en", "id"] as const;
 const SEARCH_POLL_MS = 1500;
+const BACKUP_POLL_MS = 1500;
 
 /** Legacy (unencrypted) vaults upgrade by themselves; only encrypted ones need the owner. */
 type MigrationView = MigrationStatus | { kind: "notNeeded" };
@@ -69,11 +73,13 @@ export function createSettingsPage(deps: SettingsPageDeps): Ui2PageHandle {
   let lockWithWindows: Loaded<boolean> = { state: "loading" };
   let idleMinutes: Loaded<IdleMinutes> = { state: "loading" };
   let autostart: Loaded<boolean> = { state: "loading" };
+  let backupStatus: Loaded<BackupStatus> = { state: "loading" };
   let rebuilding = false;
   let clearing = false;
-  let notice: { kind: "ok" | "warn"; text: () => string } | null = null;
+  let notice: { kind: "ok" | "warn"; text: () => string; backup?: boolean } | null = null;
   let techOpen = false;
   let searchTimer: ReturnType<typeof setTimeout> | undefined;
+  let backupTimer: ReturnType<typeof setTimeout> | undefined;
   let rebuildConfirm: Ui2InlineConfirmHandle | null = null;
   let recoveryConfirm: Ui2InlineConfirmHandle | null = null;
 
@@ -81,6 +87,7 @@ export function createSettingsPage(deps: SettingsPageDeps): Ui2PageHandle {
   root.className = "ui2-stack ui2-set";
   root.dataset.ui2Page = "settings";
   const status = doc.createElement("div");
+  status.className = "ui2-stack";
   status.dataset.ui2Status = "settings";
   status.setAttribute("role", "status");
   status.setAttribute("aria-live", "polite");
@@ -94,8 +101,15 @@ export function createSettingsPage(deps: SettingsPageDeps): Ui2PageHandle {
     invoke,
     host: root,
     now,
-    onSaved: (name) => { setNotice("ok", () => i18n.t("set.bk.saved", { name })); },
-    onFailedClosed: (key) => { setNotice("warn", () => i18n.t(key)); },
+    onStarted: () => { void refreshBackupStatus(); },
+    onSaved: (name) => {
+      setNotice("ok", () => i18n.t("set.bk.saved", { name }), true);
+      void refreshBackupStatus();
+    },
+    onFailedClosed: (key) => {
+      setNotice("warn", () => i18n.t(key), true);
+      void refreshBackupStatus();
+    },
   });
 
   const upgrade = createMigrationDialog({
@@ -124,15 +138,34 @@ export function createSettingsPage(deps: SettingsPageDeps): Ui2PageHandle {
     onFailedClosed: (key) => { setNotice("warn", () => i18n.t(key)); },
   });
 
-  function setNotice(kind: "ok" | "warn", text: () => string): void {
+  function setNotice(kind: "ok" | "warn", text: () => string, backup = false): void {
     if (!alive) return;
-    notice = { kind, text };
+    notice = { kind, text, backup };
     paintStatus();
   }
 
   function paintStatus(): void {
     status.replaceChildren();
-    if (!notice) return;
+    const outcome = backupStatus.state === "ready" && (backupStatus.value.state === "succeeded" || backupStatus.value.state === "failed")
+      ? backupStatus.value
+      : null;
+    if (outcome) {
+      const seq = outcome.seq;
+      const isOk = outcome.state === "succeeded";
+      const title = isOk
+        ? i18n.t("set.bk.saved", { name: outcome.name })
+        : i18n.t(backupErrorKey(outcome.errorCode));
+      const banner = createUi2Banner(doc, {
+        tone: isOk ? "ok" : "warn",
+        title,
+        message: "",
+        actionLabel: i18n.t("action.dismiss"),
+        onAction: () => { void dismissBackupStatus(seq); },
+      });
+      banner.querySelector(".ui2-banner-text")?.remove();
+      status.append(banner);
+    }
+    if (!notice || (outcome && notice.backup)) return;
     const banner = createUi2Banner(doc, { tone: notice.kind, title: notice.text(), message: "" });
     banner.querySelector(".ui2-banner-text")?.remove();
     status.append(banner);
@@ -372,9 +405,10 @@ export function createSettingsPage(deps: SettingsPageDeps): Ui2PageHandle {
     else { encTag = createUi2Tag(doc, { label: i18n.t("set.off") }); encText = i18n.t("set.encV"); }
     encTag.dataset.ui2Control = "encryption";
 
+    const backupRunning = isBackupRunning();
     const backupButton = control(createUi2Button(doc, {
-      label: i18n.t("set.backupBtn"),
-      disabled: !encrypted,
+      label: i18n.t(backupRunning ? "set.backupBusy" : "set.backupBtn"),
+      disabled: !encrypted || backupRunning,
       onClick: () => backup.open(backupButton),
     }), "backup");
     const restoreButton = control(createUi2Button(doc, { label: i18n.t("set.restoreBtn"), disabled: true }), "restore");
@@ -393,7 +427,9 @@ export function createSettingsPage(deps: SettingsPageDeps): Ui2PageHandle {
       { title: i18n.t("set.enc"), description: encText, control: encTag },
       {
         title: i18n.t("set.backup"),
-        description: vault.state === "loading" ? i18n.t("set.checking") : encrypted ? i18n.t("set.backupOnV") : i18n.t("set.backupV"),
+        description: backupRunning
+          ? i18n.t("set.bk.working")
+          : vault.state === "loading" ? i18n.t("set.checking") : encrypted ? i18n.t("set.backupOnV") : i18n.t("set.backupV"),
         control: backupButton,
       },
       { title: i18n.t("set.restore"), description: i18n.t("set.restoreV"), control: restoreButton },
@@ -602,7 +638,7 @@ export function createSettingsPage(deps: SettingsPageDeps): Ui2PageHandle {
   }
 
   async function refresh(): Promise<void> {
-    const [nextVault, nextStats, nextListener, nextHelper, nextMigration, nextAutoLock, nextAutostart] = await Promise.all([
+    const [nextVault, nextStats, nextListener, nextHelper, nextMigration, nextAutoLock, nextAutostart, nextBackup] = await Promise.all([
       load("get_security_status", asVaultMode),
       load("get_archive_index_stats", asIndexStats),
       load("get_local_mcp_status", asListenerStatus),
@@ -610,6 +646,7 @@ export function createSettingsPage(deps: SettingsPageDeps): Ui2PageHandle {
       load("get_vault_state_migration_status", asMigrationStatus),
       load("get_auto_lock_settings", (value) => value),
       load("get_autostart", asAutostart),
+      load("get_vault_backup_status", asBackupStatus),
     ]);
     if (!alive) return;
     vault = nextVault;
@@ -618,13 +655,59 @@ export function createSettingsPage(deps: SettingsPageDeps): Ui2PageHandle {
     lockWithWindows = pick(nextAutoLock, asLockWithWindows);
     idleMinutes = pick(nextAutoLock, asIdleMinutes);
     autostart = nextAutostart;
+    backupStatus = nextBackup;
     listener = nextListener;
     helper = nextHelper;
     paint();
     followSearchUpdate();
+    followBackupStatus();
     // Adding up a large archive can take a moment, so the rest does not wait for it.
     storage = await load("get_storage_use", asStorageUse);
     if (alive) paint();
+  }
+
+  function isBackupRunning(): boolean {
+    return (backupStatus.state === "ready" && backupStatus.value.state === "running") || backup.isBusy();
+  }
+
+  async function refreshBackupStatus(): Promise<void> {
+    const wasRunning = isBackupRunning();
+    const next = await load("get_vault_backup_status", asBackupStatus);
+    if (!alive) return;
+    if (next.state === "ready" || !wasRunning) backupStatus = next;
+    paint();
+    followBackupStatus();
+  }
+
+  async function dismissBackupStatus(seq: number): Promise<void> {
+    if (notice?.backup) notice = null;
+    try {
+      const next = asBackupStatus(await invoke<unknown>("acknowledge_vault_backup_status", { seq }));
+      if (!alive) return;
+      if (next) backupStatus = { state: "ready", value: next };
+    } catch {
+      if (!alive) return;
+      // Keep the current engine status visible if acknowledging failed.
+    }
+    paint();
+    refocus("backup");
+  }
+
+  function followBackupStatus(): void {
+    clearTimeout(backupTimer);
+    if (!alive || !isBackupRunning()) return;
+    backupTimer = setTimeout(() => {
+      const wasRunning = isBackupRunning();
+      void load("get_vault_backup_status", asBackupStatus).then((next) => {
+        if (!alive) return;
+        const before = backupStatus.state === "ready" ? JSON.stringify(backupStatus.value) : backupStatus.state;
+        // Keep the last known status across transient read failures while running.
+        if (next.state === "ready" || !wasRunning) backupStatus = next;
+        const after = backupStatus.state === "ready" ? JSON.stringify(backupStatus.value) : backupStatus.state;
+        if (before !== after || wasRunning !== isBackupRunning()) paint();
+        followBackupStatus();
+      });
+    }, BACKUP_POLL_MS);
   }
 
   async function clearCache(): Promise<void> {
@@ -709,6 +792,7 @@ export function createSettingsPage(deps: SettingsPageDeps): Ui2PageHandle {
       if (!alive) return;
       alive = false;
       clearTimeout(searchTimer);
+      clearTimeout(backupTimer);
       unsubscribeLocale();
       unsubscribePreferences();
       backup.destroy();

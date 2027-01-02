@@ -8,7 +8,7 @@ const SHORT_LIST = 8;
 export interface TopicChipsOptions {
   doc: Document;
   i18n: Ui2I18nController;
-  topics: readonly GraphTopic[];
+  topics: readonly Pick<GraphTopic, "slug" | "name">[];
   /** Slug of the chosen topic, or null for all. */
   active: string | null;
   expanded: boolean;

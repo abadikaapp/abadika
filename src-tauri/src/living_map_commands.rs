@@ -1,12 +1,13 @@
 //! MP-WP43 owner command for the living Constellation map.
 //!
 //! Desktop only, never exposed over MCP. One read returns every visible chat as
-//! compact columns (id, title, app, date, date source, private flag): no message
-//! text, no source ids. It is refused while locked, forgotten chats are excluded
+//! compact columns (id, title, app, date, date source, private flag, and from
+//! the curated notes its topic and state), the topics and the lines between
+//! points: no message text, no note text, no source ids. It is refused while locked, forgotten chats are excluded
 //! by the query, and the answer is dropped if Lock happened while it was read.
 use crate::{gated_blocking, legacy_archive, vaulted_blocking, AppState};
 use abadika_archive::{parse_rfc3339, ConversationSummary};
-use abadika_index::vault_archive::{LivingMap, LIVING_MAP_MAX_CHATS};
+use abadika_index::vault_archive::{LivingCard, LivingMap, LIVING_MAP_MAX_CHATS};
 use tauri::State;
 
 #[tauri::command]
@@ -19,6 +20,33 @@ pub(super) async fn read_living_map(state: State<'_, AppState>) -> Result<Living
     let store = legacy_archive(&state)?;
     let chats = gated_blocking(&state, move || store.list("")).await?;
     Ok(legacy_map(chats))
+}
+
+/// The notes behind one chat's card. Refused while locked, and for a forgotten
+/// chat. An unmigrated install has no curated notes.
+#[tauri::command]
+pub(super) async fn read_living_card(
+    state: State<'_, AppState>,
+    id: String,
+) -> Result<LivingCard, String> {
+    Ok(
+        vaulted_blocking(&state, move |vault| vault.living_chat_card(&id))
+            .await?
+            .unwrap_or_default(),
+    )
+}
+
+/// The card of one topic, named by the key `read_living_map` gave.
+#[tauri::command]
+pub(super) async fn read_living_topic(
+    state: State<'_, AppState>,
+    topic: String,
+) -> Result<LivingCard, String> {
+    Ok(
+        vaulted_blocking(&state, move |vault| vault.living_topic_card(&topic))
+            .await?
+            .unwrap_or_default(),
+    )
 }
 
 fn legacy_map(chats: Vec<ConversationSummary>) -> LivingMap {
@@ -61,6 +89,9 @@ fn legacy_map(chats: Vec<ConversationSummary>) -> LivingMap {
         map.date_ms.push(date);
         map.date_source.push(source);
         map.private.push(0);
+        // A plaintext archive holds no curated notes.
+        map.topic.push(-1);
+        map.state.push(0);
     }
     map
 }

@@ -49,6 +49,8 @@ function rig(options: RigOptions = {}) {
       case "list_document_roots":
         if (options.failList) throw new Error(`MP_STATE_IO:could not open ${BASE}`);
         return (options.list ?? roots.map((r) => ({ ...r }))) as T;
+      case "list_document_root_statuses":
+        return [] as T;
       case "pick_document_source": {
         const value = options.pick ? options.pick() : null;
         if (value instanceof Error) throw value;
@@ -374,6 +376,150 @@ test("Indonesian copy, and the shell mounts /sources", async () => {
   const shell = mountUi2Shell(doc.getElementById("root")!, { onLock: () => {}, i18n, pages: createUi2Pages({ invoke }) });
   await new Promise((resolve) => setTimeout(resolve, 0));
   assert.match(doc.body.textContent ?? "", /No folders yet/);
-  assert.deepEqual(seen, ["list_document_roots"]);
+  assert.deepEqual(seen, ["list_document_roots", "list_document_root_statuses"]);
   shell.destroy();
+});
+
+test("WP50a fault: leaving and reopening Sources keeps engine status (ready, indexing, paused, failed, off)", async () => {
+  const dom = new JSDOM('<!doctype html><body><div id="root"></div></body>', { pretendToBeVisual: true });
+  const doc = dom.window.document;
+  Object.assign(globalThis, { document: doc, window: dom.window });
+  const roots: Root[] = [
+    root(1, "Papers", "approved"),
+    root(2, "Notes", "approved"),
+    root(3, "ArchiveBox", "approved"),
+    root(4, "LockedFolder", "approved"),
+  ];
+  const statuses = [
+    { root_id: ID(1), state: "ready", indexed_files: 12, skipped_files: 2, finished_at_ms: 1767264000000, watch_state: "checking" },
+    { root_id: ID(2), state: "indexing", indexed_files: 0, skipped_files: 0, finished_at_ms: null, watch_state: "off" },
+    { root_id: ID(3), state: "failed", indexed_files: 4, skipped_files: 1, finished_at_ms: 1767263000000, watch_state: "off" },
+    { root_id: ID(4), state: "ready", indexed_files: 7, skipped_files: 0, finished_at_ms: 1767262000000, watch_state: "paused" },
+  ];
+  const i18n = createI18nController({ initialLocale: "en", storage: { getItem: () => null, setItem: () => {} } });
+  const invoke: Invoke = async <T>(command: string) => {
+    if (command === "list_document_roots") return roots.map((r) => ({ ...r })) as T;
+    if (command === "list_document_root_statuses") return statuses.map((s) => ({ ...s })) as T;
+    throw new Error(`unexpected ${command}`);
+  };
+  const page = createSourcesPage({ doc, i18n, invoke });
+  doc.getElementById("root")!.append(page.element);
+  for (let i = 0; i < 12; i += 1) await new Promise((resolve) => setTimeout(resolve, 0));
+  const text = page.element.textContent ?? "";
+  // Must NOT forget the engine status on reopen:
+  assert.doesNotMatch(text, /Index status not known yet/);
+  assert.match(text, /Papers.*Ready · 12 files/s);
+  assert.match(text, /Notes.*Indexing…/s);
+  assert.match(text, /ArchiveBox.*Needs attention/s);
+  assert.match(text, /LockedFolder.*Paused/s);
+  assertNoRaw(doc.body.innerHTML);
+  page.destroy();
+});
+
+test("WP50a R2: failed or malformed status poll keeps Indexing… and keeps polling until finished", async () => {
+  let reads = 0;
+  const r = rig({
+    roots: [root(1, "Papers", "approved")],
+    invokeWrap: (base) => async <T>(command: string, args?: Record<string, unknown>) => {
+      if (command === "list_document_root_statuses") {
+        reads += 1;
+        if (reads === 1) return [{ root_id: ID(1), state: "indexing", indexed_files: 0, skipped_files: 0, finished_at_ms: null, watch_state: "off" }] as T;
+        if (reads === 2) throw new Error("MP_STATE_IO:transient");
+        if (reads === 3) return { bad: true } as T;
+        return [{ root_id: ID(1), state: "ready", indexed_files: 9, skipped_files: 0, finished_at_ms: 1767264000000, watch_state: "checking" }] as T;
+      }
+      return base<T>(command, args);
+    },
+  });
+  await r.settle();
+  assert.equal(reads, 1);
+  assert.match(r.rows()[0]!.textContent ?? "", /Indexing…/);
+
+  // Poll 2 throws: row stays on Indexing… and schedules again.
+  await new Promise((resolve) => setTimeout(resolve, 1650));
+  await r.settle();
+  assert.equal(reads, 2);
+  assert.match(r.rows()[0]!.textContent ?? "", /Indexing…/);
+
+  // Poll 3 is malformed (null): row stays on Indexing… and schedules again.
+  await new Promise((resolve) => setTimeout(resolve, 1650));
+  await r.settle();
+  assert.equal(reads, 3);
+  assert.match(r.rows()[0]!.textContent ?? "", /Indexing…/);
+
+  // Poll 4 succeeds: row updates to Ready with Pause button.
+  await new Promise((resolve) => setTimeout(resolve, 1650));
+  await r.settle();
+  assert.equal(reads, 4);
+  assert.match(r.rows()[0]!.textContent ?? "", /Ready · 9 files/);
+  assert.ok(r.control("folder-0-pause"));
+  assertNoRaw(r.doc.body.innerHTML);
+  r.page.destroy();
+});
+
+test("WP50a R2: indexing twice shows the second timestamp, and a failed run shows Needs attention immediately", async () => {
+  const firstMs = Date.UTC(2026, 0, 5, 10, 0, 0);
+  const secondMs = Date.UTC(2026, 5, 20, 14, 30, 0);
+  const thirdMs = Date.UTC(2026, 11, 2, 9, 15, 0);
+  const fmt = (ms: number) => new Intl.DateTimeFormat("en-US", { dateStyle: "medium", timeStyle: "short" }).format(new Date(ms));
+
+  let status: Record<string, unknown> = { root_id: ID(1), state: "ready", indexed_files: 3, skipped_files: 0, finished_at_ms: firstMs, watch_state: "off" };
+  let runCount = 0;
+  const r = rig({
+    roots: [root(1, "Papers", "approved")],
+    refresh: () => {
+      runCount += 1;
+      if (runCount === 1) {
+        status = { root_id: ID(1), state: "ready", indexed_files: 4, skipped_files: 0, finished_at_ms: secondMs, watch_state: "off" };
+        return { root_id: ID(1), scanned_files: 4, indexed_files: 4, skipped_files: 0, indexed_chunks: 10, generation: 2, auto_refresh_active: false };
+      }
+      status = { root_id: ID(1), state: "failed", indexed_files: 4, skipped_files: 0, finished_at_ms: thirdMs, watch_state: "off" };
+      return new Error(`MP_INDEX_IO:${BASE}\\Papers`);
+    },
+    invokeWrap: (base) => async <T>(command: string, args?: Record<string, unknown>) => {
+      if (command === "list_document_root_statuses") return [status] as T;
+      return base<T>(command, args);
+    },
+  });
+  await r.settle();
+  assert.ok((r.rows()[0]!.textContent ?? "").includes(fmt(firstMs)), "first timestamp shown initially");
+
+  // Index again (succeeds): second timestamp must replace the first.
+  r.control("folder-0-reindex")!.click();
+  await r.settle();
+  const afterSecond = r.rows()[0]!.textContent ?? "";
+  assert.ok(afterSecond.includes(fmt(secondMs)), "second timestamp must be shown after indexing again");
+  assert.equal(afterSecond.includes(fmt(firstMs)), false, "previous timestamp must not remain");
+  assert.match(afterSecond, /Ready · 4 files/);
+
+  // Index again (fails): row must immediately show Needs attention, not keep old Ready.
+  r.control("folder-0-reindex")!.click();
+  await r.settle();
+  const afterFail = r.rows()[0]!.textContent ?? "";
+  assert.match(afterFail, /Needs attention/);
+  assert.doesNotMatch(afterFail, /Ready · 4 files/);
+  assert.ok(afterFail.includes(fmt(thirdMs)));
+  assertNoRaw(r.doc.body.innerHTML);
+  r.page.destroy();
+});
+
+test("WP50a R3: incomplete state explains that indexing stopped before it finished in EN and ID", async () => {
+  const status = { root_id: ID(1), state: "incomplete", indexed_files: 12, skipped_files: 0, finished_at_ms: 1767264000000, watch_state: "off" };
+  const r = rig({
+    roots: [root(1, "Papers", "approved")],
+    invokeWrap: (base) => async <T>(command: string, args?: Record<string, unknown>) => {
+      if (command === "list_document_root_statuses") return [status] as T;
+      return base<T>(command, args);
+    },
+  });
+  await r.settle();
+  const en = r.rows()[0]!.textContent ?? "";
+  assert.match(en, /Indexing stopped before it finished\. Index again\./);
+  assert.doesNotMatch(en, /Not all files could be read|to continue/);
+  r.i18n.setLocale("id");
+  const id = r.rows()[0]!.textContent ?? "";
+  assert.match(id, /Pengindeksan berhenti sebelum selesai\. Indeks ulang\./);
+  assert.doesNotMatch(id, /Tidak semua file bisa dibaca|untuk melanjutkan/);
+  assertNoRaw(r.doc.body.innerHTML);
+  r.page.destroy();
 });

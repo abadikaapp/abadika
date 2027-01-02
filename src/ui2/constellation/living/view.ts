@@ -1,5 +1,5 @@
 /** What a renderer needs to draw one frame. Shared by WebGL2, Canvas 2D and the overlay. */
-import type { LivingScene } from "./layout.js";
+import { HUES, type LivingScene } from "./layout.js";
 
 export interface LivingCamera {
   x: number;
@@ -17,6 +17,8 @@ export interface LivingFrame {
   readonly phase: number;
   /** Two floats per node: how far a pulled point is from its place. */
   readonly offsets: Float32Array;
+  /** How far new lines have faded in, 0 to 1. */
+  readonly fade: number;
 }
 
 /** The look's colours, read from the `--map-*` tokens. */
@@ -28,6 +30,13 @@ export interface LivingColors {
   hot: string;
   glow: string;
   glowEdge: string;
+  dead: string;
+  continues: string;
+  supports: string;
+  conflicts: string;
+  white: string;
+  /** One colour per topic, `HUES` of them. */
+  hues: string[];
 }
 
 export interface LivingRenderer {
@@ -35,6 +44,8 @@ export interface LivingRenderer {
   draw(frame: LivingFrame): void;
   /** Pulled points changed: upload them. */
   offsetsChanged(ids: Iterable<number>, offsets: Float32Array): void;
+  /** Point kinds changed (filter): upload only the touched rows and lines. */
+  filterChanged(ids: Iterable<number>, scene: LivingScene): void;
   destroy(): void;
 }
 
@@ -56,5 +67,11 @@ export function readLivingColors(element: Element): LivingColors {
     hot: token("--map-hot"),
     glow: token("--map-glow"),
     glowEdge: token("--map-glow-edge"),
+    dead: token("--map-dead"),
+    white: token("--map-sun-core"),
+    continues: token("--map-continues"),
+    supports: token("--map-supports"),
+    conflicts: token("--map-conflicts"),
+    hues: Array.from({ length: HUES }, (_, i) => token(`--map-hue-${i}`)),
   };
 }

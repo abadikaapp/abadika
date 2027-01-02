@@ -12,7 +12,15 @@ import {
   type Ui2TagOptions,
 } from "../ui-kit/index.js";
 import { createAddFolderDialog } from "./add-folder.js";
-import { asIndexReport, asRootList, folderName, type DocumentRoot, type IndexReport } from "./types.js";
+import {
+  asIndexReport,
+  asRootList,
+  asRootStatusList,
+  folderName,
+  type DocumentRoot,
+  type IndexReport,
+  type RootStatus,
+} from "./types.js";
 
 export interface SourcesPageDeps extends Ui2PageContext {
   /** The shell's epoch-fenced invoke. */
@@ -21,11 +29,14 @@ export interface SourcesPageDeps extends Ui2PageContext {
 
 type Busy = "approving" | "indexing" | "pausing" | "removing";
 
-/** What this page knows about a folder beyond the registry. Session only. */
+const STATUS_POLL_MS = 1500;
+
+/** What this page knows about a folder, backed by `list_document_root_statuses`. */
 interface FolderState {
   busy: Busy | null;
-  report: IndexReport | null;
-  paused: boolean;
+  status: RootStatus | null;
+  /** True only when the page itself just saw a manual run finish without auto-refresh. */
+  manualOnly: boolean;
 }
 
 /**
@@ -65,6 +76,7 @@ export function createSourcesPage(deps: SourcesPageDeps): Ui2PageHandle {
   let folders: DocumentRoot[] = [];
   const known = new Map<string, FolderState>();
   let listToken = 0;
+  let statusTimer: ReturnType<typeof setTimeout> | undefined;
   let notice: { key: Ui2TranslationKey; name?: string } | null = null;
   let problem: Ui2TranslationKey | null = null;
   let addButton: HTMLButtonElement | null = null;
@@ -101,10 +113,73 @@ export function createSourcesPage(deps: SourcesPageDeps): Ui2PageHandle {
   function stateOf(id: string): FolderState {
     let current = known.get(id);
     if (!current) {
-      current = { busy: null, report: null, paused: false };
+      current = { busy: null, status: null, manualOnly: false };
       known.set(id, current);
     }
     return current;
+  }
+
+  function applyReport(id: string, report: IndexReport): void {
+    const current = stateOf(id);
+    current.manualOnly = !report.autoRefresh;
+    current.status = {
+      rootId: id,
+      state: "ready",
+      indexedFiles: report.indexedFiles,
+      skippedFiles: report.skippedFiles,
+      finishedAtMs: null,
+      watchState: report.autoRefresh ? "checking" : "off",
+    };
+  }
+
+  function applyStatuses(statuses: RootStatus[]): void {
+    const byId = new Map(statuses.map((s) => [s.rootId, s]));
+    for (const folder of folders) {
+      if (folder.approval_state !== "approved") continue;
+      const incoming = byId.get(folder.id);
+      if (!incoming) continue;
+      const current = stateOf(folder.id);
+      // Keep an active local indexing transition if the poll raced ahead of it.
+      if (current.busy === "indexing" && incoming.state !== "indexing") continue;
+      current.status = incoming;
+      if (incoming.watchState !== "off") current.manualOnly = false;
+    }
+    scheduleStatusPoll();
+  }
+
+  function scheduleStatusPoll(): void {
+    clearTimeout(statusTimer);
+    if (!alive) return;
+    const anyIndexing = folders.some((f) => {
+      if (f.approval_state !== "approved") return false;
+      const current = known.get(f.id);
+      return current?.busy === "indexing" || current?.status?.state === "indexing";
+    });
+    if (!anyIndexing) return;
+    statusTimer = setTimeout(() => {
+      void refreshStatuses();
+    }, STATUS_POLL_MS);
+  }
+
+  async function refreshStatuses(): Promise<void> {
+    try {
+      const statuses = asRootStatusList(await invoke<unknown>("list_document_root_statuses"));
+      if (!alive) return;
+      if (statuses !== null) {
+        applyStatuses(statuses);
+        paint();
+        return;
+      }
+    } catch {
+      // Keep the last known status; a failed poll never invents idle/ready.
+    }
+    scheduleStatusPoll();
+  }
+
+  function formatFinished(ms: number): string {
+    const locale = i18n.getLocale() === "id" ? "id-ID" : "en-US";
+    const time = new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeStyle: "short" }).format(new Date(ms));
+    return i18n.t("src.st.finished", { time });
   }
 
   function plural(base: "src.ready" | "src.st.skipped", n: number): string {
@@ -118,9 +193,15 @@ export function createSourcesPage(deps: SourcesPageDeps): Ui2PageHandle {
   async function loadList(): Promise<void> {
     const mine = ++listToken;
     try {
-      const value = await invoke<unknown>("list_document_roots");
+      const [rootsResult, statusResult] = await Promise.all([
+        invoke<unknown>("list_document_roots"),
+        invoke<unknown>("list_document_root_statuses").then(
+          (v) => asRootStatusList(v),
+          () => null,
+        ),
+      ]);
       if (!alive || mine !== listToken) return;
-      const parsed = asRootList(value);
+      const parsed = asRootList(rootsResult);
       if (parsed === null) {
         state = "error";
       } else {
@@ -129,6 +210,7 @@ export function createSourcesPage(deps: SourcesPageDeps): Ui2PageHandle {
         for (const id of [...known.keys()]) {
           if (!folders.some((f) => f.id === id && f.approval_state === "approved")) known.delete(id);
         }
+        if (statusResult !== null) applyStatuses(statusResult);
         state = "ready";
       }
     } catch {
@@ -156,22 +238,23 @@ export function createSourcesPage(deps: SourcesPageDeps): Ui2PageHandle {
     paint();
   }
 
-  function indexFolder(id: string): Promise<void> {
-    return run(id, "indexing", async () => {
+  async function indexFolder(id: string): Promise<void> {
+    await run(id, "indexing", async () => {
       const report = asIndexReport(await invoke<unknown>("refresh_document_root_index", { rootId: id }));
       if (!alive) return;
       if (!report) throw new Error("malformed");
-      const current = stateOf(id);
-      current.report = report;
-      current.paused = false;
+      applyReport(id, report);
     }, "src.err.index");
+    if (!alive) return;
+    await refreshStatuses();
   }
 
   function pauseFolder(id: string): Promise<void> {
     return run(id, "pausing", async () => {
       await invoke<unknown>("pause_document_root_refresh", { rootId: id });
       if (!alive) return;
-      stateOf(id).paused = true;
+      const current = stateOf(id);
+      if (current.status) current.status = { ...current.status, watchState: "paused" };
     }, "src.err.pause");
   }
 
@@ -204,27 +287,51 @@ export function createSourcesPage(deps: SourcesPageDeps): Ui2PageHandle {
     if (hadFocus) addButton.focus();
   }
 
+  function isIndexingNow(current: FolderState | undefined): boolean {
+    return current?.busy === "indexing" || current?.status?.state === "indexing";
+  }
+
   function tagFor(folder: DocumentRoot, current: FolderState | undefined): Ui2TagOptions {
     if (folder.approval_state === "pending") return { label: i18n.t("src.tag.pending"), tone: "warn" };
-    if (current?.busy === "indexing") return { label: i18n.t("src.tag.indexing") };
-    if (current?.paused) return { label: i18n.t("src.tag.paused"), tone: "muted" };
-    if (current?.report) return { label: plural("src.ready", current.report.indexedFiles), tone: "ok" };
+    if (isIndexingNow(current)) return { label: i18n.t("src.tag.indexing") };
+    const status = current?.status ?? null;
+    if (status?.watchState === "paused") return { label: i18n.t("src.tag.paused"), tone: "muted" };
+    if (status?.state === "failed") return { label: i18n.t("src.tag.failed"), tone: "warn" };
+    if (status?.state === "incomplete") return { label: i18n.t("src.tag.incomplete"), tone: "warn" };
+    if (status?.state === "ready") return { label: plural("src.ready", status.indexedFiles), tone: "ok" };
     return { label: i18n.t("src.tag.allowed") };
   }
 
   function metaFor(folder: DocumentRoot, current: FolderState | undefined): string {
     if (folder.approval_state === "pending") return i18n.t("src.st.pending");
-    if (current?.busy === "indexing") return i18n.t("src.st.indexing");
-    const report = current?.report;
-    if (!report) return i18n.t("src.st.unknown");
-    const first = current.paused ? i18n.t("src.st.paused") : report.autoRefresh ? i18n.t("src.st.watching") : i18n.t("src.st.manual");
-    return report.skippedFiles > 0 ? `${first} ${plural("src.st.skipped", report.skippedFiles)}` : first;
+    if (isIndexingNow(current)) return i18n.t("src.st.indexing");
+    const status = current?.status ?? null;
+    if (!status) return i18n.t("src.st.unknown");
+    if (status.state === "never") return i18n.t("src.st.never");
+    const parts: string[] = [];
+    if (status.state === "failed") {
+      parts.push(i18n.t("src.st.failed"));
+    } else if (status.state === "incomplete") {
+      parts.push(i18n.t("src.st.incomplete"));
+    } else if (status.watchState === "paused") {
+      parts.push(i18n.t("src.st.paused"));
+    } else if (status.watchState === "checking") {
+      parts.push(i18n.t("src.st.watching"));
+    } else if (current?.manualOnly) {
+      parts.push(i18n.t("src.st.manual"));
+    } else {
+      parts.push(i18n.t("src.st.off"));
+    }
+    if (status.skippedFiles > 0) parts.push(plural("src.st.skipped", status.skippedFiles));
+    if (status.finishedAtMs !== null) parts.push(formatFinished(status.finishedAtMs));
+    return parts.join(" ");
   }
 
   function rowActions(folder: DocumentRoot, index: number, current: FolderState | undefined): HTMLElement {
     const wrap = doc.createElement("div");
     wrap.className = "ui2-row-flex";
     const busy = current?.busy ?? null;
+    const indexing = isIndexingNow(current);
     const control = (button: HTMLButtonElement, name: string) => {
       button.dataset.ui2Control = `folder-${index}-${name}`;
       return button;
@@ -234,17 +341,17 @@ export function createSourcesPage(deps: SourcesPageDeps): Ui2PageHandle {
         label: i18n.t("src.act.approve"), variant: "primary", size: "sm", disabled: busy !== null,
         onClick: (event) => dialog.openReview(folder, event.currentTarget as HTMLElement),
       }), "approve"));
-    } else if (busy !== "indexing") {
-      const report = current?.report ?? null;
-      if (!report) {
+    } else if (!indexing) {
+      const status = current?.status ?? null;
+      if (!status || status.state === "never") {
         wrap.append(control(createUi2Button(doc, {
           label: i18n.t("src.act.index"), size: "sm", disabled: busy !== null, onClick: () => void indexFolder(folder.id),
         }), "index"));
-      } else if (current?.paused) {
+      } else if (status.watchState === "paused") {
         wrap.append(control(createUi2Button(doc, {
           label: i18n.t("src.act.resume"), size: "sm", disabled: busy !== null, onClick: () => void indexFolder(folder.id),
         }), "resume"));
-      } else if (report.autoRefresh) {
+      } else if (status.watchState === "checking") {
         wrap.append(control(createUi2Button(doc, {
           label: i18n.t("src.act.pause"), size: "sm", disabled: busy !== null, onClick: () => void pauseFolder(folder.id),
         }), "pause"));
@@ -262,7 +369,7 @@ export function createSourcesPage(deps: SourcesPageDeps): Ui2PageHandle {
       onConfirm: () => void removeFolder(folder),
     });
     control(remove.trigger, "remove");
-    remove.trigger.disabled = busy !== null;
+    remove.trigger.disabled = busy !== null || indexing;
     wrap.append(remove.element);
     return wrap;
   }
@@ -346,6 +453,7 @@ export function createSourcesPage(deps: SourcesPageDeps): Ui2PageHandle {
     destroy() {
       alive = false;
       listToken += 1;
+      clearTimeout(statusTimer);
       unsubscribe();
       dialog.destroy();
       folders = [];
