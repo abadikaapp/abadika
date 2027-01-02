@@ -95,7 +95,7 @@ WP42 juga sudah siap, tetapi menunggu giliran di jalurnya. Kalau agennya kurang 
 | Yang kamu laporkan | Ditangani di | Status |
 | --- | --- | --- |
 | Status indeks hilang setelah pindah halaman | WP50 | ✅ Masuk `dev` |
-| Peta tidak bisa di-zoom dengan cubitan trackpad | Perbaikan kecil setelah WP44 | 🔵 Dikerjakan |
+| Peta tidak bisa di-zoom dengan cubitan trackpad | WP51, bagian 4 | ⚪ |
 | Folder besar tidak bisa diindeks | WP36 | ⚪ |
 | Menyambungkan AI lokal terlalu ribet | WP37 | 🟢 Siap |
 | Tidak ada panduan menyambungkan | WP38 | ⚪ |

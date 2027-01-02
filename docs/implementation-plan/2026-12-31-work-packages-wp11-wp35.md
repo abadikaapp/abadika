@@ -438,8 +438,8 @@ Owner decision, 2027-01-02. Archive, Constellation and Memory show the same thin
 made from them. They become one page with three tabs. The sidebar goes from seven destinations to five: **Home, Memory, Sources,
 Connections, Settings**.
 
-Three small pull requests, in this order: **part a, one page frame**; **part b, one spacing system**; then **part c, the Memory page**, which is
-built with both.
+Four small pull requests, in this order: **part a, one page frame**; **part b, one spacing system**; **part c, the Memory page**, which is
+built with both; then **part d, trackpad control on the map**.
 
 **Part a: one page frame** (owner, 2027-01-02: pages have different container sizes, which looks unprofessional)
 
@@ -519,8 +519,24 @@ Rules:
   the ledger names this decision as the reason for the difference.
 - No change to stored data, commands or MCP tools. The full search with app, date and writer is WP41 and uses this search field.
 
+**Part d: trackpad control on the map** (owner, 2027-01-02, after trying WP44 with their own archive: the map treats a trackpad as a mouse and pinching does
+not zoom. Put in a package, not built now)
+
+| Input | Result |
+| --- | --- |
+| Pinch on a trackpad | Zoom around the pointer, at a speed that follows the fingers |
+| Two-finger swipe on a trackpad | Moves the map in both directions |
+| Mouse wheel, also with Ctrl | Zoom, as today |
+| Drag, click, keyboard | Unchanged |
+
+- Cause in the code: `onWheel` in `living/engine.ts` turns every wheel event into a zoom and ignores `deltaX`, `ctrlKey` and `deltaMode`.
+- The app tells a trackpad from a mouse wheel without a setting, in one small tested function. It decides once per gesture, so a swipe never turns into a zoom.
+- **Check first:** the app shell turns WebView2's own pinch zoom off. Prove in the packaged app that the page still gets the pinch events. The page itself never zooms.
+
 **Done when**
 
+- [ ] Part d: tests cover a mouse wheel, a pinch, a swipe and a pause between gestures; a mouse wheel zooms exactly as before.
+- [ ] Part d: the owner has tried pinch and swipe on their own trackpad in the packaged app.
 - [ ] Part a: a browser test measures every page and both detail pages at wide, laptop and narrow: the left edge, right edge and title position are equal
   within 1 px, with and without a scrollbar. Only the map's drawing area is exempt.
 - [ ] Part a: a repository check fails when page CSS sets its own outer width again.
