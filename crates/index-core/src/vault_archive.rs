@@ -25,6 +25,9 @@ use std::{
     sync::Arc,
 };
 use zeroize::Zeroize;
+/// MP-WP43: the living map's read-only query.
+mod living_map;
+pub use living_map::{LivingMap, LIVING_MAP_MAX_CHATS};
 
 /// A chat's own date and its source, as shown in the library list.
 type ChatDate = (Option<String>, Option<String>);
