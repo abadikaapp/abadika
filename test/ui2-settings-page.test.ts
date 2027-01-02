@@ -88,6 +88,10 @@ function rig(options: RigOptions = {}) {
         return { running: true } as T;
       case "get_hosted_tunnel_status":
         return { running: false, connection_verified: false } as T;
+      case "get_vault_backup_status":
+        return { state: "idle" } as T;
+      case "acknowledge_vault_backup_status":
+        return { state: "idle" } as T;
       default:
         throw new Error(`unexpected ${command}`);
     }
@@ -564,12 +568,12 @@ test("every call goes through the injected, epoch-fenced invoke; a lock stops la
   let current = true;
   const r = rig({ invokeWrap: (invoke) => fenceUi2EpochInvoke(invoke, () => current) });
   await r.settle();
-  assert.equal(r.calls.length, 8);
+  assert.equal(r.calls.length, 9);
   current = false; // the owner locks
   r.control("rebuild")!.click();
   [...r.page.element.querySelectorAll<HTMLButtonElement>(".ui2-inline-confirm-box button")].find((b) => b.textContent?.trim() === "Rebuild")!.click();
   await r.settle();
-  assert.equal(r.calls.length, 8, "nothing reaches the backend after the lock");
+  assert.equal(r.calls.length, 9, "nothing reaches the backend after the lock");
   assert.match(r.page.element.textContent ?? "", /Could not rebuild search/);
   assertNoRaw(defaultView(r.page.element));
   r.page.destroy();
@@ -611,6 +615,7 @@ test("the shell mounts /settings, uses the chosen map name and passes its lock",
     seen.push(command);
     if (command === "get_security_status") return { vault_mode: "encrypted" } as T;
     if (command === "get_archive_index_stats") return { sources: 1, revisions: 1, chunks: 1, generation: 1 } as T;
+    if (command === "get_vault_backup_status") return { state: "idle" } as T;
     return { running: false } as T;
   };
   let locked = 0;
@@ -618,7 +623,7 @@ test("the shell mounts /settings, uses the chosen map name and passes its lock",
   await new Promise((resolve) => setTimeout(resolve, 0));
   assert.equal(doc.documentElement.hasAttribute("data-theme"), false, "System preference applied while the shell lives");
   assert.ok(doc.querySelector('[data-ui2-page="settings"]'));
-  assert.deepEqual([...seen].sort(), ["get_archive_index_stats", "get_auto_lock_settings", "get_autostart", "get_hosted_tunnel_status", "get_local_mcp_status", "get_security_status", "get_storage_use", "get_vault_state_migration_status"]);
+  assert.deepEqual([...seen].sort(), ["get_archive_index_stats", "get_auto_lock_settings", "get_autostart", "get_hosted_tunnel_status", "get_local_mcp_status", "get_security_status", "get_storage_use", "get_vault_backup_status", "get_vault_state_migration_status"]);
   preferences.set({ mapName: "Synapse" });
   assert.match(doc.querySelector(".ui2-shell-nav")?.textContent ?? doc.body.textContent ?? "", /Synapse/);
   assert.doesNotMatch(doc.querySelector(".ui2-shell-nav")?.textContent ?? "", /Constellation/);
@@ -639,7 +644,7 @@ test("WP50b: backup keeps running and failed status after leaving and returning 
   const preferences = createUi2Preferences({ storage: memoryStorage() });
 
   let status: Record<string, unknown> = { state: "idle" };
-  let finishBackup!: (reject: (error: Error) => void) => void;
+  let finishBackup!: (error: Error) => void;
   let backupStarted = 0;
   let acknowledged: number[] = [];
 
@@ -730,6 +735,17 @@ test("WP50b: backup keeps running and failed status after leaving and returning 
   await settle();
   assert.deepEqual(acknowledged, [1]);
   assert.equal(doc.querySelector('[data-ui2-status="settings"]')?.textContent ?? "", "");
+
+  // Also verify succeeded status stays visible after leaving Settings and shows Indonesian copy
+  status = { state: "succeeded", name: "Abadika backup 2026-12-06 1430", finished_at: 1700000010, seq: 2 };
+  shell.navigate("/home");
+  await settle();
+  shell.navigate("/settings");
+  await settle();
+  assert.match(doc.querySelector('[data-ui2-status="settings"]')!.textContent ?? "", /Backup saved as Abadika backup 2026-12-06 1430\./);
+  i18n.setLocale("id");
+  assert.match(doc.querySelector('[data-ui2-status="settings"]')!.textContent ?? "", /Cadangan tersimpan sebagai Abadika backup 2026-12-06 1430\./);
+  assertNoRaw(defaultView(doc.querySelector<HTMLElement>('[data-ui2-page="settings"]')!));
 
   shell.destroy();
 });
