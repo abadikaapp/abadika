@@ -5,7 +5,7 @@ Satu halaman untuk memantau semua paket kerja (WP). Terakhir diperbarui: **2 Jan
 
 | ✅ Selesai | 🔵 Dikerjakan | 🟢 Siap mulai | 🟣 Menunggu kamu | ⚪ Belum bisa mulai | Total |
 | :---: | :---: | :---: | :---: | :---: | :---: |
-| 15 | 2 | 6 | 1 | 17 | 41 |
+| 15 | 3 | 6 | 0 | 17 | 41 |
 
 **Selesai** berarti sudah masuk `dev` (satu di antaranya ditutup karena dilebur). Yang selesai tetapi
 belum dirilis: WP43, WP44, dan WP50.
@@ -14,9 +14,9 @@ belum dirilis: WP43, WP44, dan WP50.
 
 | Apa | Kenapa penting | Cara |
 | --- | --- | --- |
-| Tes simpan dari Claude dan Gemini web (WP21) | WP22 tidak bisa mulai tanpa ini | [Runbook, sekitar 15 menit](../scripts/write-probe/RUNBOOK.id.md) |
+| Belum ada | Tes WP21 sudah lulus: Claude 5 dari 5, Gemini 5 dari 5 | |
 
-Nanti juga: menyetujui aturan tulis AI (sebelum WP48), dan melihat tampilan baru (sebelum WP46 digabung).
+Nanti: melihat tampilan baru (sebelum WP46 digabung).
 
 ## Urutan prioritas
 
@@ -48,9 +48,9 @@ Tanda \* berarti perkiraan kasar, karena rincian ketat paketnya belum ditulis.
 | # | Paket | Hasilnya buat kamu | Rumit | Status | Menunggu |
 | :---: | --- | --- | :---: | --- | --- |
 | 5 | [WP45](implementation-plan/2027-01-01-briefs-living-constellation.md#wp45-an-ai-knows-the-context) | AI langsung tahu konteksmu, termasuk chat kemarin | 7 | 🔵 Dikerjakan (Gemini 4 Helium) | |
-| 6 | [WP21](implementation-plan/2027-01-01-briefs-living-constellation.md#wp21-second-part-the-write-adr) | Aturan tentang apa saja yang boleh ditulis AI | 4 | 🟣 Kamu | Tes di atas |
+| 6 | [WP21](implementation-plan/2027-01-01-briefs-living-constellation.md#wp21-second-part-the-write-adr) | Aturan tentang apa saja yang boleh ditulis AI | 4 | 🔵 Aturan ditulis, menunggu review independen | |
 | 7 | [WP48](implementation-plan/2027-01-01-briefs-living-constellation.md#wp48-notes-while-you-talk) | Catatan terkurasi sendiri selagi kamu mengobrol | 9 | ⚪ | WP45, aturan dari WP21 |
-| 8 | [WP22](implementation-plan/2027-01-01-briefs-living-constellation.md#wp22-claude-and-gemini-on-the-web-can-write-notes) | Claude dan Gemini web bisa menyimpan catatan | 8 | ⚪ | WP48, tes WP21 lulus |
+| 8 | [WP22](implementation-plan/2027-01-01-briefs-living-constellation.md#wp22-claude-and-gemini-on-the-web-can-write-notes) | Claude dan Gemini web bisa menyimpan catatan | 8 | ⚪ | WP48 |
 | 9 | [WP23](implementation-plan/2027-01-01-briefs-living-constellation.md#wp23-proof-in-the-real-web-apps) | Bukti bahwa itu jalan di aplikasi web aslinya | 4 | ⚪ | WP22 |
 | 10 | [WP19](implementation-plan/2027-01-01-briefs-living-constellation.md#wp19-sessions-from-claude-code-codex-and-antigravity-by-themselves) | Sesi Claude Code, Codex, dan Antigravity masuk otomatis | 10 | 🟢 Siap (rancangan sudah disetujui) | |
 | 11 | [WP50](implementation-plan/2026-12-31-work-packages-wp11-wp35.md#wp50-long-work-keeps-its-status) | Status indeks, backup, dan impor tidak hilang saat pindah halaman | 5 | ✅ Masuk `dev` | |
