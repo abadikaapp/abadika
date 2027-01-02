@@ -227,7 +227,11 @@ impl DocumentRefreshRegistry {
                             }
                         });
                         if let Err(err) = &result {
-                            if !matches!(err, IndexError::Revoked) {
+                            if !matches!(
+                                err,
+                                IndexError::Revoked
+                                    | IndexError::State(abadika_state::StateError::DocumentDenied)
+                            ) {
                                 let _ = index.record_root_failure(&authority, &id);
                             }
                         }

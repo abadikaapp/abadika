@@ -478,6 +478,10 @@ impl DocumentIndex {
         } else {
             None
         };
+        // WP50a: mark the run as started only while the root is approved, so a
+        // lock or crash before publication reads back as `incomplete` with
+        // earlier counts preserved.
+        self.record_root_started(state, root_id)?;
         let mut scanner = self.scanner(state)?;
         let scan = scanner.rescan(root_id, || lease(check))?;
         if !scan.complete {
@@ -626,6 +630,7 @@ impl DocumentIndex {
     }
 
     /// WP50a: persisted status rows for all roots that have run before.
+    /// A `"started"` mark left behind without an active scan reads as `"incomplete"`.
     pub fn list_root_statuses(&self) -> Result<Vec<StoredDocumentRootStatus>> {
         let db = self.connection()?;
         let mut stmt = db.prepare(
@@ -633,9 +638,15 @@ impl DocumentIndex {
              FROM document_root_status",
         )?;
         let rows = stmt.query_map([], |r| {
+            let raw_state: String = r.get(1)?;
+            let state = if raw_state == "started" {
+                "incomplete".to_owned()
+            } else {
+                raw_state
+            };
             Ok(StoredDocumentRootStatus {
                 root_id: r.get(0)?,
-                state: r.get(1)?,
+                state,
                 indexed_files: r.get::<_, i64>(2)?.max(0) as usize,
                 skipped_files: r.get::<_, i64>(3)?.max(0) as usize,
                 finished_at_ms: r.get(4)?,
@@ -643,6 +654,25 @@ impl DocumentIndex {
         })?;
         rows.collect::<std::result::Result<Vec<_>, _>>()
             .map_err(Into::into)
+    }
+
+    /// WP50a: store a `"started"` mark before scanning so an interrupted run
+    /// reads back as `"incomplete"` with earlier counts and timestamp kept.
+    /// Commits only while the root remains approved.
+    fn record_root_started(&self, state: &StateStore, root_id: &str) -> Result<()> {
+        let mut db = self.connection()?;
+        let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        tx.execute(
+            "INSERT INTO document_root_status(root_id,state,indexed_files,skipped_files,finished_at_ms)
+             VALUES(?1,'started',0,0,NULL)
+             ON CONFLICT(root_id) DO UPDATE SET
+               state='started'",
+            params![root_id],
+        )?;
+        state.with_approved_document_roots(&[root_id.to_owned()], || {
+            tx.commit()?;
+            Ok::<(), IndexError>(())
+        })
     }
 
     /// WP50a: record a non-revoked indexing failure without dropping the
@@ -1712,5 +1742,94 @@ mod tests {
                 .len(),
             1
         );
+    }
+
+    /// WP50a R2: a started mark left by a lock mid-scan or by reopening the
+    /// index reads back as `incomplete` with earlier counts kept, and nothing
+    /// is written for a revoked folder.
+    #[cfg(windows)]
+    #[test]
+    fn wp50a_started_mark_reads_as_incomplete_after_lock_or_reopen_and_ignores_revoked() {
+        // 1. First index cut short by a lock in the middle: reads as incomplete (0 files).
+        let (dir, state, index, root_id) = approved_fixture();
+        let db_path = dir.path().join("document-index.sqlite3");
+        let mut checks = 0usize;
+        let first_err = index.refresh_root(&state, &root_id, || {
+            checks += 1;
+            if checks >= 3 {
+                return Err(IndexError::Revoked);
+            }
+            Ok(())
+        });
+        assert!(matches!(
+            first_err,
+            Err(IndexError::Revoked | IndexError::State(abadika_state::StateError::DocumentDenied))
+        ));
+        let mid_lock = index.list_root_statuses().unwrap();
+        assert_eq!(mid_lock.len(), 1);
+        assert_eq!(mid_lock[0].state, "incomplete");
+        assert_eq!(mid_lock[0].indexed_files, 0);
+        assert_eq!(mid_lock[0].skipped_files, 0);
+        assert_eq!(mid_lock[0].finished_at_ms, None);
+
+        // 2. Reopen after app close: still reads as incomplete.
+        drop(index);
+        let reopened = DocumentIndex::open(&db_path).unwrap();
+        let after_reopen = reopened.list_root_statuses().unwrap();
+        assert_eq!(after_reopen.len(), 1);
+        assert_eq!(after_reopen[0].state, "incomplete");
+        assert_eq!(after_reopen[0].indexed_files, 0);
+
+        // 3. Complete a full index, then cut a second index short by a lock:
+        // earlier counts, timestamp, and indexed text must stay preserved.
+        reopened.refresh_root(&state, &root_id, || Ok(())).unwrap();
+        let ready = reopened.list_root_statuses().unwrap();
+        assert_eq!(ready[0].state, "ready");
+        assert_eq!(ready[0].indexed_files, 1);
+        let prev_time = ready[0].finished_at_ms;
+        assert!(prev_time.is_some());
+
+        let mut reindex_checks = 0usize;
+        let second_err = reopened.refresh_root(&state, &root_id, || {
+            reindex_checks += 1;
+            if reindex_checks >= 3 {
+                return Err(IndexError::Revoked);
+            }
+            Ok(())
+        });
+        assert!(matches!(
+            second_err,
+            Err(IndexError::Revoked | IndexError::State(abadika_state::StateError::DocumentDenied))
+        ));
+        drop(reopened);
+
+        let reopened_again = DocumentIndex::open(&db_path).unwrap();
+        let after_second_reopen = reopened_again.list_root_statuses().unwrap();
+        assert_eq!(after_second_reopen[0].state, "incomplete");
+        assert_eq!(after_second_reopen[0].indexed_files, 1);
+        assert_eq!(after_second_reopen[0].skipped_files, 0);
+        assert_eq!(after_second_reopen[0].finished_at_ms, prev_time);
+        assert_eq!(
+            reopened_again
+                .search(&state, "uniquephrase", 10, || Ok(()))
+                .unwrap()
+                .len(),
+            1
+        );
+
+        // 4. Revoked folder: refresh_root writes nothing to document_root_status.
+        let other = dir.path().join("revoked-folder");
+        std::fs::create_dir_all(&other).unwrap();
+        let revoked_root = state.register_document_root(&other).unwrap();
+        state.approve_document_root(&revoked_root.id).unwrap();
+        state.revoke_document_root(&revoked_root.id).unwrap();
+        assert!(reopened_again
+            .refresh_root(&state, &revoked_root.id, || Ok(()))
+            .is_err());
+        assert!(reopened_again
+            .list_root_statuses()
+            .unwrap()
+            .iter()
+            .all(|row| row.root_id != revoked_root.id));
     }
 }

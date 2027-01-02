@@ -1544,7 +1544,11 @@ async fn refresh_document_root_index(
                         .map_err(|_| IndexError::Revoked)
                 });
                 if let Err(err) = &result {
-                    if !matches!(err, IndexError::Revoked) {
+                    if !matches!(
+                        err,
+                        IndexError::Revoked
+                            | IndexError::State(abadika_state::StateError::DocumentDenied)
+                    ) {
                         let _ = projection.record_root_failure(&authority, &root_for_task);
                     }
                 }

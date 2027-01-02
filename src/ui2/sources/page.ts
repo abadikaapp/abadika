@@ -127,7 +127,7 @@ export function createSourcesPage(deps: SourcesPageDeps): Ui2PageHandle {
       state: "ready",
       indexedFiles: report.indexedFiles,
       skippedFiles: report.skippedFiles,
-      finishedAtMs: current.status?.finishedAtMs ?? Date.now(),
+      finishedAtMs: null,
       watchState: report.autoRefresh ? "checking" : "off",
     };
   }
@@ -164,12 +164,16 @@ export function createSourcesPage(deps: SourcesPageDeps): Ui2PageHandle {
   async function refreshStatuses(): Promise<void> {
     try {
       const statuses = asRootStatusList(await invoke<unknown>("list_document_root_statuses"));
-      if (!alive || statuses === null) return;
-      applyStatuses(statuses);
-      paint();
+      if (!alive) return;
+      if (statuses !== null) {
+        applyStatuses(statuses);
+        paint();
+        return;
+      }
     } catch {
       // Keep the last known status; a failed poll never invents idle/ready.
     }
+    scheduleStatusPoll();
   }
 
   function formatFinished(ms: number): string {
@@ -234,14 +238,15 @@ export function createSourcesPage(deps: SourcesPageDeps): Ui2PageHandle {
     paint();
   }
 
-  function indexFolder(id: string): Promise<void> {
-    return run(id, "indexing", async () => {
+  async function indexFolder(id: string): Promise<void> {
+    await run(id, "indexing", async () => {
       const report = asIndexReport(await invoke<unknown>("refresh_document_root_index", { rootId: id }));
       if (!alive) return;
       if (!report) throw new Error("malformed");
       applyReport(id, report);
-      scheduleStatusPoll();
     }, "src.err.index");
+    if (!alive) return;
+    await refreshStatuses();
   }
 
   function pauseFolder(id: string): Promise<void> {
