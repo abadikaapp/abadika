@@ -1492,3 +1492,89 @@ test("leaving the Archive page in the shell unsubscribes the import-progress lis
   assert.equal(channel.unsubscribed(), 1, "leaving Archive removes the import-progress listener");
   shell.destroy();
 });
+
+test("WP50c: leaving and returning to Archive keeps import progress, Stop, and final result", async () => {
+  const channel = createProgressChannel();
+  const dom = new JSDOM('<!doctype html><body><div id="root"></div></body>', { pretendToBeVisual: true });
+  const doc = dom.window.document;
+  Object.assign(globalThis, { document: doc, window: dom.window });
+
+  let status: Record<string, unknown> = { state: "idle" };
+  let cancelCalls = 0;
+  let acknowledged: number[] = [];
+  let finishImport!: (value: unknown) => void;
+
+  const invoke: Invoke = async <T>(command: string, args: Record<string, unknown> = {}) => {
+    switch (command) {
+      case "list_conversations":
+        return [] as T;
+      case "get_import_status":
+        return status as T;
+      case "acknowledge_import_status": {
+        const seq = Number(args.seq);
+        acknowledged.push(seq);
+        if (status.state !== "running" && status.seq === seq) status = { state: "idle" };
+        return status as T;
+      }
+      case "cancel_import":
+        cancelCalls += 1;
+        if (status.state === "running") status = { ...status, cancelling: true };
+        return true as T;
+      case "start_import":
+        status = { state: "running", progress: { phase: "publishing", done: 40, total: 100 }, cancelling: false, seq: 1 };
+        return await new Promise<T>((resolve) => { finishImport = resolve; });
+      default:
+        return undefined as T;
+    }
+  };
+  const i18n = createI18nController({ initialLocale: "en", storage: { getItem: () => null, setItem: () => {} } });
+  const shell = mountUi2Shell(doc.getElementById("root")!, {
+    onLock: () => {},
+    i18n,
+    pages: createUi2Pages({ invoke, importProgress: channel.subscribe }),
+  });
+  const settle = async () => {
+    for (let i = 0; i < 12; i += 1) await new Promise((resolve) => setTimeout(resolve, 0));
+  };
+
+  // Start import reported by the engine (even if user left Archive and returned)
+  status = { state: "running", progress: { phase: "publishing", done: 40, total: 100 }, cancelling: false, seq: 1 };
+  shell.navigate("/archive");
+  await settle();
+
+  // Reopen Import dialog after returning to Archive
+  const importBtn = [...doc.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent?.trim() === "Import")!;
+  importBtn.click();
+  await settle();
+
+  const dlg = doc.querySelector<HTMLElement>(".ui2-imp")!;
+  assert.match(dlg.textContent ?? "", /Saving conversations/);
+  assert.match(dlg.textContent ?? "", /40 of 100 \(40%\)/);
+
+  const stop = [...dlg.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent?.trim() === "Stop")!;
+  assert.ok(stop, "Stop button is available after returning to Archive");
+  stop.click();
+  await settle();
+  assert.equal(cancelCalls, 1);
+
+  // Leave Archive again, finish with failure while away, then return
+  shell.navigate("/memory");
+  await settle();
+  status = { state: "failed", error_code: "E_STORAGE_IO", finished_at: 1700000000, seq: 1 };
+  void finishImport;
+  shell.navigate("/archive");
+  await settle();
+
+  const banner = doc.querySelector<HTMLElement>('[data-ui2-import-status]');
+  assert.ok(banner, "failed import banner is shown on return to Archive");
+  assert.match(banner.textContent ?? "", /storage error|could not be saved|Check free space/i);
+  assert.doesNotMatch(banner.textContent ?? "", /E_STORAGE_IO/);
+
+  // Dismissing acknowledges the engine status
+  banner.querySelector<HTMLButtonElement>("button")!.click();
+  await settle();
+  assert.deepEqual(acknowledged, [1]);
+  assert.equal(doc.querySelector('[data-ui2-import-status]'), null);
+
+  shell.destroy();
+});
