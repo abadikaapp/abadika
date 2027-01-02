@@ -76,7 +76,7 @@ Planner: Claude Opus 5.6.
 | **Living Constellation** | | | | |
 | WP43 | Every chat on a living map | owner 2027-01-01 | none (WP16 is in `dev`) | IR |
 | WP44 | Gravity, dead stars and lines | owner 2027-01-01 | WP43 | IR |
-| WP51 | One Memory page: the map, notes and Archive as tabs | owner 2027-01-02 | WP44 | IR |
+| WP51 | One page frame for every page, and one Memory page: the map, notes and Archive as tabs | owner 2027-01-02 | WP44 | IR |
 | WP46 | Looks: recipes, then own code in a sealed frame | owner 2027-01-01 | WP44; part b also an ADR | IR |
 | WP47 | Live AI activity | owner 2027-01-01 | WP44 | IR |
 | WP49 | Files on the map and as evidence | owner 2027-01-01 | WP36, WP44, WP48 | IR |
@@ -126,7 +126,7 @@ higher one goes first.
 | | **Main sprint** | |
 | 1 | WP43 Every chat on a living map | Everything on the map builds on it |
 | 2 | WP44 Gravity, dead stars and lines | This is what makes the map useful |
-| 3 | WP51 One Memory page | Three pages show the same chats and notes. Before WP41, so that the search field is built once |
+| 3 | WP51 One page frame and one Memory page | Pages have different widths, and three pages show the same chats and notes. Before WP41, so that the search field is built once |
 | 4 | WP46 Looks | Customisation is part of the sprint, not an extra |
 | | **Critical, beside the sprint** | |
 | 5 | WP45 An AI knows the context | Reading first; also gives WP48 its ground |
@@ -438,6 +438,32 @@ Owner decision, 2027-01-02. Archive, Constellation and Memory show the same thin
 made from them. They become one page with three tabs. The sidebar goes from seven destinations to five: **Home, Memory, Sources,
 Connections, Settings**.
 
+Two small pull requests, in this order: **part a, one page frame**, then **part b, the Memory page**, which is built in that frame.
+
+**Part a: one page frame** (owner, 2027-01-02: pages have different container sizes, which looks unprofessional)
+
+What the code does today (`dev`, 2027-01-02):
+
+| Page | Container |
+| --- | --- |
+| Home, Memory, Sources, Connections, Archive list | 880 px, centred |
+| Settings, Memory detail | 720 px, placed at the left inside the 880 px, so the right side looks empty |
+| Archive reader | 720 px, centred, so its left edge differs from the list it was opened from |
+| Constellation | full width, with smaller padding and gaps than every other page |
+
+- **One shared frame for every page**, in one place in the shell: the same outer width, the same left and right edge, the same padding, and the same
+  distance between title, controls and content. A page sets no outer width, margin or padding of its own.
+- The page title and its first row start at the same point on every page and every tab. Nothing jumps when the owner changes page, also not when a
+  scrollbar appears.
+- Long reading text may keep a shorter line **inside** the frame, starting at the frame's left edge. Cards, lists and setting rows fill the frame.
+- **The map's drawing area is the only exception** and may use the full width (owner decision, 2026-12-25). Its title, tabs and controls follow the frame.
+- The same kind of part looks the same everywhere: page head, section title, card, list row, empty state, loading and error. Only parts of the
+  catalog in `ui-kit`; duplicates in page CSS are removed.
+- Loading, empty, error and full states of one page keep the same frame. Dialogs, the side card and the lock screen keep their own sizes.
+- `UI-PRINCIPLES.md` section "Page width" changes in the same PR. Existing tokens only, no new size. No change of function, text or data.
+
+**Part b: the Memory page**
+
 | Tab | Content |
 | --- | --- |
 | **The map**, under the name the owner chose (Constellation by default) | The living map of WP43 and WP44, with Review |
@@ -457,6 +483,10 @@ Connections, Settings**.
 
 **Done when**
 
+- [ ] Part a: a browser test measures every page and both detail pages at wide, laptop and narrow: the left edge, right edge and title position are equal
+  within 1 px, with and without a scrollbar. Only the map's drawing area is exempt.
+- [ ] Part a: a repository check fails when page CSS sets its own outer width again.
+- [ ] Part a: one sheet with all pages side by side, before and after, light and dark. The owner has approved it.
 - [ ] A test opens every old address and every link between the pages and lands on the right tab and item.
 - [ ] Choose a topic on the map, open Notes, then Archive: the same filter in all three, and it can be cleared in one click.
 - [ ] Every function of the three old pages is still there, listed one by one in the PR (import, export, forget, Review, private chats and so on).
@@ -464,7 +494,7 @@ Connections, Settings**.
 - [ ] Keyboard and screen reader: tabs follow the pattern of the catalog, and focus is not lost.
 - [ ] Pictures in light and dark, English and Indonesian, wide, laptop and narrow. The owner has tried it.
 
-**Waits for** WP44. **Review:** IR. **Lock:** `src/ui2/shell` routes, `src/ui2/memory`, `src/ui2/constellation`, `ui-archive`. While it runs, nobody else
+**Waits for** WP44. **Review:** IR. **Lock:** `src/ui2/shell`, the layout CSS of every page (part a), `src/ui2/memory`, `src/ui2/constellation`, `ui-archive`. While it runs, nobody else
 edits the Archive page; WP19 P7 and WP50 part c merge before it or after it.
 
 ## 7. What can start
