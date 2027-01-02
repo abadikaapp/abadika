@@ -166,6 +166,7 @@ export function createLivingMapPage(deps: LivingMapPageDeps): LivingMapPageHandl
 
   function keepClear(): void {
     const { right, bottom } = placeCard();
+    engine?.setCover(cardNode >= 0 ? right : 0, cardNode >= 0 ? bottom : 0);
     if (cardNode >= 0) engine?.reveal(cardNode, right, bottom);
   }
 
@@ -173,6 +174,7 @@ export function createLivingMapPage(deps: LivingMapPageDeps): LivingMapPageHandl
     const had = cardNode >= 0;
     cardNode = -1;
     cardHost.replaceChildren();
+    engine?.setCover(0, 0);
     engine?.select(-1);
     if (had) stage.focus({ preventScroll: true });
   }
@@ -279,6 +281,7 @@ export function createLivingMapPage(deps: LivingMapPageDeps): LivingMapPageHandl
       text: {
         get newest() { return i18n.t("livingMap.newest"); },
         before: (year) => i18n.t("livingMap.before", { year: String(year) }),
+        topic: (t) => ({ name: next.topics.names[t] ?? "", sub: (next.topics.parent[t] ?? -1) >= 0 }),
       },
       onHover: showTip,
       onSelect: (node) => openCard(node, false),

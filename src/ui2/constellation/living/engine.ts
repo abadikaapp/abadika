@@ -25,6 +25,8 @@ const SLOW_SAMPLE_MS = 2_000;
 const SLOW_FRAME_MS = 33;
 const CLICK_SLACK = 6;
 const HIT_PIXELS = 9;
+/** A small topic is not blown up past this. */
+const FOCUS_ZOOM_MAX = 4;
 
 export interface LivingEngineOptions {
   host: HTMLElement;
@@ -49,6 +51,10 @@ export interface LivingEngine {
   fit(): void;
   select(node: number): void;
   selected(): number;
+  /** The part under the card: titles stay out of it. */
+  setCover(right: number, bottom: number): void;
+  /** Brings a whole topic into the part of the map that is not covered. */
+  focusTopic(t: number, right?: number, bottom?: number): void;
   /** Moves the view so the point is on screen, left of `rightInset` pixels. */
   reveal(node: number, rightInset?: number, bottomInset?: number): void;
   camera(): LivingCamera;
@@ -105,6 +111,7 @@ export function createLivingEngine(options: LivingEngineOptions): LivingEngine {
   let phase = 0;
   let selected = -1;
   let hover = -1;
+  const cover = { right: 0, bottom: 0 };
   let offsets = new Float32Array(scene.count * 2);
   const active = new Map<number, [number, number]>();
   let pull: Pull | null = null;
@@ -153,7 +160,7 @@ export function createLivingEngine(options: LivingEngineOptions): LivingEngine {
     if (!renderer) return;
     const state = current();
     renderer.draw(state);
-    if (labels) drawOverlay(labels, scene, state, colors, text, { glow: mode === "full", selected, font });
+    if (labels) drawOverlay(labels, scene, state, colors, text, { glow: mode === "full", selected, font, cover });
     draws += 1;
   }
 
@@ -450,6 +457,26 @@ export function createLivingEngine(options: LivingEngineOptions): LivingEngine {
     fit,
     select,
     selected: () => selected,
+    setCover(right, bottom) {
+      if (cover.right === right && cover.bottom === bottom) return;
+      cover.right = right;
+      cover.bottom = bottom;
+      invalidate();
+    },
+    focusTopic(t, right = 0, bottom = 0) {
+      const topic = scene.topics[t];
+      if (!topic) return;
+      const usable = Math.max(120, width - right);
+      const tall = Math.max(120, height - bottom);
+      // Room for the title under the topic.
+      const reach = topic.extent + 6;
+      camera.z = clampZoom(Math.min(FOCUS_ZOOM_MAX, (usable - 48) / (2 * reach), (tall - 88) / (2 * reach * TILT)));
+      const at = nodePosition(scene, topic.node, phase, [0, 0]);
+      camera.x = at[0] + (width - usable) / 2 / camera.z;
+      camera.y = at[1] + (height - tall) / 2 / camera.z;
+      moved = true;
+      invalidate();
+    },
     reveal(node, rightInset = 0, bottomInset = 0) {
       if (node < 0 || node >= scene.count) return;
       const [x, y] = screenOf(node);
@@ -517,6 +544,7 @@ export function createLivingEngine(options: LivingEngineOptions): LivingEngine {
       pull = null;
       scene.nodes.fill(0, 0, scene.count * NODE_STRIDE);
       scene.links.fill(0);
+      for (const topic of scene.topics) (topic.members as number[]).length = 0;
       offsets.fill(0);
       offsets = new Float32Array(0);
       labels?.clearRect(0, 0, overlay.width, overlay.height);

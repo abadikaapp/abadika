@@ -7,7 +7,10 @@ import { JSDOM } from "jsdom";
 import type { Invoke } from "../src/reader.js";
 import { asLivingChats, wipeLivingChats } from "../src/ui2/constellation/living/data.js";
 import { createLivingEngine, type LightReason, type LivingMode } from "../src/ui2/constellation/living/engine.js";
+import { grab } from "../src/ui2/constellation/living/springs.js";
 import { buildLivingScene, distanceFor, nodePosition, NODE_STRIDE } from "../src/ui2/constellation/living/layout.js";
+import { lineInstances, lineShow } from "../src/ui2/constellation/living/lines.js";
+import { placeTitles } from "../src/ui2/constellation/living/overlay.js";
 import { createLivingMapPage } from "../src/ui2/constellation/living/page.js";
 import type { LivingRenderer, RendererFactory } from "../src/ui2/constellation/living/view.js";
 import { createI18nController } from "../src/ui2/i18n/index.js";
@@ -170,6 +173,46 @@ test("WP44: state and colour reach the numbers the GPU reads", () => {
   assert.equal(scene.links.length, chats.links.kind.length * 3);
 });
 
+test("WP44: a topic's own lines wait for zoom; lines between topics show from far", () => {
+  const scene = buildLivingScene(asLivingChats(livingMapColumns(livingMapFixture(9_000))));
+  const lines = lineInstances(scene);
+  assert.equal(lines.length / 4, scene.links.length / 3);
+  let inside = 0;
+  for (let k = 0; k < lines.length; k += 4) if (lines[k + 3]! >= 0) inside += 1;
+  assert.ok(inside > 100 && inside < lines.length / 4, "both sorts of line are present");
+  const extent = scene.topics[0]!.extent;
+  assert.equal(lineShow(400, extent, 0.3), 0, "inside a topic, far away");
+  assert.equal(lineShow(400, extent, 2), 1, "inside a topic, near");
+  assert.equal(lineShow(400, -1, 0.3), 1, "between topics");
+  assert.equal(lineShow(20, -1, 0.3), 0, "too short to draw");
+});
+
+test("WP44: titles are whole, never overlap, stay clear of the card, and are fewer far away", () => {
+  const scene = buildLivingScene(asLivingChats(livingMapColumns(livingMapFixture(9_000, true))));
+  const [width, height] = [1200, 700];
+  const placed = (zoom: number, cover = { right: 0, bottom: 0 }, selected = -1) => placeTitles({
+    scene,
+    suns: scene.topics.map((topic) => {
+      const [x, y] = nodePosition(scene, topic.node, 0, [0, 0]);
+      return [x * zoom + width / 2, y * zoom + height / 2] as const;
+    }),
+    zoom, width, height, cover, taken: [], selected,
+    text: (t) => ({ name: `Synthetic topic ${t}`, sub: t % 10 === 9 }),
+    measure: (name) => name.length * 7,
+  });
+  for (const zoom of [0.3, 0.8, 2]) {
+    const titles = placed(zoom, { right: 384, bottom: 0 });
+    assert.ok(titles.length > 0 && titles.length <= Math.floor(((width - 384) * height) / 45_000) + 1);
+    titles.forEach(({ box: [x, y, w, h] }, i) => {
+      assert.ok(x >= 0 && y >= 0 && x + w <= width - 384 && y + h <= height, "whole and beside the card");
+      for (const { box: o } of titles.slice(i + 1)) {
+        assert.ok(!(x < o[0] + o[2] && o[0] < x + w && y < o[1] + o[3] && o[1] < y + h), "titles overlap");
+      }
+    });
+  }
+  assert.ok(placed(0.3).length < scene.topics.length / 2, "far away only some topics are named");
+});
+
 // ---- engine -------------------------------------------------------------
 
 function stage(options: { reducedMotion?: boolean; webgl?: boolean; count?: number } = {}) {
@@ -219,7 +262,7 @@ function stage(options: { reducedMotion?: boolean; webgl?: boolean; count?: numb
   const selected: number[] = [];
   const engine = createLivingEngine({
     host, scene, reducedMotion: options.reducedMotion ?? false,
-    text: { newest: "n", before: (year) => String(year) },
+    text: { newest: "n", before: (year) => String(year), topic: (t) => ({ name: `t${t}`, sub: false }) },
     onHover() {}, onSelect: (node) => selected.push(node), onMode: (mode, reason) => modes.push([mode, reason]),
     createFull: renderer("full"), createLight: renderer("light"),
   });
@@ -366,6 +409,24 @@ test("WP43: Light chosen automatically uses the Light pixel ratio", () => {
   view.engine.setMode("full");
   assert.deepEqual(view.ratios.at(-1), ["full", 2]);
   view.engine.destroy();
+});
+
+test("WP44: a pulled sun takes its chats along, near ones more; linked points follow", () => {
+  const scene = buildLivingScene(asLivingChats(livingMapColumns(livingMapFixture(9_000))));
+  const topic = scene.topics[0]!;
+  const { shares } = grab(scene, topic.node, 40);
+  assert.equal(shares.get(topic.node), 1);
+  const sun = nodePosition(scene, topic.node, 40, [0, 0]);
+  const byDistance = topic.members.map((member) => {
+    const at = nodePosition(scene, member, 40, [0, 0]);
+    return { share: shares.get(member)!, distance: Math.hypot(at[0] - sun[0], at[1] - sun[1]) };
+  }).sort((a, b) => a.distance - b.distance);
+  for (const entry of byDistance) assert.ok(entry.share >= 0.57 - 1e-9 && entry.share <= 0.92 + 1e-9);
+  assert.ok(byDistance[0]!.share > byDistance.at(-1)!.share);
+  const linked = scene.links.findIndex((node, k) => k % 3 === 0 && !topic.members.includes(node));
+  const from = scene.links[linked]!;
+  const to = scene.links[linked + 1]!;
+  assert.ok(grab(scene, from, 40).shares.get(to)! >= 0.32, "the other end of a line follows");
 });
 
 // ---- page ---------------------------------------------------------------

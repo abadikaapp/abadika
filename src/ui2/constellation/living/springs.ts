@@ -1,11 +1,17 @@
 /**
- * MP-WP43: pulling points and letting go, with the spring values of the visual
- * reference. Pure numbers; the engine asks for a step and uploads what moved.
+ * MP-WP43 and WP44: pulling points and letting go, with the spring values of the
+ * visual reference. A sun takes its topic's chats along, near ones more than far
+ * ones; linked points follow a little. Pure numbers; the engine asks for a step
+ * and uploads what moved.
  */
 import { nodePosition, type LivingScene } from "./layout.js";
 
 const STEP = 0.008;
-const NEIGHBOUR_REACH = 26;
+const NEIGHBOUR_REACH = 30;
+/** Share of a dragged sun's movement for its nearest and farthest chat. */
+const MEMBER_NEAR = 0.92;
+const MEMBER_FAR = 0.57;
+const LINKED_SHARE = 0.32;
 
 export interface Pull {
   readonly node: number;
@@ -18,12 +24,30 @@ export interface Pull {
 export function grab(scene: LivingScene, node: number, phase: number): Pull {
   const at: [number, number] = [0, 0];
   const [x, y] = nodePosition(scene, node, phase, [0, 0]);
-  const shares = new Map<number, number>();
-  for (let i = 0; i < scene.count; i += 1) {
+  const apart = (i: number) => {
     nodePosition(scene, i, phase, at);
-    const distance = Math.hypot(at[0] - x, at[1] - y);
-    if (i === node) shares.set(i, 1);
-    else if (distance < NEIGHBOUR_REACH) shares.set(i, Math.max(0.1, 0.55 * (1 - distance / NEIGHBOUR_REACH)));
+    return Math.hypot(at[0] - x, at[1] - y);
+  };
+  const shares = new Map<number, number>([[node, 1]]);
+  const topic = node >= scene.chats ? scene.topics[node - scene.chats] : undefined;
+  if (topic) {
+    const reach = topic.extent + 6;
+    for (const member of topic.members) {
+      const far = Math.min(1, apart(member) / reach);
+      shares.set(member, MEMBER_NEAR - (MEMBER_NEAR - MEMBER_FAR) * far);
+    }
+  } else {
+    for (let i = 0; i < scene.count; i += 1) {
+      const distance = apart(i);
+      if (i !== node && distance < NEIGHBOUR_REACH) {
+        shares.set(i, Math.max(0.1, 0.55 * (1 - distance / NEIGHBOUR_REACH)));
+      }
+    }
+  }
+  const follow = (i: number) => shares.set(i, Math.max(shares.get(i) ?? 0, LINKED_SHARE));
+  for (let k = 0; k < scene.links.length; k += 3) {
+    if (scene.links[k] === node) follow(scene.links[k + 1]!);
+    else if (scene.links[k + 1] === node) follow(scene.links[k]!);
   }
   return { node, shares, dx: 0, dy: 0 };
 }
