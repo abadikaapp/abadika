@@ -232,6 +232,99 @@ pub(crate) fn trim_cr(line: &[u8]) -> &[u8] {
     line.strip_suffix(b"\r").unwrap_or(line)
 }
 
+/// Known program-injected tag names shared across session readers (without `<`/`>`).
+/// Matched anywhere in text with or without attributes (`<tag>` or `<tag ...`).
+pub(crate) const COMMON_PROGRAM_TAG_NAMES: &[&str] = &[
+    "system-reminder",
+    "command-name",
+    "command-message",
+    "local-command-stdout",
+    "local-command-stderr",
+    "task-notification",
+    "bash-input",
+    "bash-stdout",
+    "ci-monitor-event",
+    "teammate-message",
+];
+
+/// Returns `true` when `trimmed` starts with `<`, an ASCII letter, zero or more
+/// ASCII letters/digits/`-`/`_`, then `>` or ASCII whitespace.
+pub(crate) fn starts_with_xml_like_tag(trimmed: &str) -> bool {
+    let bytes = trimmed.as_bytes();
+    if bytes.len() < 3 || bytes[0] != b'<' || !bytes[1].is_ascii_alphabetic() {
+        return false;
+    }
+    let mut i = 2;
+    while i < bytes.len() {
+        let b = bytes[i];
+        if b == b'>' || b.is_ascii_whitespace() {
+            return true;
+        }
+        if b.is_ascii_alphanumeric() || b == b'-' || b == b'_' {
+            i += 1;
+            continue;
+        }
+        return false;
+    }
+    false
+}
+
+/// Returns `true` when `<tag_name>` or `<tag_name ...` (or `<tag_name/>`)
+/// appears anywhere in `text` (ASCII case-insensitive on `tag_name`).
+pub(crate) fn contains_program_tag(text: &str, tag_name: &str) -> bool {
+    let bytes = text.as_bytes();
+    let needle = tag_name.as_bytes();
+    if needle.is_empty() || bytes.len() < needle.len() + 2 {
+        return false;
+    }
+    let mut i = 0;
+    while i + 1 + needle.len() < bytes.len() {
+        if bytes[i] == b'<' && bytes[i + 1..i + 1 + needle.len()].eq_ignore_ascii_case(needle) {
+            let next = bytes[i + 1 + needle.len()];
+            if next == b'>'
+                || next.is_ascii_whitespace()
+                || (next == b'/' && bytes.get(i + 2 + needle.len()) == Some(&b'>'))
+            {
+                return true;
+            }
+        }
+        i += 1;
+    }
+    false
+}
+
+/// Shared fail-safe check: returns `true` when `text` looks like program- or
+/// harness-injected text and therefore MUST NOT be classified as `RecordClass::Owner`.
+///
+/// Matches:
+/// 1. After trimming leading whitespace, text starting with `<` + ASCII letter
+///    + `[A-Za-z0-9_-]*` + (`>` or ASCII whitespace). An owner message that
+///    genuinely starts with an HTML/XML tag is intentionally NOT counted as `owner`.
+/// 2. After trimming leading whitespace, text starting with
+///    `[Request interrupted by user` or any reader-specific `extra_prefixes`.
+/// 3. Any tag in `COMMON_PROGRAM_TAG_NAMES` or `extra_tag_names` anywhere in
+///    `text`, with or without attributes (`<tag>` or `<tag ...`).
+pub(crate) fn is_program_text(
+    text: &str,
+    extra_tag_names: &[&str],
+    extra_prefixes: &[&str],
+) -> bool {
+    let trimmed = text.trim_start();
+    if starts_with_xml_like_tag(trimmed) {
+        return true;
+    }
+    if trimmed.starts_with("[Request interrupted by user") {
+        return true;
+    }
+    if extra_prefixes.iter().any(|p| trimmed.starts_with(p)) {
+        return true;
+    }
+    COMMON_PROGRAM_TAG_NAMES
+        .iter()
+        .chain(extra_tag_names.iter())
+        .any(|tag| contains_program_tag(text, tag))
+}
+
 /// Splits `input` into complete newline-terminated lines, stopping at
 /// `MAX_LINES_PER_BATCH`. Never consumes a trailing line lacking `\n`.
 pub(crate) fn iter_complete_lines(input: &[u8]) -> (Vec<(usize, usize)>, usize, bool, bool) {

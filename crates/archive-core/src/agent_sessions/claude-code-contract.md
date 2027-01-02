@@ -11,7 +11,7 @@ Pure byte-level contract implemented in `claude_code.rs`. No file, database, net
 | `user` | `ctx.is_subagent == true`, `isSidechain: true`, or `agentId` present (and `tool_result` present) | `tool` (never `owner`) |
 | `user` | `ctx.is_subagent == true`, `isSidechain: true`, or `agentId` present (no `tool_result`) | `agent_brief` (never `owner`) |
 | `user` | `toolUseResult` present or any `message.content[]` block has `type: "tool_result"` | `tool` (never `owner`) |
-| `user` | text contains `<system-reminder>`, `<command-name>`, `<local-command-stdout>`, or `<task-notification>` (even mixed with owner text) | `system` (never `owner`) |
+| `user` | after trimming, text starts with `<[A-Za-z][A-Za-z0-9_-]*(>\|whitespace)` or `[Request interrupted by user`, OR contains any known program tag (`system-reminder`, `command-name`, `command-message`, `local-command-stdout`, `local-command-stderr`, `task-notification`, `bash-input`, `bash-stdout`, `ci-monitor-event`, `teammate-message`) anywhere with or without attributes (even mixed with owner text) | `system` (never `owner`) |
 | `user` | `message.role` present and not `"user"` | `system` (never `owner`) |
 | `user` | plain non-empty text, none of the above | `owner` |
 | `user` | empty / image-only / non-text with no `tool_result` | `technical` (never `owner`) |
@@ -36,7 +36,8 @@ Pure byte-level contract implemented in `claude_code.rs`. No file, database, net
 ## Assumptions (documented per BRIEF.md)
 
 1. `message.role` on `type: "user"` may be omitted; if present it must equal `"user"` to classify as `owner`.
-2. Any line containing a known program wrapper tag is classified `system` even if it also contains ordinary text (fail-safe: when unsure, never `owner`).
+2. Any line matching the shared program-text check (`mod.rs::is_program_text`) is classified `system` even if it also contains ordinary text (fail-safe: when unsure, never `owner`). An owner message that genuinely begins with an HTML/XML tag (such as `<div>...`) is therefore NOT counted as `owner`.
 3. `message.content` for `assistant` may be split across multiple lines sharing `message.id`; each line is preserved separately with `message_id` populated so downstream readers can group them.
 4. `summary` lines may omit `uuid` and `sessionId`.
 5. `raw_sha256` hashes the exact line bytes up to `\n` (including `\r` if CRLF); callers slice `input[raw_start..raw_end]` to store verbatim.
+6. **Not compared with a real file:** this contract and its fixtures were written from documentation and invented data only. The switch for each app (WP19 P7 to P9) may not open before the owner has compared this reader against a real file on their own computer.

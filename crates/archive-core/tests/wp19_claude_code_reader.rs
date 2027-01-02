@@ -171,3 +171,57 @@ fn handles_malformed_incomplete_utf8_oversized_and_deep_nesting_without_crash() 
     );
     assert_eq!(huge_batch.counts.oversized, 1);
 }
+
+#[test]
+fn rejects_unlisted_program_tags_attributes_and_interrupt_markers_as_owner() {
+    let program_texts = [
+        "<bash-stdout>ok</bash-stdout>",
+        "<bash-input>ls</bash-input>",
+        "<local-command-stderr>boom</local-command-stderr>",
+        "<command-message>help</command-message>",
+        "<ci-monitor-event>green</ci-monitor-event>",
+        r#"<teammate-message id="a">hi</teammate-message>"#,
+        r#"<system-reminder kind="x">note</system-reminder>"#,
+        "[Request interrupted by user for tool use]",
+        r#"mixed with <system-reminder kind="x">note</system-reminder> text"#,
+        "  <future-wrapper>generated</future-wrapper>",
+        "<div>html starting message fails safe</div>",
+    ];
+    let mut input = Vec::new();
+    for (i, text) in program_texts.iter().enumerate() {
+        let line = serde_json::json!({
+            "type": "user",
+            "uuid": format!("p{i}"),
+            "sessionId": "s-prog",
+            "message": { "role": "user", "content": text }
+        });
+        input.extend_from_slice(serde_json::to_string(&line).unwrap().as_bytes());
+        input.push(b'\n');
+    }
+    // Ordinary owner text containing `< 5` or inline mention without starting tag stays Owner.
+    let ok_lines = ["Is x < 5 true?", "Let's keep the parser strict."];
+    for (i, text) in ok_lines.iter().enumerate() {
+        let line = serde_json::json!({
+            "type": "user",
+            "uuid": format!("ok{i}"),
+            "sessionId": "s-prog",
+            "message": { "role": "user", "content": text }
+        });
+        input.extend_from_slice(serde_json::to_string(&line).unwrap().as_bytes());
+        input.push(b'\n');
+    }
+
+    let batch = parse_batch(&input, 1, SessionSourceContext::default());
+    for (i, text) in program_texts.iter().enumerate() {
+        assert!(
+            !batch.records[i].class.is_owner(),
+            "program text must not be owner: {text:?}, got {:?}",
+            batch.records[i].class
+        );
+        assert_eq!(batch.records[i].class, RecordClass::System);
+    }
+    for j in 0..ok_lines.len() {
+        let idx = program_texts.len() + j;
+        assert_eq!(batch.records[idx].class, RecordClass::Owner);
+    }
+}

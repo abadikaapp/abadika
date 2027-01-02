@@ -7,21 +7,11 @@
 //! See `claude-code-contract.md` in this directory for the full record-type
 //! and classification contract.
 use super::{
-    clamp_record_type, iter_complete_lines, raw_sha256, trim_cr, within_nesting_limit, AgentApp,
-    LineParseError, ParseCounts, ParsedBatch, ParsedLine, RecordClass, SessionSourceContext,
-    ToolUseRef, MAX_JSON_NESTING, MAX_LINE_BYTES,
+    clamp_record_type, is_program_text, iter_complete_lines, raw_sha256, trim_cr,
+    within_nesting_limit, AgentApp, LineParseError, ParseCounts, ParsedBatch, ParsedLine,
+    RecordClass, SessionSourceContext, ToolUseRef, MAX_JSON_NESTING, MAX_LINE_BYTES,
 };
 use serde_json::Value;
-
-/// Program-injected XML-like wrapper tags that appear inside Claude Code `user`
-/// lines. If any appears anywhere in the text — even mixed with owner text —
-/// the line is NOT classified as `RecordClass::Owner`.
-const PROGRAM_WRAPPER_TAGS: &[&str] = &[
-    "<system-reminder>",
-    "<command-name>",
-    "<local-command-stdout>",
-    "<task-notification>",
-];
 
 /// Known non-conversation technical record types observed in Claude Code logs.
 fn is_technical_type(record_type: &str) -> bool {
@@ -51,7 +41,7 @@ fn opt_bool(obj: &serde_json::Map<String, Value>, key: &str) -> bool {
 }
 
 fn has_program_wrapper(text: &str) -> bool {
-    PROGRAM_WRAPPER_TAGS.iter().any(|tag| text.contains(tag))
+    is_program_text(text, &[], &[])
 }
 
 fn extract_user_content(
