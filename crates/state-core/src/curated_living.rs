@@ -10,6 +10,35 @@ use crate::{curated::CuratedEdgeRel, Result, StateStore};
 use rusqlite::params;
 use std::collections::HashMap;
 
+/// The most notes one card holds, and the most quotes one note shows.
+pub const LIVING_CARD_MAX_NOTES: usize = 60;
+const CARD_MAX_QUOTES: usize = 3;
+const CARD_MAX_QUOTE_CHARS: usize = 240;
+
+/// One accepted note as a card of the map shows it.
+#[derive(Clone, Debug, serde::Serialize, PartialEq, Eq)]
+pub struct LivingCardNote {
+    pub kind: String,
+    pub title: String,
+    pub summary: String,
+    /// The note's reason, or its longer text.
+    pub why: Option<String>,
+    pub superseded: bool,
+    /// Title of the note that replaced it, when that one may be shown.
+    pub replaced_by: Option<String>,
+    /// Stored quotes of the note's own current text.
+    pub quotes: Vec<String>,
+}
+
+/// Which notes a card asks for.
+#[derive(Clone, Copy, Debug)]
+pub enum LivingCardOf<'a> {
+    /// The notes whose current text cites this source.
+    Source(&'a str),
+    /// The notes of this topic that still apply.
+    Topic(&'a str),
+}
+
 /// The most topics one answer holds, oldest first.
 pub const LIVING_MAP_MAX_TOPICS: usize = 1_000;
 
@@ -51,7 +80,138 @@ pub struct LivingNotes {
     pub topics_total: usize,
 }
 
+fn clip(text: &str) -> String {
+    match text.char_indices().nth(CARD_MAX_QUOTE_CHARS) {
+        Some((end, _)) => format!("{}…", &text[..end]),
+        None => text.to_owned(),
+    }
+}
+
+/// The revision whose evidence is the note's own (see `living_map_notes`).
+const OWN_REVISION: &str = "COALESCE((SELECT MAX(r.rev) FROM curated_node_revisions r
+    WHERE r.node_id = n.id AND r.status = 'active'), n.current_rev)";
+
+fn visible_note(alias: &str) -> String {
+    format!(
+        "NOT EXISTS (SELECT 1 FROM curated_node_evidence_spans x
+           WHERE x.node_id = {alias}.id
+             AND x.source_ref IN (SELECT value FROM json_each(?1)))"
+    )
+}
+
 impl StateStore {
+    /// The notes of one card, those that still apply first, newest first, and
+    /// how many there are before the limit.
+    pub fn living_card_notes(&self, of: LivingCardOf<'_>) -> Result<(Vec<LivingCardNote>, usize)> {
+        let forgotten = serde_json::to_string(&self.redacted_source_ids()?)
+            .map_err(|_| crate::StateError::InvalidValue)?;
+        let db = self.read_connection()?;
+        let tx = db.unchecked_transaction()?;
+        let (filter, value, source) = match of {
+            LivingCardOf::Source(source) => (
+                format!(
+                    "n.status IN ('active','superseded') AND EXISTS (
+                       SELECT 1 FROM curated_node_evidence_spans e
+                        WHERE e.node_id = n.id AND e.rev = {OWN_REVISION}
+                          AND e.source_ref = ?2)"
+                ),
+                source,
+                Some(source),
+            ),
+            LivingCardOf::Topic(slug) => ("n.status = 'active' AND t.slug = ?2".into(), slug, None),
+        };
+        let mut notes = Vec::new();
+        let mut total = 0;
+        {
+            let replaced = visible_note("b");
+            let mut statement = tx.prepare(&format!(
+                "SELECT n.id, n.kind, n.title, n.summary, n.body, n.attrs_json, n.status,
+                        (SELECT b.title FROM curated_nodes b
+                          WHERE b.id = n.superseded_by_node_id AND {replaced}),
+                        {OWN_REVISION}
+                 FROM curated_nodes n
+                 JOIN topics t ON t.id = n.topic_id AND t.lifecycle = 'active'
+                 WHERE {filter} AND {visible}
+                 ORDER BY n.status = 'superseded', n.updated_at_ms DESC, n.id",
+                visible = visible_note("n"),
+            ))?;
+            let mut quotes = tx.prepare(
+                "SELECT quote FROM curated_node_evidence_spans
+                 WHERE node_id = ?1 AND rev = ?2 AND quote IS NOT NULL
+                   AND (?3 IS NULL OR source_ref = ?3)
+                 ORDER BY ordinal",
+            )?;
+            let mut rows = statement.query(params![forgotten, value])?;
+            while let Some(row) = rows.next()? {
+                total += 1;
+                if notes.len() >= LIVING_CARD_MAX_NOTES {
+                    continue;
+                }
+                let id: String = row.get(0)?;
+                let rev: i64 = row.get(8)?;
+                let body: Option<String> = row.get(4)?;
+                let attrs: String = row.get(5)?;
+                let attrs: serde_json::Value =
+                    serde_json::from_str(&attrs).map_err(|_| crate::StateError::InvalidValue)?;
+                let why = ["why", "reason"]
+                    .iter()
+                    .find_map(|key| attrs.get(*key).and_then(|v| v.as_str()))
+                    .map(str::to_owned)
+                    .or(body);
+                let mut found = Vec::new();
+                let mut spans = quotes.query(params![id, rev, source])?;
+                while let Some(span) = spans.next()? {
+                    let quote = clip(&span.get::<_, String>(0)?);
+                    if found.len() < CARD_MAX_QUOTES && !found.contains(&quote) {
+                        found.push(quote);
+                    }
+                }
+                let status: String = row.get(6)?;
+                notes.push(LivingCardNote {
+                    kind: row.get(1)?,
+                    title: row.get(2)?,
+                    summary: row.get(3)?,
+                    why,
+                    superseded: status == "superseded",
+                    replaced_by: row.get(7)?,
+                    quotes: found,
+                });
+            }
+        }
+        tx.commit()?;
+        Ok((notes, total))
+    }
+
+    /// The saved-chat sources that are members of a topic, and those any visible
+    /// note cites: a member without a note is "not curated".
+    pub fn living_topic_sources(&self, slug: &str) -> Result<(Vec<String>, Vec<String>)> {
+        let forgotten = serde_json::to_string(&self.redacted_source_ids()?)
+            .map_err(|_| crate::StateError::InvalidValue)?;
+        let db = self.read_connection()?;
+        let tx = db.unchecked_transaction()?;
+        let members = tx
+            .prepare(
+                "SELECT DISTINCT tm.source_ref FROM topic_memberships tm
+                 JOIN topics t ON t.id = tm.topic_id AND t.lifecycle = 'active'
+                 WHERE t.slug = ?2 AND tm.member_kind = 'source' AND tm.status = 'active'
+                   AND tm.source_ref IS NOT NULL
+                   AND tm.source_ref NOT IN (SELECT value FROM json_each(?1))",
+            )?
+            .query_map(params![forgotten, slug], |row| row.get(0))?
+            .collect::<std::result::Result<Vec<String>, _>>()?;
+        let cited = tx
+            .prepare(&format!(
+                "SELECT DISTINCT e.source_ref FROM curated_node_evidence_spans e
+                 JOIN curated_nodes n ON n.id = e.node_id AND e.rev = {OWN_REVISION}
+                 WHERE n.status IN ('active','superseded') AND {visible}",
+                visible = visible_note("n"),
+            ))?
+            .query_map(params![forgotten], |row| row.get(0))?
+            .collect::<std::result::Result<Vec<String>, _>>()?;
+        tx.commit()?;
+        Ok((members, cited))
+    }
+
     /// Every accepted note the map draws from (see the module note).
     pub fn living_map_notes(&self) -> Result<LivingNotes> {
         let forgotten = serde_json::to_string(&self.redacted_source_ids()?)

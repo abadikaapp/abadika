@@ -2228,6 +2228,8 @@ fn main() {
             constellation_commands::reject_staged_generation,
             constellation_commands::remove_package_member,
             living_map_commands::read_living_map,
+            living_map_commands::read_living_card,
+            living_map_commands::read_living_topic,
             import_commands::pick_import_source,
             import_commands::inspect_import_source,
             import_commands::start_import,

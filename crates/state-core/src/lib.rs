@@ -66,7 +66,8 @@ pub use curated_graph::{
     REVIEW_MAX_EXCEPTIONS, REVIEW_MAX_GENERATIONS, REVIEW_SAMPLE_SIZE,
 };
 pub use curated_living::{
-    LivingNoteRow, LivingNotes, LivingRelationRow, LivingTopicRow, LIVING_MAP_MAX_TOPICS,
+    LivingCardNote, LivingCardOf, LivingNoteRow, LivingNotes, LivingRelationRow, LivingTopicRow,
+    LIVING_CARD_MAX_NOTES, LIVING_MAP_MAX_TOPICS,
 };
 pub use curation_coverage::{
     CuratedEdgeView, CuratedEdgesRequest, CuratedEdgesResponse, CuratedEvidenceExcerpt,

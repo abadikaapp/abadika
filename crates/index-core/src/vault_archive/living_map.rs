@@ -8,7 +8,7 @@
 //! cache that the Archive list already keeps.
 use super::*;
 use abadika_archive::{parse_rfc3339, ConversationSummary};
-use abadika_state::{CuratedEdgeRel, LivingNotes};
+use abadika_state::{CuratedEdgeRel, LivingCardNote, LivingCardOf, LivingNotes};
 use serde::Serialize;
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -94,6 +94,16 @@ fn point_date(row: &ConversationSummary) -> (i64, u8) {
         }
     }
     (millis(&row.captured_at).unwrap_or(0), DATE_SAVED)
+}
+
+/// What a card of the map shows from the curated notes. No ids and no source ids.
+#[derive(Clone, Debug, Default, Serialize, PartialEq, Eq)]
+pub struct LivingCard {
+    pub notes: Vec<LivingCardNote>,
+    /// Notes before the limit.
+    pub total: usize,
+    /// For a topic: its saved chats that no note cites yet.
+    pub not_curated: usize,
 }
 
 /// Gives each point its topic and state, and draws the lines, from the notes.
@@ -258,6 +268,71 @@ impl VaultCaptureStore {
     /// Every visible chat for the living map (see the module note).
     pub fn living_map(&self) -> Result<LivingMap> {
         self.living_map_capped(LIVING_MAP_MAX_CHATS)
+    }
+
+    /// The card of one saved chat. A forgotten chat is refused.
+    pub fn living_chat_card(&self, archive_id: &str) -> Result<LivingCard> {
+        let _interactive = crate::jobs::interactive();
+        crate::vault_import::refuse_reentrant_call()?;
+        let _privacy = VaultWriterFence::privacy_reader(&self.root)
+            .map_err(|_| IndexError::InvalidEvidence)?;
+        let authority = self.open_state_store()?;
+        let (provider, conversation_id): (String, String) = self.connection()?.query_row(
+            "SELECT provider,conversation_id FROM vault_captures WHERE archive_id=?1 LIMIT 1",
+            [archive_id],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )?;
+        self.require_visible(&authority, &provider, &conversation_id)?;
+        let source = Self::source_id(&provider, &conversation_id)?;
+        let (notes, total) = authority.living_card_notes(LivingCardOf::Source(&source))?;
+        self.gate
+            .validate_lease(self.lease)
+            .map_err(|_| IndexError::Revoked)?;
+        Ok(LivingCard {
+            notes,
+            total,
+            not_curated: 0,
+        })
+    }
+
+    /// The card of one topic: what applies now and what is still not curated.
+    pub fn living_topic_card(&self, slug: &str) -> Result<LivingCard> {
+        let _interactive = crate::jobs::interactive();
+        crate::vault_import::refuse_reentrant_call()?;
+        let _privacy = VaultWriterFence::privacy_reader(&self.root)
+            .map_err(|_| IndexError::InvalidEvidence)?;
+        let authority = self.open_state_store()?;
+        let (notes, total) = authority.living_card_notes(LivingCardOf::Topic(slug))?;
+        let (members, cited) = authority.living_topic_sources(slug)?;
+        let cited: HashSet<String> = cited.into_iter().collect();
+        let mut waiting: HashSet<String> = members
+            .into_iter()
+            .filter(|source| !cited.contains(source))
+            .collect();
+        // Only chats that are saved here count.
+        let mut saved = HashSet::new();
+        {
+            let db = self.connection()?;
+            let mut statement = db.prepare(
+                "SELECT c.provider,c.conversation_id FROM vault_captures c
+                 JOIN vault_current_snapshots current
+                   ON current.archive_id=c.archive_id AND current.snapshot_id=c.snapshot_id",
+            )?;
+            let mut rows = statement.query([])?;
+            while let Some(row) = rows.next()? {
+                let (provider, conversation_id): (String, String) = (row.get(0)?, row.get(1)?);
+                saved.insert(Self::source_id(&provider, &conversation_id)?);
+            }
+        }
+        waiting.retain(|source| saved.contains(source));
+        self.gate
+            .validate_lease(self.lease)
+            .map_err(|_| IndexError::Revoked)?;
+        Ok(LivingCard {
+            notes,
+            total,
+            not_curated: waiting.len(),
+        })
     }
 
     fn living_map_capped(&self, max: usize) -> Result<LivingMap> {
@@ -753,6 +828,71 @@ mod tests {
         let map = archive.living_map().unwrap();
         assert!(map.link_kind.is_empty());
         assert!(map.state.iter().all(|&state| state == STATE_UNCURATED));
+    }
+
+    #[test]
+    fn cards_show_what_applies_what_was_replaced_and_the_quotes_and_refuse_the_forgotten() {
+        let (_home, gate, archive, admin) = fixture();
+        let s = chats(&archive, 3);
+        let mut old = note("garden", "old-water", &[&s[0]]);
+        if let CnfRecord::Upsert {
+            evidence, attrs, ..
+        } = &mut old
+        {
+            evidence[0].quote = Some("water every day".into());
+            attrs.insert(
+                "why".into(),
+                abadika_state::AttrValue::String("the beds dry out".into()),
+            );
+        }
+        publish(
+            &archive,
+            "garden",
+            &[
+                old,
+                newer("garden", "new-water", "old-water", &[&s[1]]),
+                note("garden", "soil", &[&s[0]]),
+            ],
+        );
+        let ids = archive.living_map().unwrap().ids;
+        let (first, second, third) = (&ids[2], &ids[1], &ids[0]);
+
+        let card = archive.living_chat_card(first).unwrap();
+        assert_eq!(card.total, 2);
+        let titles: Vec<_> = card.notes.iter().map(|note| note.title.as_str()).collect();
+        assert_eq!(titles, ["Synthetic soil", "Synthetic old-water"]);
+        let replaced = &card.notes[1];
+        assert!(replaced.superseded);
+        assert_eq!(replaced.replaced_by.as_deref(), Some("Synthetic new-water"));
+        assert_eq!(replaced.why.as_deref(), Some("the beds dry out"));
+        assert_eq!(replaced.quotes, ["water every day"]);
+        assert!(archive.living_chat_card(third).unwrap().notes.is_empty());
+
+        let topic = archive.living_topic_card("garden").unwrap();
+        assert_eq!(topic.total, 2, "only what applies now");
+        assert!(topic.notes.iter().all(|note| !note.superseded));
+        let wire = serde_json::to_string(&(&card, &topic)).unwrap();
+        assert!(!wire.contains("src:v1:") && !wire.contains("b3:"));
+
+        let state = archive.open_state_store().unwrap();
+        state
+            .redact_source(&admin, &s[1], "Synthetic forget")
+            .unwrap();
+        assert!(matches!(
+            archive.living_chat_card(second),
+            Err(IndexError::Revoked)
+        ));
+        let card = archive.living_chat_card(first).unwrap();
+        assert_eq!(
+            card.total, 1,
+            "the note the forgotten chat replaced goes too"
+        );
+        gate.lock();
+        assert!(matches!(
+            archive.living_chat_card(first),
+            Err(IndexError::Revoked)
+        ));
+        assert!(archive.living_topic_card("garden").is_err());
     }
 
     /// A measurement, not a check: run with `--ignored --nocapture`.
