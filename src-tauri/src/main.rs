@@ -2262,6 +2262,8 @@ fn main() {
             import_commands::start_import,
             import_commands::start_import_batch,
             import_commands::cancel_import,
+            import_commands::get_import_status,
+            import_commands::acknowledge_import_status,
             refresh_archive_index,
             rebuild_archive_index,
             get_archive_index_stats,

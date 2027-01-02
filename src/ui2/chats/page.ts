@@ -1,12 +1,15 @@
 import type { ConversationSummary } from "../../contracts.js";
 import type { ClipboardWriter, Invoke } from "../../reader.js";
 import type { Ui2PageContext, Ui2PageHandle } from "../shell/page.js";
-import { createUi2Button } from "../ui-kit/index.js";
+import { createUi2Banner, createUi2Button } from "../ui-kit/index.js";
 import { createArchiveList } from "./archive-list.js";
 import { createChatReader, type ChatReaderHandle } from "./chat-reader.js";
 import { displayTitle } from "./display-text.js";
 import {
+  asImportEngineStatus,
   createImportDialog,
+  importErrorKey,
+  type ImportEngineStatus,
   type ImportProgressEvent,
   type ImportProgressUpdates,
 } from "./import-dialog.js";
@@ -28,6 +31,7 @@ export interface ArchivePageDeps extends Ui2PageContext {
 
 /** Where the "set up saving" action goes when the archive is empty. */
 const CONNECTIONS_PATH = "/connections";
+const IMPORT_POLL_MS = 1500;
 
 /**
  * MP-UI2-06: the Archive destination. A list of everything saved or imported,
@@ -57,11 +61,16 @@ export function createArchivePage(deps: ArchivePageDeps): Ui2PageHandle {
     onRetry: () => { void loadList(); },
     ...(deps.navigate ? { onSetup: () => deps.navigate?.(CONNECTIONS_PATH) } : {}),
   });
-  listView.append(head, list.element);
+  const importStatusEl = doc.createElement("div");
+  importStatusEl.hidden = true;
+  listView.append(head, importStatusEl, list.element);
 
   let listVersion = 0;
   let loaded = false;
   let refreshing = false;
+  let importStatus: ImportEngineStatus | null = null;
+  let importTimer: ReturnType<typeof setTimeout> | undefined;
+  let syncingEngine = false;
 
   function paintHead(): void {
     lead.textContent = i18n.t("arch.lead");
@@ -82,13 +91,130 @@ export function createArchivePage(deps: ArchivePageDeps): Ui2PageHandle {
     head.replaceChildren(lead, actions);
   }
   let alive = true;
+  function isImportRunning(): boolean {
+    return importStatus?.state === "running" || importDialog.isBusy();
+  }
+
+  function paintImportBanner(): void {
+    importStatusEl.replaceChildren();
+    if (isImportRunning()) {
+      importStatusEl.hidden = false;
+      const cancelling = importStatus?.state === "running" && importStatus.cancelling;
+      const banner = createUi2Banner(doc, {
+        tone: "neutral",
+        title: i18n.t(cancelling ? "imp.stopping" : "imp.runT"),
+        message: i18n.t("imp.runBannerNote"),
+        actionLabel: i18n.t("imp.viewProgress"),
+        onAction: () => importDialog.open(importButton ?? null),
+      });
+      banner.dataset.ui2ImportStatus = "running";
+      importStatusEl.append(banner);
+      return;
+    }
+    if (!importStatus || importStatus.state === "idle" || importDialog.isShowingResult()) {
+      importStatusEl.hidden = true;
+      return;
+    }
+    importStatusEl.hidden = false;
+    const seq = importStatus.seq;
+    if (importStatus.state === "failed") {
+      const key = importErrorKey(importStatus.errorCode);
+      const banner = createUi2Banner(doc, {
+        tone: key === "imp.err.cancelled" ? "neutral" : "warn",
+        title: i18n.t(key === "imp.err.cancelled" ? "imp.stoppedT" : "imp.failedT"),
+        message: i18n.t(key),
+        actionLabel: i18n.t("action.dismiss"),
+        onAction: () => { void dismissImportStatus(seq); },
+      });
+      banner.dataset.ui2ImportStatus = "failed";
+      importStatusEl.append(banner);
+      return;
+    }
+    if (importStatus.state !== "succeeded") return;
+    const locale = i18n.getLocale() === "id" ? "id-ID" : "en-US";
+    const rules = new Intl.PluralRules(locale);
+    const totalImported = importStatus.receipts.reduce((sum, r) => sum + (r.ok ? r.imported : 0), 0);
+    const failedFiles = importStatus.receipts.filter((r) => !r.ok).length;
+    const addedText = i18n.t(
+      rules.select(totalImported) === "one" ? "imp.r.added.one" : "imp.r.added.other",
+      { n: i18n.formatNumber(totalImported) },
+    );
+    const message = failedFiles > 0
+      ? `${addedText} · ${i18n.t(
+          rules.select(failedFiles) === "one" ? "imp.r.failedFiles.one" : "imp.r.failedFiles.other",
+          { n: i18n.formatNumber(failedFiles) },
+        )}`
+      : addedText;
+    const banner = createUi2Banner(doc, {
+      tone: failedFiles > 0 ? "warn" : "ok",
+      title: i18n.t("imp.doneT"),
+      message,
+      actionLabel: i18n.t("action.dismiss"),
+      onAction: () => { void dismissImportStatus(seq); },
+    });
+    banner.dataset.ui2ImportStatus = "succeeded";
+    importStatusEl.append(banner);
+  }
+
+  function scheduleImportPoll(): void {
+    clearTimeout(importTimer);
+    if (!alive || !isImportRunning()) return;
+    importTimer = setTimeout(() => {
+      void refreshImportStatus();
+    }, IMPORT_POLL_MS);
+  }
+
+  async function refreshImportStatus(): Promise<void> {
+    const wasRunning = isImportRunning();
+    try {
+      const parsed = asImportEngineStatus(await invoke<unknown>("get_import_status", {}));
+      if (!alive) return;
+      if (parsed) {
+        importStatus = parsed;
+        syncingEngine = true;
+        try {
+          importDialog.syncEngineStatus(parsed);
+        } finally {
+          syncingEngine = false;
+        }
+        paintImportBanner();
+        scheduleImportPoll();
+        return;
+      }
+    } catch {
+      // Keep the last known status; never invent idle on failure.
+    }
+    if (!alive) return;
+    if (wasRunning) {
+      paintImportBanner();
+      scheduleImportPoll();
+    }
+  }
+
+  async function dismissImportStatus(seq: number): Promise<void> {
+    try {
+      const parsed = asImportEngineStatus(await invoke<unknown>("acknowledge_import_status", { seq }));
+      if (!alive) return;
+      if (parsed) importStatus = parsed;
+      paintImportBanner();
+    } catch {
+      // Keep the banner visible if acknowledging failed.
+    }
+  }
+
   const importDialog = createImportDialog({
     doc,
     host: root,
     i18n,
     invoke,
     ...(deps.importProgress ? { importProgress: deps.importProgress } : {}),
-    onImported: () => { if (alive) void reloadList(false); },
+    onStarted: () => { void refreshImportStatus(); },
+    onResultClosed: (seq) => { void dismissImportStatus(seq); },
+    onImported: () => {
+      if (!alive) return;
+      void reloadList(false);
+      if (!syncingEngine) void refreshImportStatus();
+    },
   });
   paintHead();
   root.append(listView);
@@ -165,6 +291,7 @@ export function createArchivePage(deps: ArchivePageDeps): Ui2PageHandle {
 
   const unsubscribe = i18n.subscribe(() => {
     paintHead();
+    paintImportBanner();
     importDialog.rebuild();
     list.rebuild();
     reader?.rebuild();
@@ -173,12 +300,14 @@ export function createArchivePage(deps: ArchivePageDeps): Ui2PageHandle {
   const stopUpdates = deps.archiveUpdates?.(() => { if (alive) void reloadList(false); });
 
   void loadList();
+  void refreshImportStatus();
 
   return {
     element: root,
     destroy() {
       alive = false;
       listVersion += 1;
+      clearTimeout(importTimer);
       unsubscribe();
       stopUpdates?.();
       importDialog.destroy();

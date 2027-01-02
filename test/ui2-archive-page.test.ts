@@ -1492,3 +1492,298 @@ test("leaving the Archive page in the shell unsubscribes the import-progress lis
   assert.equal(channel.unsubscribed(), 1, "leaving Archive removes the import-progress listener");
   shell.destroy();
 });
+
+test("WP50c: leaving and returning to Archive keeps import progress, Stop, and final result", async () => {
+  const channel = createProgressChannel();
+  const dom = new JSDOM('<!doctype html><body><div id="root"></div></body>', { pretendToBeVisual: true });
+  const doc = dom.window.document;
+  Object.assign(globalThis, { document: doc, window: dom.window });
+
+  let status: Record<string, unknown> = { state: "idle" };
+  let cancelCalls = 0;
+  let acknowledged: number[] = [];
+
+  const invoke: Invoke = async <T>(command: string, args: Record<string, unknown> = {}) => {
+    switch (command) {
+      case "list_conversations":
+        return [] as T;
+      case "get_import_status":
+        return status as T;
+      case "acknowledge_import_status": {
+        const seq = Number(args.seq);
+        acknowledged.push(seq);
+        if (status.state !== "running" && status.seq === seq) status = { state: "idle" };
+        return status as T;
+      }
+      case "cancel_import":
+        cancelCalls += 1;
+        if (status.state === "running") status = { ...status, cancelling: true };
+        return true as T;
+      case "start_import":
+        status = { state: "running", progress: { phase: "publishing", done: 40, total: 100 }, cancelling: false, seq: 1 };
+        return await new Promise<T>(() => {});
+      default:
+        return undefined as T;
+    }
+  };
+  const i18n = createI18nController({ initialLocale: "en", storage: { getItem: () => null, setItem: () => {} } });
+  const shell = mountUi2Shell(doc.getElementById("root")!, {
+    onLock: () => {},
+    i18n,
+    pages: createUi2Pages({ invoke, importProgress: channel.subscribe }),
+  });
+  const settle = async () => {
+    for (let i = 0; i < 12; i += 1) await new Promise((resolve) => setTimeout(resolve, 0));
+  };
+
+  // Start import reported by the engine (even if user left Archive and returned)
+  status = { state: "running", progress: { phase: "publishing", done: 40, total: 100 }, cancelling: false, seq: 1 };
+  shell.navigate("/archive");
+  await settle();
+
+  // Reopen Import dialog after returning to Archive
+  const importBtn = [...doc.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent?.trim() === "Import")!;
+  importBtn.click();
+  await settle();
+
+  const dlg = doc.querySelector<HTMLElement>(".ui2-imp")!;
+  assert.match(dlg.textContent ?? "", /Saving chats/);
+  assert.match(dlg.textContent ?? "", /40 of 100 \(40%\)/);
+
+  const stop = [...dlg.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent?.trim() === "Stop import")!;
+  assert.ok(stop, "Stop import button is available after returning to Archive");
+  stop.click();
+  await settle();
+  assert.equal(cancelCalls, 1);
+
+  // Leave Archive again, finish with failure while away, then return
+  shell.navigate("/memory");
+  await settle();
+  status = { state: "failed", error_code: "E_STORAGE_IO", finished_at: 1700000000, seq: 1 };
+  shell.navigate("/archive");
+  await settle();
+
+  const banner = doc.querySelector<HTMLElement>('[data-ui2-import-status]');
+  assert.ok(banner, "failed import banner is shown on return to Archive");
+  assert.match(banner.textContent ?? "", /Your archive could not be written/);
+  assert.doesNotMatch(banner.textContent ?? "", /E_STORAGE_IO/);
+
+  // Indonesian copy also works without raw codes
+  i18n.setLocale("id");
+  const idBanner = doc.querySelector<HTMLElement>('[data-ui2-import-status]')!;
+  assert.match(idBanner.textContent ?? "", /Impor tidak selesai/);
+  assert.doesNotMatch(idBanner.textContent ?? "", /E_STORAGE_IO/);
+
+  // Dismissing acknowledges the engine status
+  idBanner.querySelector<HTMLButtonElement>("button")!.click();
+  await settle();
+  assert.deepEqual(acknowledged, [1]);
+  assert.equal(doc.querySelector('[data-ui2-import-status]'), null);
+
+  shell.destroy();
+});
+
+test("WP50c R2: failed or malformed status poll keeps running banner and keeps polling until finished", async () => {
+  const dom = new JSDOM('<!doctype html><body><div id="root"></div></body>', { pretendToBeVisual: true });
+  const doc = dom.window.document;
+  Object.assign(globalThis, { document: doc, window: dom.window });
+  let reads = 0;
+  const invoke: Invoke = async <T>(command: string) => {
+    if (command === "list_conversations") return [] as T;
+    if (command === "get_import_status") {
+      reads += 1;
+      if (reads === 1) return { state: "running", progress: { phase: "publishing", done: 10, total: 20 }, cancelling: false, seq: 3 } as T;
+      if (reads === 2) throw new Error("E_STORAGE_IO:transient");
+      if (reads === 3) return { broken: true } as T;
+      return {
+        state: "succeeded",
+        finished_at: 1700000100,
+        seq: 3,
+        receipts: [
+          { ok: true, alreadyComplete: false, imported: 5, deduplicated: 0, rawOnly: 0, rejected: 0, indexSynced: true, needsConfirmationAgain: false },
+        ],
+      } as T;
+    }
+    return undefined as T;
+  };
+  const i18n = createI18nController({ initialLocale: "en", storage: { getItem: () => null, setItem: () => {} } });
+  const page = createArchivePage({ doc, i18n, invoke });
+  doc.getElementById("root")!.append(page.element);
+  const settle = async () => {
+    for (let i = 0; i < 12; i += 1) await new Promise((resolve) => setTimeout(resolve, 0));
+  };
+  await settle();
+  assert.equal(reads, 1);
+  assert.equal(doc.querySelector('[data-ui2-import-status]')?.getAttribute("data-ui2-import-status"), "running");
+
+  await new Promise((resolve) => setTimeout(resolve, 1650));
+  await settle();
+  assert.equal(reads, 2);
+  assert.equal(doc.querySelector('[data-ui2-import-status]')?.getAttribute("data-ui2-import-status"), "running");
+
+  await new Promise((resolve) => setTimeout(resolve, 1650));
+  await settle();
+  assert.equal(reads, 3);
+  assert.equal(doc.querySelector('[data-ui2-import-status]')?.getAttribute("data-ui2-import-status"), "running");
+
+  await new Promise((resolve) => setTimeout(resolve, 1650));
+  await settle();
+  assert.equal(reads, 4);
+  const doneBanner = doc.querySelector('[data-ui2-import-status="succeeded"]')!;
+  assert.ok(doneBanner);
+  assert.match(doneBanner.textContent ?? "", /5 conversations added/);
+  page.destroy();
+});
+
+test("WP50c R2: early idle read after starting import keeps polling until running, and closing result dialog acknowledges seq", async () => {
+  const dom = new JSDOM('<!doctype html><body><div id="root"></div></body>', { pretendToBeVisual: true });
+  const doc = dom.window.document;
+  Object.assign(globalThis, { document: doc, window: dom.window });
+  let reads = 0;
+  let resolveImport!: (value: unknown) => void;
+  const acknowledged: number[] = [];
+  const invoke: Invoke = async <T>(command: string, args: Record<string, unknown> = {}) => {
+    switch (command) {
+      case "list_conversations":
+        return [] as T;
+      case "get_security_status":
+        return { vault_mode: "encrypted" } as T;
+      case "pick_import_source":
+        return { selections: [{ selection: "sel-1", label: "export.zip" }] } as T;
+      case "inspect_import_source":
+        return { files: 1, bytes: 2048, candidates: [{ bytes: 2048 }], sourceToken: "tok-1" } as T;
+      case "start_import":
+        return await new Promise<T>((resolve) => { resolveImport = resolve as (value: unknown) => void; });
+      case "get_import_status":
+        reads += 1;
+        // 1: mount (idle), 2: onStarted too early (idle), 3: next poll (running), 4: finished (succeeded)
+        if (reads <= 2) return { state: "idle" } as T;
+        if (reads === 3) return { state: "running", progress: { phase: "publishing", done: 1, total: 2 }, cancelling: false, seq: 9 } as T;
+        return {
+          state: "succeeded",
+          finished_at: 1700000200,
+          seq: 9,
+          receipts: [
+            { ok: true, alreadyComplete: false, imported: 2, deduplicated: 0, rawOnly: 0, rejected: 0, indexSynced: true, needsConfirmationAgain: false },
+          ],
+        } as T;
+      case "acknowledge_import_status":
+        acknowledged.push(Number(args.seq));
+        return { state: "idle" } as T;
+      default:
+        return undefined as T;
+    }
+  };
+  const i18n = createI18nController({ initialLocale: "en", storage: { getItem: () => null, setItem: () => {} } });
+  const page = createArchivePage({ doc, i18n, invoke });
+  doc.getElementById("root")!.append(page.element);
+  const settle = async () => {
+    for (let i = 0; i < 12; i += 1) await new Promise((resolve) => setTimeout(resolve, 0));
+  };
+  await settle();
+
+  // Open Import, pick, inspect, enter passphrase, start import.
+  [...doc.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent?.trim() === "Import")!.click();
+  await settle();
+  doc.querySelector<HTMLButtonElement>("[data-ui2-import-pick]")!.click();
+  await settle();
+  [...doc.querySelectorAll<HTMLButtonElement>(".ui2-imp button")].find((b) => b.textContent?.trim() === "Continue")!.click();
+  await settle();
+  const pw = doc.querySelector<HTMLInputElement>('.ui2-imp input[type="password"]')!;
+  pw.value = "synthetic-pass";
+  pw.dispatchEvent(new dom.window.Event("input", { bubbles: true }));
+  doc.querySelector<HTMLButtonElement>("[data-ui2-import-go]")!.click();
+  await settle();
+  assert.equal(reads, 2, "onStarted read occurred while engine still answered idle");
+
+  // Close dialog on the same page; banner must still show Importing and keep polling.
+  doc.querySelector<HTMLButtonElement>('.ui2-imp .ui2-dialog-head button')!.click();
+  await settle();
+  assert.ok(doc.querySelector('[data-ui2-import-status="running"]'), "early idle read must still show running banner");
+
+  // Next poll returns running.
+  await new Promise((resolve) => setTimeout(resolve, 1650));
+  await settle();
+  assert.equal(reads, 3);
+  assert.ok(doc.querySelector('[data-ui2-import-status="running"]'));
+
+  // Reopen the dialog and let the import finish while the dialog shows the result.
+  [...doc.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent?.trim() === "View progress")!.click();
+  await settle();
+  resolveImport({ alreadyComplete: false, imported: 2, deduplicated: 0, rawOnly: 0, rejected: 0, indexSynced: true });
+  await settle();
+  assert.equal(reads, 4);
+  assert.equal(doc.querySelector('[data-ui2-import-status]'), null, "banner does not repeat the result shown in the open dialog");
+
+  // Closing the dialog displaying the result acknowledges that seq.
+  [...doc.querySelectorAll<HTMLButtonElement>(".ui2-imp button")].find((b) => b.textContent?.trim() === "Done")!.click();
+  await settle();
+  assert.deepEqual(acknowledged, [9]);
+  assert.equal(doc.querySelector('[data-ui2-import-status]'), null);
+  page.destroy();
+});
+
+test("WP50c R2: partly failed import banner reports how many files did not finish in EN and ID", async () => {
+  const dom = new JSDOM('<!doctype html><body><div id="root"></div></body>', { pretendToBeVisual: true });
+  const doc = dom.window.document;
+  Object.assign(globalThis, { document: doc, window: dom.window });
+  const invoke: Invoke = async <T>(command: string) => {
+    if (command === "list_conversations") return [] as T;
+    if (command === "get_import_status") {
+      return {
+        state: "succeeded",
+        finished_at: 1700000300,
+        seq: 11,
+        receipts: [
+          { ok: true, alreadyComplete: false, imported: 3, deduplicated: 0, rawOnly: 0, rejected: 0, indexSynced: true, needsConfirmationAgain: false },
+          { ok: false, alreadyComplete: false, imported: 0, deduplicated: 0, rawOnly: 0, rejected: 0, indexSynced: false, errorCode: "E_STORAGE_IO", needsConfirmationAgain: false },
+          { ok: false, alreadyComplete: false, imported: 0, deduplicated: 0, rawOnly: 0, rejected: 0, indexSynced: false, errorCode: "E_SOURCE_CHANGED", needsConfirmationAgain: false },
+        ],
+      } as T;
+    }
+    return undefined as T;
+  };
+  const i18n = createI18nController({ initialLocale: "en", storage: { getItem: () => null, setItem: () => {} } });
+  const page = createArchivePage({ doc, i18n, invoke });
+  doc.getElementById("root")!.append(page.element);
+  for (let i = 0; i < 12; i += 1) await new Promise((resolve) => setTimeout(resolve, 0));
+
+  const enBanner = doc.querySelector('[data-ui2-import-status="succeeded"]')!;
+  assert.match(enBanner.textContent ?? "", /3 conversations added/);
+  assert.match(enBanner.textContent ?? "", /2 files did not finish/);
+  assert.doesNotMatch(enBanner.textContent ?? "", /E_STORAGE_IO|E_SOURCE_CHANGED/);
+
+  i18n.setLocale("id");
+  const idBanner = doc.querySelector('[data-ui2-import-status="succeeded"]')!;
+  assert.match(idBanner.textContent ?? "", /3 percakapan ditambahkan/);
+  assert.match(idBanner.textContent ?? "", /2 file tidak selesai/);
+  assert.doesNotMatch(idBanner.textContent ?? "", /E_STORAGE_IO|E_SOURCE_CHANGED/);
+  page.destroy();
+});
+
+test("WP50c R3: running page banner tells the user they can use other pages, not close the window", async () => {
+  const dom = new JSDOM('<!doctype html><body><div id="root"></div></body>', { pretendToBeVisual: true });
+  const doc = dom.window.document;
+  Object.assign(globalThis, { document: doc, window: dom.window });
+  const invoke: Invoke = async <T>(command: string) => {
+    if (command === "list_conversations") return [] as T;
+    if (command === "get_import_status") {
+      return { state: "running", progress: { phase: "publishing", done: 120, total: 300 }, cancelling: false, seq: 1 } as T;
+    }
+    return undefined as T;
+  };
+  const i18n = createI18nController({ initialLocale: "en", storage: { getItem: () => null, setItem: () => {} } });
+  const page = createArchivePage({ doc, i18n, invoke });
+  doc.getElementById("root")!.append(page.element);
+  for (let i = 0; i < 12; i += 1) await new Promise((resolve) => setTimeout(resolve, 0));
+
+  const enBanner = doc.querySelector('[data-ui2-import-status="running"]')!;
+  assert.match(enBanner.textContent ?? "", /You can use other pages\. The import keeps going\./);
+  assert.doesNotMatch(enBanner.textContent ?? "", /close this window/);
+
+  i18n.setLocale("id");
+  const idBanner = doc.querySelector('[data-ui2-import-status="running"]')!;
+  assert.match(idBanner.textContent ?? "", /Kamu boleh membuka halaman lain\. Impor tetap berjalan\./);
+  assert.doesNotMatch(idBanner.textContent ?? "", /menutup jendela/);
+  page.destroy();
+});
