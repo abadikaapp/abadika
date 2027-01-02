@@ -551,14 +551,19 @@ export function createLivingEngine(options: LivingEngineOptions): LivingEngine {
     },
     setFilter(shown) {
       if (destroyed) return;
-      let changed = false;
+      const changed: number[] = [];
       for (let i = 0; i < scene.count; i += 1) {
         const at = i * NODE_STRIDE + 7;
         const kind = (scene.nodes[at]! % FILTERED_OUT) + (!shown || shown(i) ? 0 : FILTERED_OUT);
-        changed ||= kind !== scene.nodes[at];
-        scene.nodes[at] = kind;
+        if (kind !== scene.nodes[at]) {
+          scene.nodes[at] = kind;
+          changed.push(i);
+        }
       }
-      if (changed) apply(mode, reason);
+      if (changed.length) {
+        renderer?.filterChanged(changed, scene);
+        invalidate();
+      }
     },
     setCover(right, bottom) {
       if (cover.right === right && cover.bottom === bottom) return;

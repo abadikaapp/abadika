@@ -150,10 +150,10 @@ export const createGlRenderer: RendererFactory = (canvas, scene, colors, onLost)
   const lineVertices = context.createVertexArray();
   const lineBuffer = context.createBuffer();
   const lines = lineInstances(scene);
-  const lineCount = lines.length / 4;
+  let lineCount = lines.length / 4;
   context.bindVertexArray(lineVertices);
   context.bindBuffer(context.ARRAY_BUFFER, lineBuffer);
-  context.bufferData(context.ARRAY_BUFFER, lines, context.STATIC_DRAW);
+  context.bufferData(context.ARRAY_BUFFER, lines, context.DYNAMIC_DRAW);
   context.enableVertexAttribArray(0);
   context.vertexAttribPointer(0, 4, context.FLOAT, false, 0, 0);
   context.vertexAttribDivisor(0, 1);
@@ -227,6 +227,31 @@ export const createGlRenderer: RendererFactory = (canvas, scene, colors, onLost)
         row.fill(0);
         row.set(offsets.subarray(y * ROW * 2, (y + 1) * ROW * 2));
         context.texSubImage2D(context.TEXTURE_2D, 0, 0, y, ROW, 1, context.RG, context.FLOAT, row);
+      }
+    },
+    filterChanged(ids, next) {
+      const touched = new Set<number>();
+      for (const id of ids) touched.add(Math.floor(id / ROW));
+      context.activeTexture(context.TEXTURE0);
+      context.bindTexture(context.TEXTURE_2D, nodeTexture);
+      const row = new Float32Array(ROW * NODE_STRIDE);
+      for (const y of touched) {
+        row.fill(0);
+        const start = y * ROW * NODE_STRIDE;
+        row.set(next.nodes.subarray(start, start + ROW * NODE_STRIDE));
+        context.texSubImage2D(context.TEXTURE_2D, 0, 0, y, ROW * 2, 1, context.RGBA, context.FLOAT, row);
+      }
+      row.fill(0);
+      const updated = lineInstances(next);
+      if (updated.length || lineCount) {
+        context.bindBuffer(context.ARRAY_BUFFER, lineBuffer);
+        if (updated.length / 4 === lineCount) {
+          context.bufferSubData(context.ARRAY_BUFFER, 0, updated);
+        } else {
+          context.bufferData(context.ARRAY_BUFFER, updated, context.DYNAMIC_DRAW);
+          lineCount = updated.length / 4;
+        }
+        context.bindBuffer(context.ARRAY_BUFFER, null);
       }
     },
     destroy() {

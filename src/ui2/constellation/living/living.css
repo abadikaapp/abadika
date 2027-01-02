@@ -88,8 +88,8 @@
   max-width: calc(100% - 24px);
   display: flex;
   flex-direction: column;
-  gap: var(--s2);
-  overflow: auto;
+  gap: var(--s3);
+  overflow: hidden;
   padding: var(--s4);
   border-radius: var(--r-lg);
   border: var(--hairline) solid var(--line);
@@ -106,6 +106,35 @@
   align-items: flex-start;
   justify-content: space-between;
   gap: var(--s2);
+  flex: 0 0 auto;
+}
+
+.ui2-living-card-body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s2);
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
+  padding-bottom: var(--s2);
+  background:
+    linear-gradient(var(--surface) 30%, transparent) center top / 100% var(--s5) no-repeat local,
+    linear-gradient(transparent, var(--surface) 70%) center bottom / 100% var(--s5) no-repeat local,
+    linear-gradient(var(--line), transparent) center top / 100% var(--s2) no-repeat scroll,
+    linear-gradient(transparent, var(--line)) center bottom / 100% var(--s2) no-repeat scroll;
+}
+
+.ui2-living-card-body > * {
+  flex-shrink: 0;
+}
+
+.ui2-living-card-foot {
+  flex: 0 0 auto;
+  padding-top: var(--s3);
+  border-top: var(--hairline) solid var(--line);
+  background: var(--surface);
 }
 
 .ui2-living-card-head h2 {
@@ -124,7 +153,6 @@
 .ui2-living-open {
   align-self: stretch;
   width: 100%;
-  margin-top: auto;
 }
 
 .ui2-living-subhead {
@@ -201,11 +229,6 @@
   height: auto;
   text-align: left;
   white-space: normal;
-}
-
-/* The card scrolls as one; its parts keep their height. */
-.ui2-living-card > * {
-  flex-shrink: 0;
 }
 
 .ui2-living-legend-row {

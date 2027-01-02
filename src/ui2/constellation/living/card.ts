@@ -70,8 +70,9 @@ function frame(doc: Document, i18n: Ui2I18nController, label: Ui2TranslationKey,
   head.append(title, createUi2Button(doc, {
     label: i18n.t("livingMap.card.close"), variant: "ghost", size: "sm", onClick: close,
   }));
-  card.append(head);
-  return card;
+  const body = element(doc, "div", "ui2-living-card-body");
+  card.append(head, body);
+  return { card, body };
 }
 
 const subhead = (doc: Document, i18n: Ui2I18nController, key: Ui2TranslationKey) =>
@@ -161,8 +162,8 @@ export function createLivingCard(
   notes: CardNotes,
   actions: CardActions & { open(): void },
 ): HTMLElement {
-  const card = frame(doc, i18n, "livingMap.card.aria", chatTitle(i18n, chats, node), actions.close);
-  card.append(
+  const { card, body } = frame(doc, i18n, "livingMap.card.aria", chatTitle(i18n, chats, node), actions.close);
+  body.append(
     element(doc, "p", "ui2-living-meta", appName(chats.apps[chats.app[node]!] ?? "")),
     element(doc, "p", "ui2-living-meta", chatDate(i18n, chats, node)),
   );
@@ -171,45 +172,47 @@ export function createLivingCard(
   if (state !== STATE_UNCURATED) {
     const key = state === STATE_REPLACED ? "livingMap.card.state.dead"
       : state === STATE_PARTLY_REPLACED ? "livingMap.card.state.part" : "livingMap.card.state.live";
-    card.append(createUi2Tag(doc, { label: i18n.t(key) }));
+    body.append(createUi2Tag(doc, { label: i18n.t(key) }));
   }
-  if (chats.private[node]) card.append(createUi2Tag(doc, { label: i18n.t("livingMap.card.private") }));
+  if (chats.private[node]) body.append(createUi2Tag(doc, { label: i18n.t("livingMap.card.private") }));
   if (topic >= 0) {
     const chosen = createUi2Button(doc, {
       label: i18n.t("livingMap.card.topic", { name: chats.topics.names[topic]! }),
       variant: "ghost", size: "sm", onClick: () => actions.go(chats.count + topic),
     });
     chosen.classList.add("ui2-living-link");
-    card.append(chosen);
+    body.append(chosen);
   }
 
   if (state === STATE_UNCURATED) {
-    card.append(
+    body.append(
       subhead(doc, i18n, "livingMap.card.notCurated"),
       element(doc, "p", "ui2-living-meta", i18n.t("livingMap.card.notCuratedBody")),
     );
   } else {
-    noteSections(doc, i18n, card, notes, "livingMap.card.nothingApplies");
+    noteSections(doc, i18n, body, notes, "livingMap.card.nothingApplies");
     const links = connections(chats, node);
     if (links.length) {
-      card.append(subhead(doc, i18n, "livingMap.card.links"));
+      body.append(subhead(doc, i18n, "livingMap.card.links"));
       for (const { other, key } of links.slice(0, LINKS_SHOWN)) {
         const link = createUi2Button(doc, {
           label: i18n.t(key, { title: pointName(i18n, chats, other) }),
           variant: "ghost", size: "sm", onClick: () => actions.go(other),
         });
         link.classList.add("ui2-living-link");
-        card.append(link);
+        body.append(link);
       }
       if (links.length > LINKS_SHOWN) {
-        card.append(element(doc, "p", "ui2-living-meta",
+        body.append(element(doc, "p", "ui2-living-meta",
           i18n.t("livingMap.card.moreLinks", { count: i18n.formatNumber(links.length - LINKS_SHOWN) })));
       }
     }
   }
+  const foot = element(doc, "div", "ui2-living-card-foot");
   const open = createUi2Button(doc, { label: i18n.t("livingMap.card.open"), variant: "primary", onClick: actions.open });
   open.classList.add("ui2-living-open");
-  card.append(open);
+  foot.append(open);
+  card.append(foot);
   return card;
 }
 
@@ -224,7 +227,7 @@ const DOT_KEYS = ["dotRaw", "dotLive", "dotPart", "dotDead", "dotSun"] as const;
 
 /** What the lines and points mean, each told by shape as well as colour. */
 export function createLegend(doc: Document, i18n: Ui2I18nController, close: () => void): HTMLElement {
-  const card = frame(doc, i18n, "livingMap.legend.title", i18n.t("livingMap.legend.title"), close);
+  const { card, body } = frame(doc, i18n, "livingMap.legend.title", i18n.t("livingMap.legend.title"), close);
   for (const [kind, shape] of LINE_SAMPLES) {
     const row = element(doc, "div", "ui2-living-legend-row");
     const svg = doc.createElementNS("http://www.w3.org/2000/svg", "svg");
@@ -250,13 +253,13 @@ export function createLegend(doc: Document, i18n: Ui2I18nController, close: () =
     const words = element(doc, "p", "ui2-living-why");
     words.append(
       element(doc, "strong", "", i18n.t(`livingMap.legend.${kind}`)),
-      ` — ${i18n.t(`livingMap.legend.${kind}Body`)}`,
+      `: ${i18n.t(`livingMap.legend.${kind}Body`)}`,
     );
     row.append(svg, words);
-    card.append(row);
+    body.append(row);
   }
-  card.append(subhead(doc, i18n, "livingMap.legend.dots"));
-  for (const key of DOT_KEYS) card.append(element(doc, "p", "ui2-living-why", i18n.t(`livingMap.legend.${key}`)));
+  body.append(subhead(doc, i18n, "livingMap.legend.dots"));
+  for (const key of DOT_KEYS) body.append(element(doc, "p", "ui2-living-why", i18n.t(`livingMap.legend.${key}`)));
   return card;
 }
 
@@ -268,15 +271,15 @@ export function createTopicCard(
   notes: CardNotes,
   actions: CardActions,
 ): HTMLElement {
-  const card = frame(doc, i18n, "livingMap.card.topicAria", chats.topics.names[topic] ?? "", actions.close);
+  const { card, body } = frame(doc, i18n, "livingMap.card.topicAria", chats.topics.names[topic] ?? "", actions.close);
   let members = 0;
   for (let i = 0; i < chats.count; i += 1) if (chats.topic[i] === topic) members += 1;
-  card.append(element(doc, "p", "ui2-living-meta",
+  body.append(element(doc, "p", "ui2-living-meta",
     i18n.t("livingMap.card.topicChats", { chats: i18n.tPlural("count.chats", members) })));
   if (typeof notes !== "string") {
-    card.append(element(doc, "p", "ui2-living-meta",
+    body.append(element(doc, "p", "ui2-living-meta",
       i18n.t("livingMap.card.topicWaiting", { chats: i18n.tPlural("count.chats", notes.notCurated) })));
   }
-  noteSections(doc, i18n, card, notes, "livingMap.card.topicNothing");
+  noteSections(doc, i18n, body, notes, "livingMap.card.topicNothing");
   return card;
 }

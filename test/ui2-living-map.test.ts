@@ -10,7 +10,7 @@ import { createLivingEngine, type LightReason, type LivingMode } from "../src/ui
 import { grab } from "../src/ui2/constellation/living/springs.js";
 import { buildLivingScene, distanceFor, nodePosition, NODE_STRIDE } from "../src/ui2/constellation/living/layout.js";
 import { lineInstances, lineShow } from "../src/ui2/constellation/living/lines.js";
-import { placeTitles } from "../src/ui2/constellation/living/overlay.js";
+import { placeTitles, placeYearLabels } from "../src/ui2/constellation/living/overlay.js";
 import { createLivingMapPage } from "../src/ui2/constellation/living/page.js";
 import type { LivingRenderer, RendererFactory } from "../src/ui2/constellation/living/view.js";
 import { createI18nController } from "../src/ui2/i18n/index.js";
@@ -251,6 +251,7 @@ function stage(options: { reducedMotion?: boolean; webgl?: boolean; count?: numb
       resize: (_width, _height, dpr) => { ratios.push([name, dpr]); },
       draw: () => { log.push(name); },
       offsetsChanged() {},
+      filterChanged: (ids) => { log.push(`filter ${name} ${[...ids].length}`); },
       destroy: () => { log.push(`destroy ${name}`); },
     };
     return made;
@@ -438,7 +439,7 @@ function page(t: TestContext, invoke: Invoke) {
   const doc = win.document;
   win.HTMLCanvasElement.prototype.getContext = (() => null) as never;
   win.HTMLElement.prototype.getBoundingClientRect = () => ({ left: 0, top: 0, width: 1000, height: 600 }) as DOMRect;
-  const renderer: RendererFactory = () => ({ resize() {}, draw() {}, offsetsChanged() {}, destroy() {} });
+  const renderer: RendererFactory = () => ({ resize() {}, draw() {}, offsetsChanged() {}, filterChanged() {}, destroy() {} });
   const details: (string | null)[] = [];
   const i18n = createI18nController({ initialLocale: "en" });
   const handle = createLivingMapPage({
@@ -587,6 +588,174 @@ test("WP44: published notes move their chats to the topic without a reload", asy
   assert.ok(Math.hypot(end[0] - start[0], end[1] - start[1]) > 5, "it travelled");
 });
 
+test("WP44: year labels move along the ring off topic clusters, or are omitted", () => {
+  const scene = buildLivingScene(asLivingChats(livingMapColumns(livingMapFixture(9_000))));
+  const ring = scene.rings[0]!;
+  const [width, height, cx, cy, zoom] = [1200, 800, 600, 400, 0.5];
+  const base = {
+    scene: { ...scene, rings: [ring], topics: [] },
+    cx, cy, suns: [], zoom, width, height, cover: { right: 0, bottom: 0 }, taken: [],
+    text: (year: number) => `Before ${year}`,
+    measure: (label: string) => label.length * 7,
+  };
+  const clear = placeYearLabels(base);
+  assert.equal(clear.length, 1);
+  assert.equal(clear[0]!.x, cx, "clear ring keeps label at top");
+  assert.ok(clear[0]!.y < cy);
+
+  // Place one topic cluster right at the top of the ring.
+  const topY = cy - ring.radius * zoom * 0.74 - 13;
+  const blockedTopTopic = { node: scene.chats, members: [], extent: 50, hue: 0 };
+  const moved = placeYearLabels({
+    ...base,
+    scene: { ...scene, rings: [ring], topics: [blockedTopTopic] },
+    suns: [[cx, topY]],
+  });
+  assert.equal(moved.length, 1);
+  assert.notEqual(moved[0]!.x, cx, "label moved off the topic at top");
+  const box = moved[0]!.box;
+  const qx = Math.max(box[0], Math.min(cx, box[0] + box[2]));
+  const qy = Math.max(box[1], Math.min(topY, box[1] + box[3]));
+  const erx = 50 * zoom + 6;
+  const ery = 50 * 0.74 * zoom + 6;
+  assert.ok(((qx - cx) / erx) ** 2 + ((qy - topY) / ery) ** 2 >= 1, "clear of the topic ellipse");
+
+  // Surround the entire ring with large topic clusters.
+  const ringSuns = Array.from({ length: 12 }, (_, k) => {
+    const a = (k / 12) * Math.PI * 2;
+    return [cx + Math.cos(a) * ring.radius * zoom, cy + Math.sin(a) * ring.radius * zoom * 0.74] as const;
+  });
+  const wallTopics = ringSuns.map((_, k) => ({ node: scene.chats + k, members: [], extent: 300, hue: 0 }));
+  const omitted = placeYearLabels({
+    ...base,
+    scene: { ...scene, rings: [ring], topics: wallTopics },
+    suns: ringSuns,
+  });
+  assert.equal(omitted.length, 0, "label omitted when no free spot exists");
+});
+
+test("WP44: filtering updates the existing renderer without creating a new one, in both modes", () => {
+  for (const reducedMotion of [false, true]) {
+    const mode = reducedMotion ? "light" : "full";
+    const view = stage({ reducedMotion });
+    view.run(50);
+    view.log.length = 0;
+
+    view.engine.setFilter((node) => node < 10);
+    view.run(50);
+    assert.equal(view.count(`destroy ${mode}`), 0, `${mode}: no renderer destroyed`);
+    assert.ok(view.log.some((entry) => entry.startsWith(`filter ${mode} `)), `${mode}: filterChanged called`);
+    assert.ok(view.count(mode) > 0, `${mode}: redrew`);
+
+    view.log.length = 0;
+    view.engine.setFilter((node) => node < 25);
+    view.run(50);
+    assert.equal(view.count(`destroy ${mode}`), 0, `${mode}: second filter reuses renderer`);
+    assert.ok(view.log.some((entry) => entry === `filter ${mode} 15`), `${mode}: only the 15 changed nodes sent`);
+
+    view.log.length = 0;
+    view.engine.setFilter(null);
+    view.run(50);
+    assert.equal(view.count(`destroy ${mode}`), 0, `${mode}: clearing filter reuses renderer`);
+    assert.ok(view.log.some((entry) => entry.startsWith(`filter ${mode} `)), `${mode}: clearing sent changed nodes`);
+    view.engine.destroy();
+  }
+});
+
+test("WP44: refreshing with a filter active still lets published chats travel", async (t) => {
+  const columns = livingMapColumns(livingMapFixture(600));
+  const moved = columns.state.findIndex((state) => state > 0);
+  const before = {
+    ...columns,
+    topic: columns.topic.map((topic, i) => (i === moved ? -1 : topic)),
+    state: columns.state.map((state, i) => (i === moved ? 0 : state)),
+  };
+  let answer = before;
+  const view = page(t, (async () => structuredClone(answer)) as Invoke);
+  await settle();
+  const engine = view.handle.engine()!;
+  engine.setMode("full");
+  view.handle.filter(columns.titles[moved]!.slice(0, 6), null);
+  engine.pause();
+  answer = columns;
+  await view.handle.refresh();
+  assert.equal(view.handle.engine(), engine, "same engine");
+  const start = engine.screenOf(moved);
+  engine.resume();
+  await new Promise((resolve) => setTimeout(resolve, 2_600));
+  const end = engine.screenOf(moved);
+  assert.ok(Math.hypot(end[0] - start[0], end[1] - start[1]) > 5, "filtered chat still travelled");
+});
+
+test("WP44: refreshing to an empty map closes the card, destroys the engine, wipes old data and shows empty state", async (t) => {
+  const columns = livingMapColumns(livingMapFixture(600));
+  const empty = {
+    ids: [], titles: [], apps: [], app: [], date_ms: [], date_source: [], private: [], state: [], topic: [],
+    topic_keys: [], topic_names: [], topic_order: [], topic_parent: [], link_from: [], link_to: [], link_kind: [],
+    total: 0,
+  };
+  let answer: unknown = columns;
+  let resolveCard: (value: unknown) => void = () => {};
+  const view = page(t, ((command: string) => {
+    if (command === "read_living_card") {
+      return new Promise((resolve) => { resolveCard = resolve as (value: unknown) => void; });
+    }
+    return Promise.resolve(structuredClone(answer));
+  }) as Invoke);
+  await settle();
+  const curated = columns.state.findIndex((state) => state > 0);
+  view.key("Home");
+  for (let i = 0; i < curated; i += 1) view.key("PageDown");
+  view.key("Enter");
+  assert.ok(view.handle.element.querySelector(".ui2-living-card"), "card opened");
+  assert.ok(view.handle.element.textContent!.includes(columns.titles[curated]!), "title shown");
+
+  const oldEngine = view.handle.engine()!;
+  answer = empty;
+  await view.handle.refresh();
+  assert.equal(view.handle.engine(), null, "engine destroyed");
+  assert.equal(view.handle.element.querySelector(".ui2-living-card"), null, "card closed");
+  assert.equal(view.handle.element.querySelector(".ui2-living-toolbar")!.children.length, 0, "toolbar cleared");
+  assert.equal(view.handle.element.querySelector<HTMLElement>(".ui2-living-stage")!.hidden, true, "stage hidden");
+  assert.ok(!view.handle.element.textContent!.includes(columns.titles[curated]!), "old title wiped from DOM");
+  assert.equal(view.handle.topics().length, 0, "topics wiped");
+  assert.match(view.handle.element.textContent!, /No chats yet/, "empty state shown");
+
+  // A late card answer from before the wipe changes nothing.
+  resolveCard({ total: 1, not_curated: 0, notes: [{ kind: "decision", title: "Leaked note", summary: "", why: null, superseded: false, replaced_by: null, quotes: [] }] });
+  await settle();
+  assert.ok(!view.handle.element.textContent!.includes("Leaked note"), "late card answer dropped");
+  assert.equal(view.handle.element.querySelector(".ui2-living-card"), null);
+  assert.notEqual(oldEngine.stats().running, true);
+
+  // Subsequent non-empty refresh loads cleanly again.
+  answer = columns;
+  await view.handle.refresh();
+  assert.ok(view.handle.engine(), "engine rebuilt when chats return");
+  assert.equal(view.handle.element.querySelector<HTMLElement>(".ui2-living-stage")!.hidden, false);
+});
+
+test("WP44: card header and Show full chat stay outside the scrollable body", async (t) => {
+  const columns = livingMapColumns(livingMapFixture(600));
+  const view = page(t, (async (command: string) => (command === "read_living_card" ? CHAT_CARD : columns)) as Invoke);
+  await settle();
+  const node = columns.state.findIndex((state) => state > 0);
+  view.key("Home");
+  for (let i = 0; i < node; i += 1) view.key("PageDown");
+  view.key("Enter");
+  await settle();
+  const card = view.handle.element.querySelector<HTMLElement>(".ui2-living-card")!;
+  const children = Array.from(card.children).map((el) => el.className);
+  assert.deepEqual(children, ["ui2-living-card-head", "ui2-living-card-body", "ui2-living-card-foot"]);
+  assert.ok(card.querySelector(".ui2-living-card-foot .ui2-living-open"), "button lives in footer");
+  assert.ok(card.querySelector(".ui2-living-card-body .ui2-living-list"), "notes live in scrollable body");
+
+  const css = readFileSync(path.join(ROOT, "src/ui2/constellation/living/living.css"), "utf8");
+  assert.match(css, /\.ui2-living-card\s*\{[^}]*overflow:\s*hidden/);
+  assert.match(css, /\.ui2-living-card-body\s*\{[^}]*overflow-y:\s*auto/);
+  assert.match(css, /\.ui2-living-card-foot\s*\{[^}]*flex:\s*0 0 auto/);
+});
+
 test("WP44: line meanings open where a card would, by keyboard, and close again", async (t) => {
   const view = page(t, (async () => livingMapColumns(livingMapFixture(600))) as Invoke);
   await settle();
@@ -594,6 +763,12 @@ test("WP44: line meanings open where a card would, by keyboard, and close again"
   const legend = view.handle.element.querySelector<HTMLElement>(".ui2-living-card")!;
   for (const word of ["Related", "Continues", "Replaced", "Supports", "Conflicts", "Hollow ring"]) {
     assert.ok(legend.textContent!.includes(word), word);
+  }
+  const rows = Array.from(legend.querySelectorAll(".ui2-living-legend-row"));
+  assert.equal(rows.length, 5);
+  for (const row of rows) {
+    assert.ok(row.textContent!.includes(": "), `expected colon separator in: ${row.textContent}`);
+    assert.ok(!row.textContent!.includes(" — "), `unexpected em dash in: ${row.textContent}`);
   }
   assert.equal(view.doc.activeElement, legend.querySelector("h2"));
   view.key("Escape");

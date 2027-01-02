@@ -100,7 +100,7 @@ export const createLightRenderer: RendererFactory = (canvas, scene, colors) => {
   const ctx = canvas.getContext("2d", { alpha: false });
   if (!ctx) return null;
   const at: [number, number] = [0, 0];
-  const lines = lineInstances(scene);
+  let lines = lineInstances(scene);
   const tints = colors.hues.map((hue) => blend(hue, colors.live, 0.35));
   const suns = colors.hues.map((hue) => blend(hue, colors.white, 0.55));
   return {
@@ -208,6 +208,9 @@ export const createLightRenderer: RendererFactory = (canvas, scene, colors) => {
       ctx.globalAlpha = 1;
     },
     offsetsChanged() {},
+    filterChanged(_ids, next) {
+      lines = lineInstances(next);
+    },
     destroy() {
       canvas.width = 0;
       canvas.height = 0;

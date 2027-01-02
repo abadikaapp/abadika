@@ -44,6 +44,8 @@ export interface LivingRenderer {
   draw(frame: LivingFrame): void;
   /** Pulled points changed: upload them. */
   offsetsChanged(ids: Iterable<number>, offsets: Float32Array): void;
+  /** Point kinds changed (filter): upload only the touched rows and lines. */
+  filterChanged(ids: Iterable<number>, scene: LivingScene): void;
   destroy(): void;
 }
 

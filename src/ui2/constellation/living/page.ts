@@ -486,7 +486,25 @@ export function createLivingMapPage(deps: LivingMapPageDeps): LivingMapPageHandl
       const mark = fingerprint(answer);
       if (mark === answered) return;
       const next = asLivingChats(answer);
-      if (!next.count) return;
+      if (!next.count) {
+        answered = mark;
+        cardNode = -1;
+        cardRead += 1;
+        cardNotes = "loading";
+        legendOpen = false;
+        cardHost.replaceChildren();
+        showTip(-1, 0, 0);
+        live.textContent = "";
+        engine.destroy();
+        engine = null;
+        wipeLivingChats(chats);
+        chats = next;
+        paintToolbar();
+        paintText();
+        paintState();
+        deps.onRead?.();
+        return;
+      }
       answered = mark;
       const old = chats;
       const oldChat = new Map(old.ids.map((id, i) => [id, i]));

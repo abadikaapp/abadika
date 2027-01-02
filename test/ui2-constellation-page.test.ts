@@ -109,7 +109,7 @@ function reviewFixture(overrides: Partial<StagedReview> = {}): StagedReview {
 
 /** jsdom cannot draw; the map is given renderers that only count. */
 let drawn = 0;
-const stillRenderer: RendererFactory = () => ({ resize() {}, draw() { drawn += 1; }, offsetsChanged() {}, destroy() {} });
+const stillRenderer: RendererFactory = () => ({ resize() {}, draw() { drawn += 1; }, offsetsChanged() {}, filterChanged() {}, destroy() {} });
 
 interface RigOptions {
   graph?: unknown | ((args: Record<string, unknown>) => unknown | Promise<unknown>);
