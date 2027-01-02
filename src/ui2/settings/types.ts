@@ -95,10 +95,38 @@ export function asStorageUse(value: unknown): StorageUse | null {
 /** A backup error becomes one fixed sentence. Native text (which can echo a path) is never shown. */
 export function backupErrorKey(error: unknown): Ui2TranslationKey {
   const text = error instanceof Error ? error.message : typeof error === "string" ? error : "";
+  if (/BACKUP_ALREADY_RUNNING/.test(text)) return "set.bk.errRunning";
   if (/ABSOLUTE_DESTINATION/.test(text)) return "set.bk.errPath";
   if (/ENCRYPTED_OWNER_ONLY/.test(text)) return "set.bk.errEnc";
   if (/SESSION_EXPIRED|LOCKED|REVOKED|NOT_READY/.test(text)) return "set.bk.errLocked";
   return "set.bk.errSave";
+}
+
+/** Engine-owned online backup status (WP50b). */
+export type BackupStatus =
+  | { state: "idle" }
+  | { state: "running"; name: string; seq: number }
+  | { state: "succeeded"; name: string; finishedAt: number; seq: number }
+  | { state: "failed"; errorCode: string; finishedAt: number; seq: number };
+
+export function asBackupStatus(value: unknown): BackupStatus | null {
+  const raw = record(value);
+  if (!raw) return null;
+  if (raw.state === "idle") return { state: "idle" };
+  const seq = count(raw.seq);
+  if (seq === null || seq === 0) return null;
+  if (raw.state === "running") {
+    return typeof raw.name === "string" ? { state: "running", name: raw.name, seq } : null;
+  }
+  const finishedAt = count(raw.finished_at);
+  if (finishedAt === null) return null;
+  if (raw.state === "succeeded") {
+    return typeof raw.name === "string" ? { state: "succeeded", name: raw.name, finishedAt, seq } : null;
+  }
+  if (raw.state === "failed") {
+    return typeof raw.error_code === "string" ? { state: "failed", errorCode: raw.error_code, finishedAt, seq } : null;
+  }
+  return null;
 }
 
 /** Looks like a full path: a drive letter, a network share, or a leading slash. */

@@ -6,10 +6,157 @@ use abadika_security::vault::RecoverySecret;
 use abadika_security::{vault_first_run::FirstRunJournal, SecurityError};
 use abadika_state::vault_bootstrap::PreparedFirstRunVault;
 use std::sync::{Arc, Mutex};
+use std::time::{SystemTime, UNIX_EPOCH};
 use tauri::State;
 use zeroize::Zeroizing;
 
 pub(super) type PendingVault = Arc<Mutex<Option<PreparedFirstRunVault>>>;
+
+/// Engine-owned status for the single online backup job (WP50b).
+/// Only the new folder's name and a stable `MP_*` error code are ever stored.
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize)]
+#[serde(tag = "state", rename_all = "snake_case")]
+pub(crate) enum BackupStatus {
+    Idle,
+    Running {
+        name: String,
+        seq: u64,
+    },
+    Succeeded {
+        name: String,
+        finished_at: u64,
+        seq: u64,
+    },
+    Failed {
+        error_code: String,
+        finished_at: u64,
+        seq: u64,
+    },
+}
+
+struct BackupRecord {
+    status: BackupStatus,
+    next_seq: u64,
+}
+
+pub(crate) struct BackupState {
+    inner: Mutex<BackupRecord>,
+}
+
+/// One vault backup may run per process.
+pub(crate) static BACKUP: BackupState = BackupState::new();
+
+impl BackupState {
+    const fn new() -> Self {
+        Self {
+            inner: Mutex::new(BackupRecord {
+                status: BackupStatus::Idle,
+                next_seq: 1,
+            }),
+        }
+    }
+
+    fn now_secs() -> u64 {
+        SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map_or(0, |elapsed| elapsed.as_secs())
+    }
+
+    fn try_begin(&self, name: &str) -> Option<u64> {
+        let mut guard = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+        if matches!(guard.status, BackupStatus::Running { .. }) {
+            return None;
+        }
+        let seq = guard.next_seq;
+        guard.next_seq = guard.next_seq.saturating_add(1);
+        guard.status = BackupStatus::Running {
+            name: name.to_owned(),
+            seq,
+        };
+        Some(seq)
+    }
+
+    fn finish_ok(&self, seq: u64, name: &str) {
+        let mut guard = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+        if matches!(guard.status, BackupStatus::Running { seq: current, .. } if current == seq) {
+            guard.status = BackupStatus::Succeeded {
+                name: name.to_owned(),
+                finished_at: Self::now_secs(),
+                seq,
+            };
+        }
+    }
+
+    fn finish_err(&self, seq: u64, error: &str) {
+        let code = stable_backup_error_code(error);
+        crate::app_log::record("MP_BACKUP_FAILED", &code);
+        let mut guard = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+        if matches!(guard.status, BackupStatus::Running { seq: current, .. } if current == seq) {
+            guard.status = BackupStatus::Failed {
+                error_code: code,
+                finished_at: Self::now_secs(),
+                seq,
+            };
+        }
+    }
+
+    fn snapshot(&self) -> BackupStatus {
+        self.inner
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .status
+            .clone()
+    }
+
+    fn acknowledge(&self, seq: u64) -> BackupStatus {
+        let mut guard = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+        match &guard.status {
+            BackupStatus::Succeeded { seq: current, .. }
+            | BackupStatus::Failed { seq: current, .. }
+                if *current == seq =>
+            {
+                guard.status = BackupStatus::Idle;
+            }
+            _ => {}
+        }
+        guard.status.clone()
+    }
+}
+
+struct BackupGuard<'a> {
+    state: &'a BackupState,
+    seq: u64,
+    finished: bool,
+}
+
+impl Drop for BackupGuard<'_> {
+    fn drop(&mut self) {
+        if !self.finished {
+            self.state
+                .finish_err(self.seq, "MP_VAULT_BACKUP_WORKER_FAILED");
+        }
+    }
+}
+
+fn backup_folder_name(path: &std::path::Path) -> String {
+    path.file_name()
+        .map(|name| name.to_string_lossy().into_owned())
+        .unwrap_or_default()
+}
+
+fn stable_backup_error_code(message: &str) -> String {
+    let head = message.split(':').next().unwrap_or_default();
+    if head.starts_with("MP_")
+        && head.len() <= 64
+        && head
+            .bytes()
+            .all(|b| b.is_ascii_uppercase() || b.is_ascii_digit() || b == b'_')
+    {
+        head.to_owned()
+    } else {
+        "MP_BACKUP_FAILED".to_owned()
+    }
+}
 
 #[tauri::command]
 pub(super) async fn begin_vault_setup(
@@ -230,6 +377,15 @@ pub(super) async fn create_vault_online_backup(
         .unwrap_or_else(|error| error.into_inner())
         .clone()
         .ok_or_else(|| "MP_VAULT_NOT_READY".to_owned())?;
+    let name = backup_folder_name(&path);
+    let seq = BACKUP
+        .try_begin(&name)
+        .ok_or_else(|| "MP_VAULT_BACKUP_ALREADY_RUNNING".to_owned())?;
+    let mut guard = BackupGuard {
+        state: &BACKUP,
+        seq,
+        finished: false,
+    };
     let security = state.security.clone();
     let result = tauri::async_runtime::spawn_blocking(move || {
         let _busy = super::auto_lock::hold_idle_lock();
@@ -241,9 +397,43 @@ pub(super) async fn create_vault_online_backup(
             .map_err(|error| format!("{}:{}", error.code(), error))
     })
     .await
-    .map_err(|_| "MP_VAULT_BACKUP_WORKER_FAILED".to_owned())??;
+    .map_err(|_| "MP_VAULT_BACKUP_WORKER_FAILED".to_owned())
+    .and_then(|inner| inner);
+    let metadata = match result {
+        Ok(metadata) => metadata,
+        Err(error) => {
+            BACKUP.finish_err(seq, &error);
+            guard.finished = true;
+            return Err(error);
+        }
+    };
+    if let Err(error) = super::finish_unlocked(&state, lease) {
+        BACKUP.finish_err(seq, &error);
+        guard.finished = true;
+        return Err(error);
+    }
+    BACKUP.finish_ok(seq, &name);
+    guard.finished = true;
+    Ok(metadata)
+}
+
+#[tauri::command]
+pub(super) fn get_vault_backup_status(state: State<'_, AppState>) -> Result<BackupStatus, String> {
+    let lease = super::begin_unlocked(&state)?;
+    let status = BACKUP.snapshot();
     super::finish_unlocked(&state, lease)?;
-    Ok(result)
+    Ok(status)
+}
+
+#[tauri::command]
+pub(super) fn acknowledge_vault_backup_status(
+    state: State<'_, AppState>,
+    seq: u64,
+) -> Result<BackupStatus, String> {
+    let lease = super::begin_unlocked(&state)?;
+    let status = BACKUP.acknowledge(seq);
+    super::finish_unlocked(&state, lease)?;
+    Ok(status)
 }
 
 #[tauri::command]
@@ -261,4 +451,89 @@ pub(super) fn cancel_vault_setup(state: State<'_, AppState>) -> Result<(), Strin
         .unwrap_or_else(|error| error.into_inner());
     state.security.lock();
     Ok(())
+}
+
+#[cfg(test)]
+mod backup_state_tests {
+    use super::*;
+
+    #[test]
+    fn second_backup_is_rejected_while_running_and_outcome_persists_until_acknowledged() {
+        let state = BackupState::new();
+        assert_eq!(state.snapshot(), BackupStatus::Idle);
+
+        let seq1 = state.try_begin("Abadika backup 1").unwrap();
+        assert!(state.try_begin("Abadika backup 2").is_none());
+        assert_eq!(
+            state.snapshot(),
+            BackupStatus::Running {
+                name: "Abadika backup 1".to_owned(),
+                seq: seq1,
+            }
+        );
+
+        state.finish_err(seq1, "MP_BACKUP_IO:C:\\Users\\secret\\folder");
+        assert!(matches!(
+            state.snapshot(),
+            BackupStatus::Failed {
+                ref error_code,
+                seq,
+                ..
+            } if error_code == "MP_BACKUP_IO" && seq == seq1
+        ));
+
+        // Wrong seq does not clear the failure.
+        assert!(matches!(
+            state.acknowledge(seq1 + 99),
+            BackupStatus::Failed { .. }
+        ));
+        assert_eq!(state.acknowledge(seq1), BackupStatus::Idle);
+
+        let seq2 = state.try_begin("Abadika backup 3").unwrap();
+        assert_ne!(seq2, seq1);
+        state.finish_ok(seq2, "Abadika backup 3");
+        assert!(matches!(
+            state.snapshot(),
+            BackupStatus::Succeeded {
+                ref name,
+                seq,
+                ..
+            } if name == "Abadika backup 3" && seq == seq2
+        ));
+        assert_eq!(state.acknowledge(seq1), state.snapshot());
+        assert_eq!(state.acknowledge(seq2), BackupStatus::Idle);
+    }
+
+    #[test]
+    fn drop_guard_marks_failed_and_strips_raw_paths() {
+        let state = BackupState::new();
+        let seq = state.try_begin("Abadika backup drop").unwrap();
+        {
+            let _guard = BackupGuard {
+                state: &state,
+                seq,
+                finished: false,
+            };
+        }
+        assert!(matches!(
+            state.snapshot(),
+            BackupStatus::Failed {
+                ref error_code,
+                seq: found,
+                ..
+            } if error_code == "MP_VAULT_BACKUP_WORKER_FAILED" && found == seq
+        ));
+        assert_eq!(
+            stable_backup_error_code("C:\\Users\\someone\\secret"),
+            "MP_BACKUP_FAILED"
+        );
+        assert_eq!(
+            stable_backup_error_code("MP_UI_SESSION_EXPIRED:details here"),
+            "MP_UI_SESSION_EXPIRED"
+        );
+        assert_eq!(
+            backup_folder_name(std::path::Path::new("C:\\Users\\someone\\Abadika backup 1")),
+            "Abadika backup 1"
+        );
+    }
 }

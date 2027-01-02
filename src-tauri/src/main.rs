@@ -2184,6 +2184,8 @@ fn main() {
             autostart::set_autostart,
             tray::set_tray_text,
             vault_commands::create_vault_online_backup,
+            vault_commands::get_vault_backup_status,
+            vault_commands::acknowledge_vault_backup_status,
             state_migration_commands::get_vault_state_migration_status,
             state_migration_commands::migrate_vault_state_with_backup,
             vault_commands::confirm_vault_setup,
