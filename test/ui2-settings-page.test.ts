@@ -749,3 +749,131 @@ test("WP50b: backup keeps running and failed status after leaving and returning 
 
   shell.destroy();
 });
+
+test("WP50b R2: one failed status read keeps running status and keeps polling until finished", async () => {
+  let reads = 0;
+  const r = rig({
+    invokeWrap: (base) => async <T>(command: string, args?: Record<string, unknown>) => {
+      if (command === "get_vault_backup_status") {
+        reads += 1;
+        if (reads === 1) return { state: "running", name: "Abadika backup 2026-12-06 1430", seq: 7 } as T;
+        if (reads === 2) throw new Error("MP_STATE_IO:temporary read failure");
+        return { state: "succeeded", name: "Abadika backup 2026-12-06 1430", finished_at: 1700000100, seq: 7 } as T;
+      }
+      return base<T>(command, args);
+    },
+  });
+  await r.settle();
+  assert.equal(reads, 1);
+  assert.equal(r.control("backup")!.disabled, true);
+  assert.match(r.control("backup")!.textContent ?? "", /Backing up…/);
+
+  // Poll 2 fails: must keep running state and stay disabled, not reset to Back up.
+  await new Promise((resolve) => setTimeout(resolve, 1650));
+  await r.settle();
+  assert.equal(reads, 2);
+  assert.equal(r.control("backup")!.disabled, true, "failed read must not re-enable Back up while running");
+  assert.match(r.control("backup")!.textContent ?? "", /Backing up…/);
+
+  // Poll 3 succeeds: banner appears and Back up re-enables.
+  await new Promise((resolve) => setTimeout(resolve, 1650));
+  await r.settle();
+  assert.equal(reads, 3);
+  assert.equal(r.control("backup")!.disabled, false);
+  assert.match(r.doc.querySelector('[data-ui2-status="settings"]')!.textContent ?? "", /Backup saved as Abadika backup 2026-12-06 1430\./);
+  assertNoRaw(defaultView(r.page.element));
+  r.page.destroy();
+});
+
+test("WP50b R2: early idle read after starting backup still polls until engine reports running and finished", async () => {
+  let reads = 0;
+  let resolveBackup!: () => void;
+  const r = rig({
+    backup: () => new Promise<void>((resolve) => { resolveBackup = resolve; }),
+    invokeWrap: (base) => async <T>(command: string, args?: Record<string, unknown>) => {
+      if (command === "get_vault_backup_status") {
+        reads += 1;
+        // 1: mount (idle), 2: onStarted too early (idle), 3: next poll (running), 4: finished (succeeded)
+        if (reads <= 2) return { state: "idle" } as T;
+        if (reads === 3) return { state: "running", name: "Abadika backup 2026-12-06 1430", seq: 8 } as T;
+        return { state: "succeeded", name: "Abadika backup 2026-12-06 1430", finished_at: 1700000200, seq: 8 } as T;
+      }
+      return base<T>(command, args);
+    },
+  });
+  await r.settle();
+  assert.equal(reads, 1);
+
+  r.control("backup")!.click();
+  r.type(r.dialog().querySelector<HTMLInputElement>('[data-ui2-control="backup-folder"]')!, PARENT);
+  r.dialog().querySelector<HTMLButtonElement>('[data-ui2-control="backup-next"]')!.click();
+  r.dialog().querySelector<HTMLButtonElement>('[data-ui2-control="backup-start"]')!.click();
+  await r.settle();
+  assert.equal(reads, 2, "onStarted read happened while engine still answered idle");
+
+  // Close dialog on the same page; page must still show Backing up… and keep polling.
+  r.dialog().querySelector<HTMLButtonElement>('[data-ui2-control="backup-close"]')!.click();
+  assert.equal(r.dialogOpen(), false);
+  assert.equal(r.control("backup")!.disabled, true);
+  assert.match(r.control("backup")!.textContent ?? "", /Backing up…/);
+
+  await new Promise((resolve) => setTimeout(resolve, 1650));
+  await r.settle();
+  assert.equal(reads, 3, "page polled again after early idle answer and saw running");
+  assert.equal(r.control("backup")!.disabled, true);
+
+  resolveBackup();
+  await r.settle();
+  assert.equal(reads, 4);
+  assert.equal(r.control("backup")!.disabled, false);
+  assert.match(r.doc.querySelector('[data-ui2-status="settings"]')!.textContent ?? "", /Backup saved as Abadika backup 2026-12-06 1430\./);
+  assert.equal(r.doc.querySelectorAll('[data-ui2-status="settings"] .ui2-banner').length, 1, "backup saved banner is not duplicated");
+  r.page.destroy();
+});
+
+test("WP50b R2: old backup outcome banner does not hide newer Rebuild search or Clear cache messages", async () => {
+  let status: Record<string, unknown> = { state: "succeeded", name: "Abadika backup 2026-12-06 1430", finished_at: 1700000300, seq: 9 };
+  const r = rig({
+    invokeWrap: (base) => async <T>(command: string, args?: Record<string, unknown>) => {
+      if (command === "get_vault_backup_status") return status as T;
+      if (command === "acknowledge_vault_backup_status") {
+        status = { state: "idle" };
+        return status as T;
+      }
+      return base<T>(command, args);
+    },
+  });
+  await r.settle();
+  assert.match(r.doc.querySelector('[data-ui2-status="settings"]')!.textContent ?? "", /Backup saved as Abadika backup 2026-12-06 1430\./);
+
+  r.control("rebuild")!.click();
+  [...r.page.element.querySelectorAll<HTMLButtonElement>(".ui2-inline-confirm-box button")].find((b) => b.textContent?.trim() === "Rebuild")!.click();
+  await r.settle();
+  const bothAfterRebuild = r.doc.querySelector('[data-ui2-status="settings"]')!.textContent ?? "";
+  assert.match(bothAfterRebuild, /Backup saved as Abadika backup 2026-12-06 1430\./);
+  assert.match(bothAfterRebuild, /Search was rebuilt\. It covers 4 chats\./);
+
+  // Dismissing the backup banner leaves the newer rebuild message visible.
+  r.doc.querySelector<HTMLButtonElement>('[data-ui2-status="settings"] button')!.click();
+  await r.settle();
+  const afterDismiss = r.doc.querySelector('[data-ui2-status="settings"]')!.textContent ?? "";
+  assert.doesNotMatch(afterDismiss, /Backup saved/);
+  assert.match(afterDismiss, /Search was rebuilt\. It covers 4 chats\./);
+
+  // Clear cache also shows alongside a failed backup banner.
+  r.page.destroy();
+
+  const r2 = rig({
+    invokeWrap: (base) => async <T>(command: string, args?: Record<string, unknown>) => {
+      if (command === "get_vault_backup_status") return { state: "failed", error_code: "MP_BACKUP_IO", finished_at: 1700000310, seq: 10 } as T;
+      return base<T>(command, args);
+    },
+  });
+  await r2.settle();
+  r2.control("clear-cache")!.click();
+  await r2.settle();
+  const bothAfterClear = r2.doc.querySelector('[data-ui2-status="settings"]')!.textContent ?? "";
+  assert.match(bothAfterClear, /Could not save the backup there\./);
+  assert.match(bothAfterClear, /The cache was cleared\. Your archive was not touched\./);
+  r2.page.destroy();
+});

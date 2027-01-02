@@ -76,7 +76,7 @@ export function createSettingsPage(deps: SettingsPageDeps): Ui2PageHandle {
   let backupStatus: Loaded<BackupStatus> = { state: "loading" };
   let rebuilding = false;
   let clearing = false;
-  let notice: { kind: "ok" | "warn"; text: () => string } | null = null;
+  let notice: { kind: "ok" | "warn"; text: () => string; backup?: boolean } | null = null;
   let techOpen = false;
   let searchTimer: ReturnType<typeof setTimeout> | undefined;
   let backupTimer: ReturnType<typeof setTimeout> | undefined;
@@ -87,6 +87,7 @@ export function createSettingsPage(deps: SettingsPageDeps): Ui2PageHandle {
   root.className = "ui2-stack ui2-set";
   root.dataset.ui2Page = "settings";
   const status = doc.createElement("div");
+  status.className = "ui2-stack";
   status.dataset.ui2Status = "settings";
   status.setAttribute("role", "status");
   status.setAttribute("aria-live", "polite");
@@ -102,11 +103,11 @@ export function createSettingsPage(deps: SettingsPageDeps): Ui2PageHandle {
     now,
     onStarted: () => { void refreshBackupStatus(); },
     onSaved: (name) => {
-      setNotice("ok", () => i18n.t("set.bk.saved", { name }));
+      setNotice("ok", () => i18n.t("set.bk.saved", { name }), true);
       void refreshBackupStatus();
     },
     onFailedClosed: (key) => {
-      setNotice("warn", () => i18n.t(key));
+      setNotice("warn", () => i18n.t(key), true);
       void refreshBackupStatus();
     },
   });
@@ -137,9 +138,9 @@ export function createSettingsPage(deps: SettingsPageDeps): Ui2PageHandle {
     onFailedClosed: (key) => { setNotice("warn", () => i18n.t(key)); },
   });
 
-  function setNotice(kind: "ok" | "warn", text: () => string): void {
+  function setNotice(kind: "ok" | "warn", text: () => string, backup = false): void {
     if (!alive) return;
-    notice = { kind, text };
+    notice = { kind, text, backup };
     paintStatus();
   }
 
@@ -163,9 +164,8 @@ export function createSettingsPage(deps: SettingsPageDeps): Ui2PageHandle {
       });
       banner.querySelector(".ui2-banner-text")?.remove();
       status.append(banner);
-      return;
     }
-    if (!notice) return;
+    if (!notice || (outcome && notice.backup)) return;
     const banner = createUi2Banner(doc, { tone: notice.kind, title: notice.text(), message: "" });
     banner.querySelector(".ui2-banner-text")?.remove();
     status.append(banner);
@@ -405,7 +405,7 @@ export function createSettingsPage(deps: SettingsPageDeps): Ui2PageHandle {
     else { encTag = createUi2Tag(doc, { label: i18n.t("set.off") }); encText = i18n.t("set.encV"); }
     encTag.dataset.ui2Control = "encryption";
 
-    const backupRunning = backupStatus.state === "ready" && backupStatus.value.state === "running";
+    const backupRunning = isBackupRunning();
     const backupButton = control(createUi2Button(doc, {
       label: i18n.t(backupRunning ? "set.backupBusy" : "set.backupBtn"),
       disabled: !encrypted || backupRunning,
@@ -666,16 +666,21 @@ export function createSettingsPage(deps: SettingsPageDeps): Ui2PageHandle {
     if (alive) paint();
   }
 
+  function isBackupRunning(): boolean {
+    return (backupStatus.state === "ready" && backupStatus.value.state === "running") || backup.isBusy();
+  }
+
   async function refreshBackupStatus(): Promise<void> {
+    const wasRunning = isBackupRunning();
     const next = await load("get_vault_backup_status", asBackupStatus);
     if (!alive) return;
-    backupStatus = next;
+    if (next.state === "ready" || !wasRunning) backupStatus = next;
     paint();
     followBackupStatus();
   }
 
   async function dismissBackupStatus(seq: number): Promise<void> {
-    notice = null;
+    if (notice?.backup) notice = null;
     try {
       const next = asBackupStatus(await invoke<unknown>("acknowledge_vault_backup_status", { seq }));
       if (!alive) return;
@@ -690,14 +695,16 @@ export function createSettingsPage(deps: SettingsPageDeps): Ui2PageHandle {
 
   function followBackupStatus(): void {
     clearTimeout(backupTimer);
-    if (!alive || backupStatus.state !== "ready" || backupStatus.value.state !== "running") return;
+    if (!alive || !isBackupRunning()) return;
     backupTimer = setTimeout(() => {
+      const wasRunning = isBackupRunning();
       void load("get_vault_backup_status", asBackupStatus).then((next) => {
         if (!alive) return;
         const before = backupStatus.state === "ready" ? JSON.stringify(backupStatus.value) : backupStatus.state;
-        const after = next.state === "ready" ? JSON.stringify(next.value) : next.state;
-        backupStatus = next;
-        if (before !== after) paint();
+        // Keep the last known status across transient read failures while running.
+        if (next.state === "ready" || !wasRunning) backupStatus = next;
+        const after = backupStatus.state === "ready" ? JSON.stringify(backupStatus.value) : backupStatus.state;
+        if (before !== after || wasRunning !== isBackupRunning()) paint();
         followBackupStatus();
       });
     }, BACKUP_POLL_MS);
