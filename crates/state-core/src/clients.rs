@@ -60,6 +60,7 @@ fn revoke_client_tx(tx: &rusqlite::Transaction<'_>, id: &str) -> Result<bool> {
     {
         return Ok(false);
     }
+    crate::remote_sessions::forget_client(tx, id)?;
     let policy = bump_policy(tx, true)?;
     audit(tx, Some(id), "revoked", None, policy)?;
     Ok(true)

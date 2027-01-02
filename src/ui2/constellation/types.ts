@@ -59,11 +59,18 @@ export interface GraphEdge {
   to_key: string;
 }
 
+export const CONSTELLATION_MAP_MAX_NODES = 5_000;
+export const CONSTELLATION_MAP_MAX_EDGES = 10_000;
+
 export interface ConstellationGraph {
   topics: GraphTopic[];
   topics_truncated: boolean;
+  /** Slugs of all drawn topics in first-published order (earliest published generation, then slug). */
+  topic_order: string[];
   nodes: GraphNode[];
   edges: GraphEdge[];
+  nodes_truncated: boolean;
+  edges_truncated: boolean;
   truncated: boolean;
   store_empty: boolean;
 }
@@ -281,12 +288,20 @@ export function asGraph(value: unknown): ConstellationGraph | null {
   const edges = candidate.edges.filter(
     (e) => e && isRel(e.rel) && keys.has(e.from_key) && keys.has(e.to_key),
   );
+  const nodesTruncated = candidate.nodes_truncated === true;
+  const edgesTruncated = candidate.edges_truncated === true;
+  const topicOrder = Array.isArray(candidate.topic_order)
+    ? candidate.topic_order.filter((slug): slug is string => typeof slug === "string" && slug.length > 0)
+    : [...new Set(nodes.map((n) => n.topic_slug))];
   return {
     topics: candidate.topics.filter((t) => t && typeof t.slug === "string" && typeof t.name === "string"),
     topics_truncated: candidate.topics_truncated === true,
+    topic_order: topicOrder,
     nodes,
     edges,
-    truncated: candidate.truncated === true,
+    nodes_truncated: nodesTruncated,
+    edges_truncated: edgesTruncated,
+    truncated: candidate.truncated === true || nodesTruncated || edgesTruncated,
     store_empty: candidate.store_empty,
   };
 }

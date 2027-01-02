@@ -1,0 +1,45 @@
+name: Web access helper
+
+# MP-WP40: the desktop app runs only a helper whose SHA-256 it carries. This
+# rebuilds the helper from source and fails if the two no longer agree.
+on:
+  pull_request:
+    paths:
+      - "helpers/web-access/**"
+      - "src-tauri/src/web_access.rs"
+      - "scripts/web-access-notices.py"
+      - ".github/workflows/web-access-helper.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Test, licences and pinned hash
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      GOTOOLCHAIN: go1.27.5
+      GOFLAGS: -mod=readonly
+      GOTELEMETRY: "off"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Test the helper
+        working-directory: helpers/web-access
+        run: go vet -tags ts_omit_logtail ./... && go test -tags ts_omit_logtail ./...
+      - name: Check licences and notices
+        run: python3 scripts/web-access-notices.py --check
+      - name: Build and compare with the pinned hash
+        working-directory: helpers/web-access
+        run: |
+          set -euo pipefail
+          GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -trimpath -buildvcs=false \
+            -tags ts_omit_logtail -ldflags="-s -w -buildid=" -o abadika-web-access.exe .
+          actual=$(sha256sum abadika-web-access.exe | cut -d' ' -f1)
+          echo "built $actual"
+          grep -A1 'HELPER_SHA256' ../../src-tauri/src/web_access.rs | grep -q "$actual"
+          size=$(stat -c %s abadika-web-access.exe)
+          sed -E "s/([0-9])_([0-9])/\1\2/g" ../../src-tauri/src/web_access.rs | grep -q "HELPER_SIZE: u64 = $size;"

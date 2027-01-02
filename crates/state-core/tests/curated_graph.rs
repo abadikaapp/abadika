@@ -3,7 +3,8 @@ use abadika_state::{
     AssertionSource, CnfRecord, ConstellationGraph, ConstellationQuery, CuratedEdgeRel,
     CuratedMemoryQuery, CuratedNodeKind, CuratedNodeStatus, CurationProfile, EvidenceSpan,
     NewCurationGeneration, NewTopic, ReviewChange, ReviewReason, SourceDescriptor, SourceKey,
-    StateStore, CONSTELLATION_MAX_EDGES, CONSTELLATION_MAX_NODES, MEMORY_FIND_MAX_CHARS,
+    StateStore, CONSTELLATION_MAP_MAX_EDGES, CONSTELLATION_MAP_MAX_NODES, CONSTELLATION_MAX_EDGES,
+    CONSTELLATION_MAX_NODES, CONSTELLATION_MAX_TOPICS, MEMORY_FIND_MAX_CHARS,
     MEMORY_LIST_MAX_ITEMS, REVIEW_MAX_EXCEPTIONS, REVIEW_SAMPLE_SIZE,
 };
 use rusqlite::Connection;
@@ -146,14 +147,16 @@ fn empty_store_reports_empty_and_unknown_inputs_are_refused() {
         .db
         .constellation_graph(&ConstellationQuery {
             topic_slug: Some("Bad Slug"),
-            find: None
+            find: None,
+            ..Default::default()
         })
         .is_err());
     assert!(fx
         .db
         .constellation_graph(&ConstellationQuery {
             topic_slug: None,
-            find: Some(&"x".repeat(65))
+            find: Some(&"x".repeat(65)),
+            ..Default::default()
         })
         .is_err());
     assert!(fx
@@ -242,6 +245,7 @@ fn graph_projects_only_published_nodes_with_topics_edges_and_find() {
         .constellation_graph(&ConstellationQuery {
             topic_slug: Some("garden"),
             find: None,
+            ..Default::default()
         })
         .unwrap();
     assert_eq!(by_slug.nodes.len(), 1);
@@ -253,6 +257,7 @@ fn graph_projects_only_published_nodes_with_topics_edges_and_find() {
         .constellation_graph(&ConstellationQuery {
             topic_slug: None,
             find: Some("  HOME gar "),
+            ..Default::default()
         })
         .unwrap();
     assert_eq!(found.nodes.len(), 1);
@@ -263,6 +268,7 @@ fn graph_projects_only_published_nodes_with_topics_edges_and_find() {
         .constellation_graph(&ConstellationQuery {
             topic_slug: None,
             find: Some("zzz"),
+            ..Default::default()
         })
         .unwrap();
     assert!(none.nodes.is_empty() && !none.store_empty);
@@ -678,6 +684,7 @@ fn degree_equals_the_visible_links_of_a_note_when_nothing_is_cut() {
         .constellation_graph(&ConstellationQuery {
             topic_slug: Some("garden"),
             find: None,
+            ..Default::default()
         })
         .unwrap();
     assert!(garden.edges.is_empty());
@@ -1102,7 +1109,8 @@ fn a_forgotten_node_is_indistinguishable_from_an_unknown_one_and_inputs_are_capp
         .db
         .constellation_graph(&ConstellationQuery {
             topic_slug: Some(&long_slug),
-            find: None
+            find: None,
+            ..Default::default()
         })
         .is_err());
     assert!(fx.db.review_staged_generation(&"g".repeat(257)).is_err());
@@ -1387,4 +1395,450 @@ fn wp09_7_curated_memory_list_unifies_memory_with_curated_nodes() {
         })
         .is_err());
     assert!(MEMORY_LIST_MAX_ITEMS >= 50);
+}
+
+#[test]
+fn wp16_map_limits_return_all_below_bound_and_report_node_and_edge_truncation_separately() {
+    let fx = fixture();
+    let total_nodes = 150usize;
+    let mut records: Vec<CnfRecord> = (0..total_nodes)
+        .map(|i| {
+            upsert(
+                &format!("sibambo/fact/n-{i:03}"),
+                CuratedNodeKind::Fact,
+                &format!("Note {i}"),
+                &fx.s1,
+                0,
+            )
+        })
+        .collect();
+    // 20 links between consecutive notes.
+    for i in 0..20 {
+        records.push(link(
+            &format!("sibambo/fact/n-{i:03}"),
+            CuratedEdgeRel::RelatedTo,
+            &format!("sibambo/fact/n-{:03}", i + 1),
+            &fx.s1,
+        ));
+    }
+    publish(&fx.db, "gen:limits", "topic:sibambo", &records);
+
+    // Default query keeps Search's small 120/240 bound.
+    let default_g = fx
+        .db
+        .constellation_graph(&ConstellationQuery::default())
+        .unwrap();
+    assert_eq!(default_g.nodes.len(), CONSTELLATION_MAX_NODES);
+    assert!(default_g.nodes_truncated);
+    assert!(!default_g.edges_truncated);
+    assert!(default_g.truncated);
+
+    // Map limit returns all 150 notes and all 20 links without truncation.
+    let full = fx
+        .db
+        .constellation_graph(&ConstellationQuery {
+            max_nodes: Some(CONSTELLATION_MAP_MAX_NODES),
+            max_edges: Some(CONSTELLATION_MAP_MAX_EDGES),
+            ..Default::default()
+        })
+        .unwrap();
+    assert_eq!(full.nodes.len(), total_nodes);
+    assert_eq!(full.edges.len(), 20);
+    assert!(!full.nodes_truncated);
+    assert!(!full.edges_truncated);
+    assert!(!full.truncated);
+
+    // Exact node boundary: at limit (150) not truncated; at limit - 1 (149) truncated.
+    let exact_nodes = fx
+        .db
+        .constellation_graph(&ConstellationQuery {
+            max_nodes: Some(total_nodes),
+            max_edges: Some(20),
+            ..Default::default()
+        })
+        .unwrap();
+    assert_eq!(exact_nodes.nodes.len(), total_nodes);
+    assert_eq!(exact_nodes.edges.len(), 20);
+    assert!(!exact_nodes.nodes_truncated);
+    assert!(!exact_nodes.edges_truncated);
+    assert!(!exact_nodes.truncated);
+
+    let nodes_cut_only = fx
+        .db
+        .constellation_graph(&ConstellationQuery {
+            max_nodes: Some(total_nodes - 1),
+            max_edges: Some(20),
+            ..Default::default()
+        })
+        .unwrap();
+    assert_eq!(nodes_cut_only.nodes.len(), total_nodes - 1);
+    assert!(nodes_cut_only.nodes_truncated);
+    assert!(!nodes_cut_only.edges_truncated);
+    assert!(nodes_cut_only.truncated);
+
+    // Exact edge boundary: at limit - 1 (19) only edges_truncated flips true.
+    let edges_cut_only = fx
+        .db
+        .constellation_graph(&ConstellationQuery {
+            max_nodes: Some(total_nodes),
+            max_edges: Some(19),
+            ..Default::default()
+        })
+        .unwrap();
+    assert_eq!(edges_cut_only.nodes.len(), total_nodes);
+    assert_eq!(edges_cut_only.edges.len(), 19);
+    assert!(!edges_cut_only.nodes_truncated);
+    assert!(edges_cut_only.edges_truncated);
+    assert!(edges_cut_only.truncated);
+}
+
+#[test]
+fn wp16_topic_order_follows_first_publication_includes_replaced_only_and_hides_forgotten() {
+    let fx = fixture();
+    // Create topics in alphabetical order: alpha, beta, gamma, delta (already have sibambo, garden).
+    for (id, slug, name) in [
+        ("topic:alpha", "alpha", "Alpha"),
+        ("topic:beta", "beta", "Beta"),
+        ("topic:gamma", "gamma", "Gamma"),
+        ("topic:delta", "delta", "Delta"),
+    ] {
+        fx.db
+            .create_topic(&NewTopic {
+                id,
+                slug,
+                name,
+                parent_topic_id: None,
+                is_project: false,
+                work_status: None,
+                description: None,
+            })
+            .unwrap();
+    }
+
+    // Stage an older proposal for `alpha`, but publish `gamma` first, then `beta`
+    // (citing forgotten source s2), then `delta` (replaced-only after s2 is forgotten),
+    // then `alpha`.
+    generation(
+        &fx.db,
+        "gen:alpha-early-stage",
+        "topic:alpha",
+        CurationProfile::Detailed,
+        &[upsert(
+            "alpha/fact/late-pub",
+            CuratedNodeKind::Fact,
+            "Alpha late publish",
+            &fx.s1,
+            0,
+        )],
+    );
+    publish(
+        &fx.db,
+        "gen:gamma-1",
+        "topic:gamma",
+        &[upsert(
+            "gamma/fact/first",
+            CuratedNodeKind::Fact,
+            "Gamma first",
+            &fx.s1,
+            0,
+        )],
+    );
+    publish(
+        &fx.db,
+        "gen:beta-secret",
+        "topic:beta",
+        &[upsert(
+            "beta/fact/secret",
+            CuratedNodeKind::Fact,
+            "Beta secret",
+            &fx.s2,
+            0,
+        )],
+    );
+    // Delta has an old note superseded by a newer note, and the newer note is
+    // then retired: delta holds only a visible superseded note (0 active notes).
+    publish(
+        &fx.db,
+        "gen:delta-1",
+        "topic:delta",
+        &[upsert(
+            "delta/fact/old",
+            CuratedNodeKind::Fact,
+            "Delta old",
+            &fx.s1,
+            0,
+        )],
+    );
+    publish(
+        &fx.db,
+        "gen:delta-2",
+        "topic:delta",
+        &[CnfRecord::Supersede {
+            key: "delta/fact/new".into(),
+            kind: CuratedNodeKind::Fact,
+            supersedes: "delta/fact/old".into(),
+            title: "Delta new".into(),
+            summary: "Replaces old".into(),
+            body: None,
+            attrs: BTreeMap::new(),
+            aliases: vec![],
+            evidence: vec![span(&fx.s1, 1, None)],
+            confidence: Some(0.9),
+            base_rev: 0,
+        }],
+    );
+    publish(
+        &fx.db,
+        "gen:delta-3",
+        "topic:delta",
+        &[CnfRecord::Retire {
+            key: "delta/fact/new".into(),
+            reason: Some("no longer needed".into()),
+            evidence: vec![span(&fx.s1, 2, None)],
+            base_rev: 1,
+        }],
+    );
+    // Now publish the earlier-staged alpha generation last.
+    fx.db.publish_generation("gen:alpha-early-stage").unwrap();
+
+    let before = fx
+        .db
+        .constellation_graph(&ConstellationQuery {
+            max_nodes: Some(CONSTELLATION_MAP_MAX_NODES),
+            max_edges: Some(CONSTELLATION_MAP_MAX_EDGES),
+            ..Default::default()
+        })
+        .unwrap();
+    assert_eq!(before.topic_order, vec!["gamma", "beta", "delta", "alpha"]);
+
+    // Forget s2: beta vanishes completely with no gap; delta has only a replaced
+    // note (not in `topics` active count list) yet stays in `topic_order`.
+    tombstone(&fx.path, &fx.s2);
+    let after = fx
+        .db
+        .constellation_graph(&ConstellationQuery {
+            max_nodes: Some(CONSTELLATION_MAP_MAX_NODES),
+            max_edges: Some(CONSTELLATION_MAP_MAX_EDGES),
+            ..Default::default()
+        })
+        .unwrap();
+    assert_eq!(after.topic_order, vec!["gamma", "delta", "alpha"]);
+    assert!(!after.topics.iter().any(|t| t.slug == "beta"));
+    assert!(!after.topics.iter().any(|t| t.slug == "delta"));
+    assert!(after.nodes.iter().any(|n| n.topic_slug == "delta"));
+
+    // Verify topics beyond CONSTELLATION_MAX_TOPICS (200) still appear in topic_order.
+    let extra_topics = CONSTELLATION_MAX_TOPICS + 5;
+    for i in 0..extra_topics {
+        let id = format!("topic:extra-{i:03}");
+        let slug = format!("extra-{i:03}");
+        fx.db
+            .create_topic(&NewTopic {
+                id: &id,
+                slug: &slug,
+                name: &format!("Extra {i:03}"),
+                parent_topic_id: None,
+                is_project: false,
+                work_status: None,
+                description: None,
+            })
+            .unwrap();
+        publish(
+            &fx.db,
+            &format!("gen:extra-{i:03}"),
+            &id,
+            &[upsert(
+                &format!("{slug}/fact/n1"),
+                CuratedNodeKind::Fact,
+                &format!("Extra note {i}"),
+                &fx.s1,
+                0,
+            )],
+        );
+    }
+    let many = fx
+        .db
+        .constellation_graph(&ConstellationQuery {
+            max_nodes: Some(CONSTELLATION_MAP_MAX_NODES),
+            max_edges: Some(CONSTELLATION_MAP_MAX_EDGES),
+            ..Default::default()
+        })
+        .unwrap();
+    assert!(many.topics_truncated);
+    assert_eq!(many.topics.len(), CONSTELLATION_MAX_TOPICS);
+    assert_eq!(many.topic_order.len(), 3 + extra_topics);
+    assert_eq!(many.topic_order[..3], ["gamma", "delta", "alpha"]);
+    assert_eq!(
+        many.topic_order.last().map(String::as_str),
+        Some("extra-204")
+    );
+}
+
+#[test]
+fn wp16_clamps_oversized_and_zero_limits_and_excludes_forgotten_before_truncation() {
+    let fx = fixture();
+    let mut records = Vec::new();
+    for i in 0..10 {
+        records.push(upsert(
+            &format!("sibambo/fact/pub-{i:02}"),
+            CuratedNodeKind::Fact,
+            &format!("Public {i}"),
+            &fx.s1,
+            0,
+        ));
+    }
+    // High-degree private notes that would win truncation if not excluded first.
+    for i in 0..5 {
+        records.push(upsert(
+            &format!("sibambo/fact/priv-{i:02}"),
+            CuratedNodeKind::Fact,
+            &format!("Private {i}"),
+            &fx.s2,
+            0,
+        ));
+    }
+    for i in 0..4 {
+        records.push(link(
+            &format!("sibambo/fact/priv-{i:02}"),
+            CuratedEdgeRel::RelatedTo,
+            &format!("sibambo/fact/priv-{:02}", i + 1),
+            &fx.s2,
+        ));
+    }
+    publish(&fx.db, "gen:clamp", "topic:sibambo", &records);
+
+    // Zero clamps to 1; oversized clamps to map max without error.
+    let zero_clamped = fx
+        .db
+        .constellation_graph(&ConstellationQuery {
+            max_nodes: Some(0),
+            max_edges: Some(0),
+            ..Default::default()
+        })
+        .unwrap();
+    assert_eq!(zero_clamped.nodes.len(), 1);
+    assert!(zero_clamped.nodes_truncated);
+
+    let oversized = fx
+        .db
+        .constellation_graph(&ConstellationQuery {
+            max_nodes: Some(usize::MAX),
+            max_edges: Some(usize::MAX),
+            ..Default::default()
+        })
+        .unwrap();
+    assert_eq!(oversized.nodes.len(), 15);
+    assert!(!oversized.nodes_truncated);
+
+    // Forgetting s2 excludes private notes BEFORE truncation at limit = 10.
+    tombstone(&fx.path, &fx.s2);
+    let exact_visible = fx
+        .db
+        .constellation_graph(&ConstellationQuery {
+            max_nodes: Some(10),
+            max_edges: Some(10),
+            ..Default::default()
+        })
+        .unwrap();
+    assert_eq!(exact_visible.nodes.len(), 10);
+    assert!(!exact_visible.nodes_truncated);
+    assert!(exact_visible.edges.is_empty());
+    assert!(exact_visible
+        .nodes
+        .iter()
+        .all(|n| n.key.starts_with("sibambo/fact/pub-")));
+}
+
+#[test]
+fn wp16_reads_5000_notes_and_10000_links_within_budget_using_existing_indexes() {
+    let fx = fixture();
+    let total_nodes = CONSTELLATION_MAP_MAX_NODES;
+    let total_edges = CONSTELLATION_MAP_MAX_EDGES;
+    let publish_batched = |gen_id: &str, records: Vec<CnfRecord>| {
+        fx.db
+            .create_staged_generation(&NewCurationGeneration {
+                id: gen_id,
+                topic_id: "topic:sibambo",
+                run_id: &format!("run:{gen_id}"),
+                profile: CurationProfile::Brief,
+                asserted_by: AssertionSource::Model,
+                model_id: Some("claude-haiku-5.5"),
+                base_generation_id: None,
+            })
+            .unwrap();
+        for (shard_idx, chunk) in records.chunks(200).enumerate() {
+            fx.db
+                .append_staged_ops(gen_id, &format!("shard-{shard_idx:03}"), chunk)
+                .unwrap();
+        }
+        fx.db.publish_generation(gen_id).unwrap();
+    };
+    let node_records: Vec<CnfRecord> = (0..total_nodes)
+        .map(|i| {
+            upsert(
+                &format!("sibambo/fact/n-{i:04}"),
+                CuratedNodeKind::Fact,
+                &format!("Note {i}"),
+                &fx.s1,
+                0,
+            )
+        })
+        .collect();
+    publish_batched("gen:5k-nodes", node_records);
+    // 10,000 distinct edges split across two generations (5,000 each).
+    let ring_edges: Vec<CnfRecord> = (0..total_nodes)
+        .map(|i| {
+            link(
+                &format!("sibambo/fact/n-{i:04}"),
+                CuratedEdgeRel::RelatedTo,
+                &format!("sibambo/fact/n-{:04}", (i + 1) % total_nodes),
+                &fx.s1,
+            )
+        })
+        .collect();
+    publish_batched("gen:5k-edges-1", ring_edges);
+    let chord_edges: Vec<CnfRecord> = (0..total_nodes)
+        .map(|i| {
+            link(
+                &format!("sibambo/fact/n-{i:04}"),
+                CuratedEdgeRel::Supports,
+                &format!("sibambo/fact/n-{:04}", (i + 3) % total_nodes),
+                &fx.s1,
+            )
+        })
+        .collect();
+    publish_batched("gen:5k-edges-2", chord_edges);
+
+    // Verify existing indexes on curated_edges exist on the real schema (no migration needed).
+    let conn = Connection::open(&fx.path).unwrap();
+    let indexes: Vec<String> = conn
+        .prepare("SELECT name FROM sqlite_master WHERE type='index' AND tbl_name='curated_edges'")
+        .unwrap()
+        .query_map([], |r| r.get(0))
+        .unwrap()
+        .collect::<std::result::Result<Vec<_>, _>>()
+        .unwrap();
+    assert!(indexes.iter().any(|n| n == "idx_curated_edges_to"));
+    assert!(indexes
+        .iter()
+        .any(|n| n.starts_with("sqlite_autoindex_curated_edges")));
+
+    let started = std::time::Instant::now();
+    let graph = fx
+        .db
+        .constellation_graph(&ConstellationQuery {
+            max_nodes: Some(CONSTELLATION_MAP_MAX_NODES),
+            max_edges: Some(CONSTELLATION_MAP_MAX_EDGES),
+            ..Default::default()
+        })
+        .unwrap();
+    let elapsed = started.elapsed();
+    eprintln!("wp16 5000 notes / 10000 links read: {elapsed:?}");
+    assert_eq!(graph.nodes.len(), total_nodes);
+    assert_eq!(graph.edges.len(), total_edges);
+    assert!(!graph.nodes_truncated);
+    assert!(!graph.edges_truncated);
+    assert!(!graph.truncated);
+    assert_eq!(graph.topic_order, vec!["sibambo"]);
+    assert!(elapsed < std::time::Duration::from_secs(3), "{elapsed:?}");
 }

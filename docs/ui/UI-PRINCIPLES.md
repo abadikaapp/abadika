@@ -77,7 +77,7 @@ When a new capability fits two places, choose the one where a person would look 
 - **Type scale** (px): 12, 13, 14 (base), 16, 20, 28. Weights 400, 500, 600. One family (Inter, with system fallback). Page title 28/600, section title 16/600, body 14/400, meta 13 muted, caption 12 faint. Do not add sizes.
 - **Spacing scale** (px): 4, 8, 12, 16, 24, 32, 48. Use layout `gap`, not ad-hoc margins.
 - **Radius**: 7 (controls), 10 (cards), 14 (dialogs). **Shadow** only on floating layers (aside, dialog, toast).
-- **Page width**: 880 for lists and dashboards, 720 for reading and settings. Aside 400. Dialog 620. Sidebar 232 (64 collapsed). Top bar 56.
+- **Page width**: 880 for lists and dashboards, 720 for reading and settings. Aside 400. Dialog 620. Sidebar 232 (64 collapsed). Top bar 56. Exception (owner decision, 2026-12-25): the Constellation map alone may use the full content width, with the aside next to it on wide windows and below it otherwise; surrounding prose and controls stay capped at 880, and every other page keeps 880.
 - **Shell**: sidebar header holds the logo and the name "Abadika", left-aligned (collapsed: the logo only, centred; owner decision, 2026-12-29); the toggle lives in the top bar; the top bar also holds the breadcrumb, search, language, lock. The breadcrumb **always starts at Home** and shows the nested path (for example `Home > Memory > Projects > Mind Place > chat title`); every part except the last is a link.
 - **Density**: one primary action per page head or dialog. No more than one row of controls above a list. Prefer fewer, larger targets over many small ones. If a screen needs a toolbar of more than four controls, it is doing too much.
 - **Motion**: minimal; respect reduced motion.

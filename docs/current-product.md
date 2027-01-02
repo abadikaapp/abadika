@@ -15,7 +15,7 @@ The browser extension and native host communicate only for a capture request. Th
 
 ## Optional AI connections
 
-Sharing is off until the unlocked owner turns it on. Apps on this computer connect to a local MCP listener with their own key; they can read all saved chats and suggest drafts for review. Claude and Gemini on the web connect through Tailscale Funnel, read-only, after the owner confirms sharing and allows each sign-in. They can read every chat except the ones kept private. Setup: [Claude](setup/remote-claude-custom-connector.en.md), [Gemini](setup/remote-gemini-app.en.md).
+Sharing is off until the unlocked owner turns it on. Apps on this computer connect to a local MCP listener with their own key; they can read all saved chats and suggest drafts for review. Claude and Gemini on the web connect through Tailscale Funnel—either with Abadika's built-in on-demand helper (`web-access-v1`, verified by SHA-256) or an existing Tailscale installation—read-only, after the owner confirms sharing and allows each sign-in. They can read every chat except the ones kept private. Setup: [Claude](setup/remote-claude-custom-connector.en.md), [Gemini](setup/remote-gemini-app.en.md).
 
 The outbound OpenAI Secure MCP Tunnel is not offered: since MP-R1-WP09.8 (decision O4) packages do not include its helper `tunnel-client.exe`, the packaging checks fail if it is present, and Connections hides its card. The tunnel code, its integrity checks and tests remain, so it can return later.
 
@@ -80,4 +80,4 @@ Raw capture records preserve source identity, timestamps when exposed by the pro
 
 Windows x64 is the qualified build target. The source layout is portable, but browser registration, packaging, and installed-app behavior on macOS/Linux are not currently qualified.
 
-This document describes desktop version **1.0.0** and extension version **1.4.2**.
+This document describes desktop version **1.0.1** and extension version **1.4.3**.

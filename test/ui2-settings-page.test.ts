@@ -73,9 +73,11 @@ function rig(options: RigOptions = {}) {
         return undefined as T;
       }
       case "get_auto_lock_settings":
-        return { lock_with_windows: true } as T;
+        return { lock_with_windows: true, idle_minutes: 30 } as T;
       case "set_lock_with_windows":
-        return { lock_with_windows: args.enabled } as T;
+        return { lock_with_windows: args.enabled, idle_minutes: 30 } as T;
+      case "set_idle_lock_minutes":
+        return { lock_with_windows: true, idle_minutes: args.minutes } as T;
       case "get_autostart":
         return { enabled: false } as T;
       case "set_autostart":
@@ -178,6 +180,33 @@ test("Lock with Windows is on by default, says what off means, and saves at once
   assert.deepEqual(r.calls.at(-1), { command: "set_lock_with_windows", args: { enabled: false } });
   assert.equal(r.control("lock-windows")!.getAttribute("aria-checked"), "false");
   assert.match(r.rowText("Lock with Windows"), /anyone who gets into your Windows session finds the archive open/);
+  r.page.destroy();
+});
+
+test("the idle lock starts at 30 minutes, saves a longer time or never, and says what never means", async () => {
+  const r = rig();
+  await r.settle();
+  const select = () => r.control("idle-lock") as unknown as HTMLSelectElement;
+  assert.equal(select().value, "30");
+  assert.deepEqual([...select().options].map((option) => option.textContent), ["After 30 minutes", "After 1 hour", "After 4 hours", "Never"]);
+  select().value = "0";
+  select().dispatchEvent(new r.dom.window.Event("change"));
+  await r.settle();
+  assert.deepEqual(r.calls.at(-1), { command: "set_idle_lock_minutes", args: { minutes: 0 } });
+  assert.match(r.rowText("Lock Abadika now"), /not after time without use/);
+  r.page.destroy();
+});
+
+test("an idle lock change that is not saved keeps the old time and says so", async () => {
+  const r = rig({ fail: ["set_idle_lock_minutes"] });
+  await r.settle();
+  const select = () => r.control("idle-lock") as unknown as HTMLSelectElement;
+  select().value = "0";
+  select().dispatchEvent(new r.dom.window.Event("change"));
+  await r.settle();
+  assert.equal(select().value, "30");
+  assert.equal(select().disabled, false);
+  assert.match(r.doc.body.textContent ?? "", /That setting was not saved\./);
   r.page.destroy();
 });
 

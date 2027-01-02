@@ -98,6 +98,37 @@ test('loaded changes save once per distinct content, with exact page identity an
   assert.equal(fake.saves.length, 1);
 });
 
+test('a title that arrives after the messages is saved again, automatically and by hand', async () => {
+  let title = 'Previous chat';
+  const fake = await workerFixture({ enabled: true, mutateCapture: capture => { capture.title = title; } });
+  await fake.send({ type: 'auto-capture', sourceUrl: url }, pageSender);
+  title = 'This chat';
+  await fake.send({ type: 'auto-capture', sourceUrl: url }, pageSender);
+  await fake.send({ type: 'auto-capture', sourceUrl: url }, pageSender);
+  assert.deepEqual(fake.saves.map(save => save.capture.title), ['Previous chat', 'This chat']);
+  // A save by hand reads the tab title at that moment.
+  const dom = page();
+  try {
+    const read = () => dom.window.eval(`(${captureConversation.toString()})()`).capture.title;
+    dom.window.document.title = 'Previous chat - ChatGPT';
+    assert.equal(read(), 'Previous chat');
+    dom.window.document.title = 'This chat - ChatGPT';
+    assert.equal(read(), 'This chat');
+  } finally { dom.window.close(); }
+});
+
+test('switching chats and then changing only the tab title wakes the observer again', async () => {
+  const fake = await observerFixture(true);
+  try {
+    fake.dom.window.history.pushState({}, '', other);
+    fake.dom.window.document.querySelector('main').innerHTML = '<div data-message-author-role="user" data-message-id="new-u">New conversation</div>';
+    await until(() => fake.calls.length === 2, 'the new conversation is saved');
+    fake.dom.window.document.title = 'New conversation - ChatGPT';
+    await until(() => fake.calls.length === 3, 'a late title must be saved too');
+    assert.equal(fake.calls[2].sourceUrl, other);
+  } finally { fake.dom.window.close(); }
+});
+
 test('navigation between automatic read and save rejects the stale window', async () => {
   const fake = await workerFixture({ enabled: true, navigate: true });
   await fake.send({ type: 'auto-capture', sourceUrl: url }, pageSender);

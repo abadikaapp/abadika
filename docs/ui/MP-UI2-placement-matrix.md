@@ -19,7 +19,7 @@ Legend: **WF** = shown in `wireframe-v1.html`. **Gap** = not shown, needs a ledg
 | 9 | Projects, People, Topics | Memory tabs | Browse | WF | |
 | 10 | Memory writes, forget, pin | Not shown; "Suggest a correction (coming later)" disabled | Empty/disabled | WF | Not built. No fake controls. |
 | 11 | Hive topology, isolated nodes | Constellation (curated memory only) | Detail (graph) | WF | Dev: archive/revision nodes no longer drawn. Needs G1. |
-| 12 | Hive search / layer / origin / revision filters, pan/zoom/branch/back/reset | Constellation: one "Find a topic" field; the rest removed from the default view | Search, Advanced | **Gap** | Dev: layer/origin/revision controls removed. Owner to confirm. |
+| 12 | Hive search / layer / origin / revision filters, pan/zoom/branch/back/reset | Constellation: zoomable Canvas 2D map (pan/zoom/show-all buttons in map corner), one "Find a note or topic" field, Focus button in aside, and kind filter inside a collapsed disclosure; Hive layer/origin/revision filters stay removed | Search, Browse, Detail | **Gap** | Owner decision (2026-12-25): zoom, Focus and a collapsed kind filter are approved; old Hive layer/origin/revision filters stay removed. |
 | 13 | Hive to source transcript | Constellation node aside > Chats behind this | Detail | WF | Only where an exact mapping exists (G2). |
 | 14 | Approved document roots | Sources > Folders; Add folder dialog | Add, Browse | WF | Stage, Approve, Index flow unchanged. |
 | 15 | Index status, pause, resume | Sources row: status tag and a row action | Status, Configure | **Gap** | Pause/Resume row action not drawn. |
@@ -58,7 +58,7 @@ Legend: **WF** = shown in `wireframe-v1.html`. **Gap** = not shown, needs a ledg
 | ID | Capability row(s) | Earlier UI (MP-UI-09) | Human-first UI (MP-UI2) | Rationale & verification | Sign-off status |
 | --- | --- | --- | --- | --- | --- |
 | DEV-01 | 6 | Quick Peek slide-over drawer on Memory list | Replaced by full Memory detail page (`Home > Memory > ...`) and Constellation node aside | Owner-confirmed layout keeps reading calm and uncrowded (`MP-UI2-05`). | Pending owner gate (PR #172) |
-| DEV-02 | 11, 12 | Archive/revision nodes, seed ID input, and layer/origin/revision filters in Hive | Removed from default view; Constellation renders curated memory only (or honest empty state) with one "Find a topic" field | Removes technical/raw graph noise from default view; awaits G1 (`MP-UI2-07`). | Pending owner gate (PR #172) |
+| DEV-02 | 11, 12 | Archive/revision nodes, seed ID input, and layer/origin/revision filters in Hive | Archive/revision nodes, seed ID input, and Hive layer/origin/revision filters stay removed from default view; Constellation renders curated memory on a zoomable Canvas 2D map with one "Find a note or topic" field, a collapsed kind filter disclosure, and aside Focus | Removes technical/raw graph noise while enabling map exploration; owner decision 2026-12-25 (`MP-CONST-02`). | Approved (2026-12-25) |
 | DEV-03 | 4, 8, 30 | Opaque evidence/proof IDs, hashes, revision IDs, canonical keys, and protocol names shown in default cards/rows | Hidden from default views; disclosed only inside `Info` aside or collapsed `Technical details` | Prevents machine-oriented identifiers from cluttering user workflows (`MP-UI2-03` UI rules lint enforces). | Pending owner gate (PR #172) |
 | DEV-04 | 2 | Overview runtime health tiles on Home | Removed from Home; operational status ("Search is up to date" + tag, rebuild search, and technical diagnostics) moves to `Settings > Maintenance` | Keeps Home memory-first without telemetry clutter (`MP-UI2-10`, `MP-UI2-11`). | Pending owner gate (PR #172) |
 
@@ -69,7 +69,7 @@ Every row marked **Gap** above is not drawn in `wireframe-v1.html`. Implementing
 | Row # | Capability | Person's job (plain sentence) | Pattern class (`UI-PRINCIPLES` §5) | Destination (§6) | Owning task |
 | --- | --- | --- | --- | --- | --- |
 | 7 | Memory history and as-of state | See how a curated memory changed over time without cluttering the main note. | Detail, Advanced | Memory (`Home > Memory > detail`) | `MP-UI2-05` |
-| 12 | Constellation topic filtering beyond default | Narrow a busy memory map to one topic by typing its name. | Search, Advanced | Constellation | `MP-UI2-07` |
+| 12 | Constellation map zoom/pan, note/topic search, collapsed kind filter, and Focus | See the whole memory map, zoom in to read one topic or note, filter by kind, or focus on what surrounds one note. | Search, Browse, Detail | Constellation | `MP-UI2-07` / `MP-CONST-02` (owner decision 2026-12-25) |
 | 15 | Document index status, pause, resume | Pause or resume indexing on a shared folder when I need my machine quiet. | Status, Configure | Sources (folder row) | `MP-UI2-08` |
 | 16 | File search and verified excerpt preview | Open a matching file result and read the exact verified excerpt with a link to its folder. | Search, Detail | Global Search (`Files` scope preview aside) | `MP-UI2-11` |
 | 21 | Browser capture setup dialog steps | Connect Chrome, Edge, or Brave to save chats from my browser step by step. | Connect, Add | Connections (`Saving options` dialog) | `MP-UI2-09` |

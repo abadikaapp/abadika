@@ -5,7 +5,13 @@ import { createUi2Button } from "../ui-kit/index.js";
 import { createArchiveList } from "./archive-list.js";
 import { createChatReader, type ChatReaderHandle } from "./chat-reader.js";
 import { displayTitle } from "./display-text.js";
-import { createImportDialog } from "./import-dialog.js";
+import {
+  createImportDialog,
+  type ImportProgressEvent,
+  type ImportProgressUpdates,
+} from "./import-dialog.js";
+
+export type { ImportProgressEvent, ImportProgressUpdates };
 
 /**
  * Calls the listener after a browser capture was saved, and returns how to stop.
@@ -17,6 +23,7 @@ export interface ArchivePageDeps extends Ui2PageContext {
   invoke: Invoke;
   clipboard?: ClipboardWriter;
   archiveUpdates?: ArchiveUpdates;
+  importProgress?: ImportProgressUpdates;
 }
 
 /** Where the "set up saving" action goes when the archive is empty. */
@@ -80,6 +87,7 @@ export function createArchivePage(deps: ArchivePageDeps): Ui2PageHandle {
     host: root,
     i18n,
     invoke,
+    ...(deps.importProgress ? { importProgress: deps.importProgress } : {}),
     onImported: () => { if (alive) void reloadList(false); },
   });
   paintHead();

@@ -21,7 +21,7 @@ interface Client {
 
 const HOSTED_TUNNEL_NAME = "Abadika hosted tunnel (ephemeral read-only)";
 
-function rig(options: { running?: boolean; failShare?: boolean; failIssue?: boolean; failRegister?: boolean | string; otherInstalls?: Array<{ browser: string; token: string }>; failReplace?: string; registered?: string[]; tunnelError?: string; packaged?: boolean; clipboard?: "ok" | "missing" | "reject"; clientReload?: Promise<void>; grantCount?: Promise<void>; includeTunnelClient?: boolean; tunnelSources?: string[] } = {}) {
+function rig(options: { failSave?: boolean; wanted?: boolean; running?: boolean; failShare?: boolean; failIssue?: boolean; failRegister?: boolean | string; failFolder?: string; otherInstalls?: Array<{ browser: string; token: string }>; failReplace?: string; registered?: string[]; tunnelError?: string; packaged?: boolean; clipboard?: "ok" | "missing" | "reject"; clientReload?: Promise<void>; grantCount?: Promise<void>; includeTunnelClient?: boolean; tunnelSources?: string[] } = {}) {
   const dom = new JSDOM('<!doctype html><body><div id="root"></div></body>', { pretendToBeVisual: true });
   const doc = dom.window.document;
   Object.assign(globalThis, { document: doc, window: dom.window });
@@ -47,10 +47,11 @@ function rig(options: { running?: boolean; failShare?: boolean; failIssue?: bool
     calls.push({ command, args });
     switch (command) {
       case "get_local_mcp_status":
-        return { running, endpoint: "x" } as T;
+        return { running, endpoint: "x", wanted: options.wanted ?? running } as T;
       case "start_local_mcp":
       case "stop_local_mcp":
         if (options.failShare) throw new Error("MP_X");
+        if (options.failSave && command === "stop_local_mcp") throw new Error("MP_SHARING_SAVE_FAILED");
         running = command === "start_local_mcp";
         return { running, endpoint: "x" } as T;
       case "list_local_mcp_clients":
@@ -73,6 +74,9 @@ function rig(options: { running?: boolean; failShare?: boolean; failIssue?: bool
       }
       case "get_setup":
         return { registered_browsers: registered, other_installs: others } as T;
+      case "open_extension_folder":
+        if (options.failFolder) throw new Error(options.failFolder);
+        return undefined as T;
       case "register_extension":
         if (options.failRegister) throw new Error(options.failRegister === true ? "MP_X" : options.failRegister);
         registered = [...registered, String(args.browser)];
@@ -164,6 +168,29 @@ test("sharing switch starts and stops the listener, and a failure leaves it unch
   await bad.settle();
   assert.match(bad.page.element.textContent ?? "", /Could not change sharing\. Nothing was changed\. Try again\./);
   assert.equal(bad.page.element.querySelector<HTMLButtonElement>("[role=switch]")!.getAttribute("aria-checked"), "false");
+});
+
+test("sharing left on that could not start after unlock says so, until it starts", async () => {
+  const r = rig({ wanted: true, running: false });
+  await r.settle();
+  assert.match(r.page.element.textContent ?? "", /Sharing could not start/);
+  r.page.element.querySelector<HTMLButtonElement>("[role=switch]")!.click();
+  await r.settle();
+  assert.doesNotMatch(r.page.element.textContent ?? "", /Sharing could not start/);
+});
+
+test("a failed start can be kept off, and an unsaved choice is said plainly", async () => {
+  const off = rig({ wanted: true, running: false });
+  await off.settle();
+  off.button("Keep sharing off")!.click();
+  await off.settle();
+  assert.ok(off.calls.some((call) => call.command === "stop_local_mcp"));
+  assert.doesNotMatch(off.page.element.textContent ?? "", /Sharing could not start/);
+  const unsaved = rig({ wanted: true, running: false, failSave: true });
+  await unsaved.settle();
+  unsaved.button("Keep sharing off")!.click();
+  await unsaved.settle();
+  assert.match(unsaved.page.element.textContent ?? "", /that choice was not saved/);
 });
 
 test("create access shows the key once, copies it, survives a language switch, and is cleared on destroy", async () => {
@@ -421,6 +448,41 @@ test("registration errors are one fixed sentence each, without paths or codes", 
   await late.settle();
   assert.match(late.page.element.textContent ?? "", /did not switch it/);
   assert.ok(otherRow(late, "brave"), "the current state is read again");
+});
+
+test("Open folder sends no input, shows the loading steps and no path, in both languages", async () => {
+  const r = rig();
+  await r.settle();
+  assert.match(r.page.element.textContent ?? "", /turn on Developer mode, choose Load unpacked and select this folder\./);
+  assert.match(r.page.element.textContent ?? "", /load the extension again/);
+  r.button("Open folder")!.click();
+  await r.settle();
+  assert.deepEqual(r.calls.filter((c) => c.command === "open_extension_folder"), [{ command: "open_extension_folder", args: {} }]);
+  assert.doesNotMatch(r.page.element.textContent ?? "", /Could not open the folder|extension folder is missing/);
+  assert.equal(r.doc.activeElement?.getAttribute("data-ui2-control"), "extension-folder", "focus stays on the button");
+  assert.doesNotMatch(r.page.element.textContent ?? "", /AppData|resources|\\/);
+  r.i18n.setLocale("id");
+  assert.match(r.page.element.textContent ?? "", /pilih Load unpacked, lalu pilih folder ini\./);
+  assert.ok(r.button("Buka folder"));
+});
+
+test("a folder that cannot be opened is one sentence next to the button, without a code or path", async () => {
+  for (const [reason, english, indonesian] of [
+    ["MP_EXTENSION_FOLDER_MISSING:The extension folder is missing", "The extension folder is missing. Install Abadika again.", "Folder extension tidak ada. Pasang ulang Abadika."],
+    ["MP_EXTENSION_FOLDER_NOT_OPENED:C:\\x", "Could not open the folder. Try again.", "Tidak bisa membuka folder. Coba lagi."],
+  ] as const) {
+    const r = rig({ failFolder: reason });
+    await r.settle();
+    r.button("Open folder")!.click();
+    await r.settle();
+    const alert = () => r.page.element.querySelector('[data-ui2-control="extension-folder"]')!.closest("section")!.previousElementSibling!;
+    assert.ok(alert().classList.contains("ui2-banner-danger"));
+    assert.equal(alert().textContent, english);
+    assert.doesNotMatch(r.page.element.textContent ?? "", /MP_|C:\\/);
+    r.i18n.setLocale("id");
+    assert.equal(alert().textContent, indonesian);
+    assert.equal(r.button("Buka folder")!.disabled, false, "it can be pressed again");
+  }
 });
 
 test("Register keeps its visible label and names each browser in both locales", async () => {

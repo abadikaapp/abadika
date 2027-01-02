@@ -14,7 +14,7 @@ For ordinary bugs that do not expose sensitive information, open a regular GitHu
 
 Abadika stores archives locally, renders saved content through a restricted desktop Content Security Policy, sanitizes rendered Markdown/HTML, and uses a browser extension with minimal permissions. Automatic capture is off by default and turned on separately for ChatGPT, Claude and Gemini. Each one asks only for access to its own site, reads only the messages that are already loaded, and does not scroll or load additional history.
 
-A new archive is encrypted on disk. Its key is wrapped under the owner password (Argon2id, AES-256-GCM) and then under the Windows account (DPAPI), so neither a program running as the same Windows user nor the password alone can obtain it from the files. The offline recovery code opens the archive on another computer and sets a new password. An encrypted archive made by an earlier version is re-wrapped at its next unlock; a copy of its old key file, made before that, can still open it, so only an archive created with this version has the full guarantee. An unencrypted archive made by an older version stays unencrypted. Abadika locks when the PC sleeps, when Windows locks (a setting, on by default) and after 30 minutes without use.
+A new archive is encrypted on disk. Its key is wrapped under the owner password (Argon2id, AES-256-GCM) and then under the Windows account (DPAPI), so neither a program running as the same Windows user nor the password alone can obtain it from the files. The offline recovery code opens the archive on another computer and sets a new password. An encrypted archive made by an earlier version is re-wrapped at its next unlock; a copy of its old key file, made before that, can still open it, so only an archive created with this version has the full guarantee. An unencrypted archive made by an older version stays unencrypted. Abadika locks when the PC sleeps, when Windows locks (a setting, on by default) and after a chosen time without use (30 minutes by default; the owner can choose 1 hour, 4 hours or never). Local sharing and remote access that were left on start again after unlock, until you press Stop, turn Sharing off, disconnect Tailscale, sign out all apps, or reset your password.
 
 What this does not stop: malware that runs while the archive is unlocked, or that records the password as it is typed.
 
@@ -23,3 +23,5 @@ AI tools can read the archive only after the owner approves each one. Tools on t
 A link in a saved chat opens in the default browser, and only for `http` and `https`. The local log `abadika.log` holds times and error codes, never chat text, titles, passwords or keys.
 
 Abadika does not protect against malware that runs while the archive is unlocked.
+
+For the full Abadika 1.0.0 threat model, verified test proofs, known limits, and open gaps, see [docs/security/THREAT-MODEL.md](docs/security/THREAT-MODEL.md).

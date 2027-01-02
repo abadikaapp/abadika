@@ -32,6 +32,7 @@ mod model_writes;
 mod ntfs;
 mod private_chats;
 mod private_scopes;
+mod remote_sessions;
 mod source_forget;
 mod source_redaction;
 mod source_scope;
@@ -57,11 +58,11 @@ pub use curated_graph::{
     CuratedMemoryQuery, NodeEvidenceSummary, NodeLink, NodeRelation, NodeRevisionSummary,
     ReviewChange, ReviewCounts, ReviewItem, ReviewReason, StagedGenerationReview,
     StagedGenerationSummary, StagedPackageConversation, StagedPackageMember,
-    CONSTELLATION_MAX_EDGES, CONSTELLATION_MAX_FIND_CHARS, CONSTELLATION_MAX_KEY_BYTES,
-    CONSTELLATION_MAX_NODES, CONSTELLATION_MAX_TOPICS, MEMORY_FIND_MAX_CHARS,
-    MEMORY_LIST_MAX_ITEMS, NODE_MAX_QUOTES, NODE_MAX_QUOTE_CHARS, NODE_MAX_RELATIONS,
-    NODE_MAX_REVISIONS, REVIEW_LOW_CONFIDENCE, REVIEW_MAX_EXCEPTIONS, REVIEW_MAX_GENERATIONS,
-    REVIEW_SAMPLE_SIZE,
+    CONSTELLATION_MAP_MAX_EDGES, CONSTELLATION_MAP_MAX_NODES, CONSTELLATION_MAX_EDGES,
+    CONSTELLATION_MAX_FIND_CHARS, CONSTELLATION_MAX_KEY_BYTES, CONSTELLATION_MAX_NODES,
+    CONSTELLATION_MAX_TOPICS, MEMORY_FIND_MAX_CHARS, MEMORY_LIST_MAX_ITEMS, NODE_MAX_QUOTES,
+    NODE_MAX_QUOTE_CHARS, NODE_MAX_RELATIONS, NODE_MAX_REVISIONS, REVIEW_LOW_CONFIDENCE,
+    REVIEW_MAX_EXCEPTIONS, REVIEW_MAX_GENERATIONS, REVIEW_SAMPLE_SIZE,
 };
 pub use curation_coverage::{
     CuratedEdgeView, CuratedEdgesRequest, CuratedEdgesResponse, CuratedEvidenceExcerpt,
@@ -103,6 +104,7 @@ pub use model_writes::{
 };
 pub use private_chats::{WebSharing, MAX_PRIVATE_SOURCES, WEB_CLIENT_ID_PREFIX};
 pub use private_scopes::PrivateScope;
+pub use remote_sessions::{RemoteRefresh, MAX_NODE_KEYS, MAX_REMOTE_REFRESH_ROWS};
 pub use source_forget::{
     CuratedForgetImpact, ImportForgetImpact, ImportImpactHook, SourceForgetPreview,
     SourceForgetProgress,
@@ -315,6 +317,9 @@ fn verify_source_record(source: &SourceRecord) -> Result<()> {
 }
 
 impl StateStore {
+    pub(crate) fn is_encrypted(&self) -> bool {
+        self.cipher_key.is_some()
+    }
     /// Call only after authorized unlock. Never wipe, recreate, or auto-repair
     /// an existing unknown/corrupt/future-schema database.
     pub fn open(path: impl AsRef<Path>) -> Result<Self> {
@@ -763,6 +768,21 @@ impl StateStore {
             .query_map([], |row| row.get(0))?
             .collect::<std::result::Result<_, _>>()?;
         Ok(ids)
+    }
+    /// Which of `ids` are registered: for work on a few sources at a time.
+    pub fn registered_source_ids_among(
+        &self,
+        ids: &[String],
+    ) -> Result<std::collections::HashSet<String>> {
+        let wanted = serde_json::to_string(ids).map_err(|_| StateError::Corrupt)?;
+        let db = self.read_connection()?;
+        let mut statement = db.prepare(
+            "SELECT id FROM source_identities WHERE id IN (SELECT value FROM json_each(?1))",
+        )?;
+        let found = statement
+            .query_map([wanted], |row| row.get(0))?
+            .collect::<std::result::Result<_, _>>()?;
+        Ok(found)
     }
     /// Idempotent, durable registration; no derived/index identifier is an input.
     pub fn register_source(&self, source: &SourceDescriptor<'_>) -> Result<String> {

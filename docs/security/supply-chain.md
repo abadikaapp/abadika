@@ -1,5 +1,7 @@
 # MP-SEC-12 — supply-chain security gate
 
+> **Threat model:** the current one for Abadika 1.0.0 is [docs/security/THREAT-MODEL.md](THREAT-MODEL.md). This document's decisions and status are unchanged.
+
 Claim: `mp-sec-12-20261115-codex-01`, generation 1, Codex / ChatGPT Work.
 Exclusive logical resource: `ci-supply-chain`. Base main:
 `fa2e6b7e8b8ce919067e6e0def28032261646050`. Task: [#177](https://github.com/KaisAbiyyi/mind-place/issues/177).

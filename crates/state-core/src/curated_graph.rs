@@ -38,6 +38,8 @@ use std::collections::{BTreeMap, HashSet};
 
 pub const CONSTELLATION_MAX_NODES: usize = 120;
 pub const CONSTELLATION_MAX_EDGES: usize = 240;
+pub const CONSTELLATION_MAP_MAX_NODES: usize = 5_000;
+pub const CONSTELLATION_MAP_MAX_EDGES: usize = 10_000;
 pub const CONSTELLATION_MAX_TOPICS: usize = 200;
 pub const CONSTELLATION_MAX_FIND_CHARS: usize = 64;
 pub const MEMORY_LIST_MAX_ITEMS: usize = 120;
@@ -60,6 +62,12 @@ pub struct ConstellationQuery<'a> {
     pub topic_slug: Option<&'a str>,
     /// "Find a topic": case-insensitive text matched against topic names and slugs.
     pub find: Option<&'a str>,
+    /// Upper bound on returned nodes, clamped to `1..=CONSTELLATION_MAP_MAX_NODES`.
+    /// Defaults to [`CONSTELLATION_MAX_NODES`] when omitted so smaller callers stay bounded.
+    pub max_nodes: Option<usize>,
+    /// Upper bound on returned edges, clamped to `1..=CONSTELLATION_MAP_MAX_EDGES`.
+    /// Defaults to [`CONSTELLATION_MAX_EDGES`] when omitted so smaller callers stay bounded.
+    pub max_edges: Option<usize>,
 }
 
 #[derive(Clone, Debug, Serialize, PartialEq, Eq)]
@@ -99,8 +107,18 @@ pub struct ConstellationEdge {
 pub struct ConstellationGraph {
     pub topics: Vec<ConstellationTopic>,
     pub topics_truncated: bool,
+    /// Slugs of all topics that have at least one drawn node, ordered by first
+    /// publication (`MIN(published_at_ms)` of a published generation, then slug).
+    /// Includes topics with only superseded notes and topics beyond
+    /// [`CONSTELLATION_MAX_TOPICS`]. Carries no order number so forgotten topics
+    /// leave no gap.
+    pub topic_order: Vec<String>,
     pub nodes: Vec<ConstellationNode>,
     pub edges: Vec<ConstellationEdge>,
+    /// More nodes matched than the requested bound allows.
+    pub nodes_truncated: bool,
+    /// More edges matched than the requested bound allows.
+    pub edges_truncated: bool,
     /// More nodes or edges matched than the bounds allow.
     pub truncated: bool,
     /// True when no published curated node exists at all (drives the empty state).
@@ -350,6 +368,12 @@ impl StateStore {
             }
             None => None,
         };
+        let max_nodes = query.max_nodes.map_or(CONSTELLATION_MAX_NODES, |n| {
+            n.clamp(1, CONSTELLATION_MAP_MAX_NODES)
+        });
+        let max_edges = query.max_edges.map_or(CONSTELLATION_MAX_EDGES, |n| {
+            n.clamp(1, CONSTELLATION_MAP_MAX_EDGES)
+        });
         let redacted = redaction_json(self)?;
         let db = self.read_connection()?;
 
@@ -411,7 +435,7 @@ impl StateStore {
                FROM (SELECT from_id AS id FROM links UNION ALL SELECT to_id FROM links)
                GROUP BY id
              )
-             SELECT n.id, n.canonical_key, t.slug, t.name, n.kind, n.title, n.summary, n.status,
+             SELECT n.id, n.canonical_key, t.id, t.slug, t.name, n.kind, n.title, n.summary, n.status,
                     COALESCE(d.degree, 0) AS degree
              FROM visible v
              JOIN curated_nodes n ON n.id = v.id
@@ -426,12 +450,7 @@ impl StateStore {
         let raw_nodes = db
             .prepare(&node_sql)?
             .query_map(
-                params![
-                    topic_slug,
-                    find,
-                    redacted,
-                    (CONSTELLATION_MAX_NODES + 1) as i64
-                ],
+                params![topic_slug, find, redacted, (max_nodes + 1) as i64],
                 |r| {
                     Ok((
                         r.get::<_, String>(0)?,
@@ -442,17 +461,20 @@ impl StateStore {
                         r.get::<_, String>(5)?,
                         r.get::<_, String>(6)?,
                         r.get::<_, String>(7)?,
-                        r.get::<_, i64>(8)?,
+                        r.get::<_, String>(8)?,
+                        r.get::<_, i64>(9)?,
                     ))
                 },
             )?
             .collect::<std::result::Result<Vec<_>, _>>()?;
-        let mut truncated = raw_nodes.len() > CONSTELLATION_MAX_NODES;
-        let mut ids = Vec::new();
-        let mut nodes = Vec::new();
-        for (id, key, slug, name, kind, title, summary, status, degree) in
-            raw_nodes.into_iter().take(CONSTELLATION_MAX_NODES)
+        let nodes_truncated = raw_nodes.len() > max_nodes;
+        let mut ids = Vec::with_capacity(raw_nodes.len().min(max_nodes));
+        let mut drawn_topic_ids = HashSet::new();
+        let mut nodes = Vec::with_capacity(raw_nodes.len().min(max_nodes));
+        for (id, key, topic_id, slug, name, kind, title, summary, status, degree) in
+            raw_nodes.into_iter().take(max_nodes)
         {
+            drawn_topic_ids.insert(topic_id);
             nodes.push(ConstellationNode {
                 key,
                 topic_slug: slug,
@@ -466,7 +488,31 @@ impl StateStore {
             ids.push(id);
         }
 
+        let topic_order: Vec<String> = if drawn_topic_ids.is_empty() {
+            Vec::new()
+        } else {
+            let mut topic_id_list: Vec<String> = drawn_topic_ids.into_iter().collect();
+            topic_id_list.sort();
+            let topic_ids_json =
+                serde_json::to_string(&topic_id_list).map_err(|_| StateError::InvalidValue)?;
+            db.prepare(
+                "SELECT t.slug
+                 FROM topics t
+                 WHERE t.id IN (SELECT value FROM json_each(?1))
+                 ORDER BY COALESCE(
+                   (SELECT MIN(g.published_at_ms)
+                    FROM curation_generations g
+                    WHERE g.topic_id = t.id AND g.status = 'published'),
+                   0
+                 ) ASC,
+                 t.slug ASC",
+            )?
+            .query_map([topic_ids_json], |r| r.get::<_, String>(0))?
+            .collect::<std::result::Result<Vec<_>, _>>()?
+        };
+
         let mut edges: Vec<ConstellationEdge> = Vec::new();
+        let mut edges_truncated = false;
         if !ids.is_empty() {
             let ids_json = serde_json::to_string(&ids).map_err(|_| StateError::InvalidValue)?;
             let edge_rows = db
@@ -484,16 +530,13 @@ impl StateStore {
                      ORDER BY f.canonical_key, e.rel, g.canonical_key
                      LIMIT ?3",
                 )?
-                .query_map(
-                    params![ids_json, redacted, (CONSTELLATION_MAX_EDGES + 1) as i64],
-                    |r| {
-                        Ok((
-                            r.get::<_, String>(0)?,
-                            r.get::<_, String>(1)?,
-                            r.get::<_, String>(2)?,
-                        ))
-                    },
-                )?
+                .query_map(params![ids_json, redacted, (max_edges + 1) as i64], |r| {
+                    Ok((
+                        r.get::<_, String>(0)?,
+                        r.get::<_, String>(1)?,
+                        r.get::<_, String>(2)?,
+                    ))
+                })?
                 .collect::<std::result::Result<Vec<_>, _>>()?;
             for (from_key, rel, to_key) in edge_rows {
                 edges.push(ConstellationEdge {
@@ -537,12 +580,13 @@ impl StateStore {
                     b.to_key.as_str(),
                 ))
             });
-            if edges.len() > CONSTELLATION_MAX_EDGES {
-                truncated = true;
-                edges.truncate(CONSTELLATION_MAX_EDGES);
+            if edges.len() > max_edges {
+                edges_truncated = true;
+                edges.truncate(max_edges);
             }
         }
 
+        let truncated = nodes_truncated || edges_truncated;
         let store_empty = if nodes.is_empty() {
             !any_visible_node(&db, &redacted)?
         } else {
@@ -551,8 +595,11 @@ impl StateStore {
         Ok(ConstellationGraph {
             topics,
             topics_truncated,
+            topic_order,
             nodes,
             edges,
+            nodes_truncated,
+            edges_truncated,
             truncated,
             store_empty,
         })

@@ -8,6 +8,7 @@ const workflowDirectory = resolve(repositoryRoot, ".github", "workflows");
 
 const fullyHardened = new Set([
   "ci.yml",
+  "exact-sha-qualification.yml",
   "mp-10c-scale.yml",
   "storage-qualification.yml",
   "mp9b-sqlcipher-qualification.yml",
@@ -24,6 +25,7 @@ const fullyHardened = new Set([
   "release-sbom.yml",
   "codeql.yml",
   "scorecard.yml",
+  "web-access-helper.yml",
 ]);
 
 const expectedFiles = [...fullyHardened].sort();

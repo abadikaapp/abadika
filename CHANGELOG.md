@@ -4,6 +4,31 @@ All notable user-facing changes to Abadika (called Mind Place before 1.0.0) are 
 
 The project follows Semantic Versioning. The browser extension has an independent version because Chrome extension updates may ship without changing the desktop binary.
 
+## 1.0.1 — 2027-01-01
+
+### Added
+
+- **Built-in web access without installing Tailscale.** Choose **Built in** in Connections and Abadika downloads a small SHA-256-verified helper (`web-access-v1`) once, then guides the Tailscale sign-in. Your existing Tailscale app keeps working; the two ways use different addresses.
+- **Web sign-ins survive Lock.** With an owner password, approved web apps stay signed in across Lock (until 7 days unused, or 30 days after approval). **Sign out all** ends every sign-in.
+- **Remote access resumes after unlock.** Remote access that you leave on starts again automatically after each unlock, until you press **Stop**, turn Sharing off, disconnect Tailscale, sign out all apps, or reset your password.
+- **Cloudflare WARP warning.** Abadika warns when Cloudflare WARP may block web apps (DNS-only mode stays silent).
+- **Local sharing resumes after unlock** when you left it on.
+- **Configurable idle lock:** choose 30 minutes (default), 1 hour, 4 hours, or never in Settings. The PC going to sleep always locks.
+- **Zoomable Constellation map:** pan and zoom smoothly across topics and sub-topics with starlight rendering, Focus mode, and a paged list.
+- **Live import progress** in Archive showing item counts, percentage, and current file number for multi-file exports.
+- **Resumable background search index rebuild:** full search index rebuilds now run in batches in the background so the app stays responsive.
+- **Open folder** in Connections opens the browser extension folder directly, alongside the load steps.
+
+### Changed
+
+- A saved ChatGPT chat now takes its title from the browser tab rather than a heading inside a message, and saving the chat again corrects an older wrong title. **Extension 1.4.3:** reload the unpacked extension.
+- The setup guides for Claude Code and Antigravity now clearly state that apps on this computer can read all saved chats until you revoke their access.
+- Added the unified security threat model in [docs/security/THREAT-MODEL.md](./docs/security/THREAT-MODEL.md).
+
+### Before you downgrade
+
+- After running a search index rebuild with 1.0.1, going back to 1.0.0 makes its backup refuse the vault folder until `jobs.sqlite3` and `jobs.sqlite3-*` are deleted.
+
 ## 1.0.0
 
 The first release under the name Abadika.

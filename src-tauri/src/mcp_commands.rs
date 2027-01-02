@@ -4,10 +4,17 @@ use abadika_integration::{transport::LocalMcpServer, ClientAuthority};
 use abadika_security::{SecurityGate, UnlockLease};
 use abadika_state::{ClientCapability, ClientRecord, StateError, StateStore};
 use serde::Serialize;
-use std::time::{Duration, Instant};
+use std::{
+    io::Write,
+    path::PathBuf,
+    time::{Duration, Instant},
+};
 use tauri::State;
 
 const ENDPOINT: &str = "http://127.0.0.1:43731/mcp";
+/// Present while the owner's last choice is "sharing on" (MP-WP13).
+const SHARING_FILE: &str = "local-sharing-v1.json";
+const SHARING_ON: &[u8] = br#"{"sharing_on":true}"#;
 /// Longest an owner access command waits for the state schema lock. Short
 /// enough that a stuck holder is reported, long enough for a busy MCP client.
 const AUTHORITY_WAIT: Duration = Duration::from_secs(3);
@@ -17,6 +24,8 @@ const AUTHORITY_POLL: Duration = Duration::from_millis(25);
 pub struct McpStatus {
     running: bool,
     endpoint: &'static str,
+    /// The owner left sharing on. With `running` false, it could not start.
+    wanted: bool,
 }
 #[derive(Serialize)]
 pub struct McpReaderCredential {
@@ -26,39 +35,78 @@ pub struct McpReaderCredential {
     endpoint: &'static str,
 }
 
+fn sharing_file(state: &AppState) -> PathBuf {
+    let root = &state.archive_root;
+    root.parent().unwrap_or(root).join(SHARING_FILE)
+}
+
+/// Only an intact file written by `remember_sharing` means on.
+fn sharing_wanted(state: &AppState) -> bool {
+    let path = sharing_file(state);
+    std::fs::symlink_metadata(&path)
+        .is_ok_and(|meta| meta.is_file() && meta.len() == SHARING_ON.len() as u64)
+        && std::fs::read(path).is_ok_and(|bytes| bytes == SHARING_ON)
+}
+
+fn remember_sharing(state: &AppState, on: bool) -> std::io::Result<()> {
+    let path = sharing_file(state);
+    if !on {
+        return match std::fs::remove_file(path) {
+            Err(error) if error.kind() != std::io::ErrorKind::NotFound => Err(error),
+            _ => Ok(()),
+        };
+    }
+    let mut file = tempfile::NamedTempFile::new_in(path.parent().unwrap_or(&path))?;
+    file.write_all(SHARING_ON)?;
+    file.as_file().sync_all()?;
+    file.persist(path).map_err(|error| error.error)?;
+    Ok(())
+}
+
 #[tauri::command]
 pub(super) fn get_local_mcp_status(state: State<'_, AppState>) -> McpStatus {
+    let locked = state.security.status().locked;
     McpStatus {
-        running: !state.security.status().locked
+        running: !locked
             && state
                 .mcp
                 .lock()
                 .unwrap_or_else(|e| e.into_inner())
                 .is_some(),
         endpoint: ENDPOINT,
+        wanted: !locked && sharing_wanted(&state),
     }
 }
 #[tauri::command]
 pub(super) async fn start_local_mcp(state: State<'_, AppState>) -> Result<McpStatus, String> {
-    let lease = begin_unlocked(&state)?;
-    if state
-        .mcp
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .is_some()
-    {
-        finish_unlocked(&state, lease)?;
-        return Ok(McpStatus {
-            running: true,
-            endpoint: ENDPOINT,
-        });
+    start_sharing(&state, true).await
+}
+
+/// Bring sharing back after an unlock when the owner left it on. A failure
+/// never fails the unlock; the status shows it as wanted but not running.
+pub(super) async fn restore_sharing(state: &AppState) {
+    if sharing_wanted(state) && start_sharing(state, false).await.is_err() {
+        crate::app_log::record("MP_SHARING_RESTORE_FAILED", "MP_MCP_START");
     }
-    super::hosted_tunnel::revoke_orphaned_credentials_for_state(&state, lease).await?;
-    let server = if let Some(vault) = owner_vault(&state) {
+}
+
+/// `remember` records the owner's choice. It is written while the listener
+/// slot is held and the lease is valid, so a Stop or a Lock cannot slip between.
+async fn start_sharing(state: &AppState, remember: bool) -> Result<McpStatus, String> {
+    let lease = begin_unlocked(state)?;
+    {
+        let slot = state.mcp.lock().unwrap_or_else(|e| e.into_inner());
+        if slot.is_some() {
+            finish_unlocked(state, lease)?;
+            return Ok(running_status(state, remember));
+        }
+    }
+    super::hosted_tunnel::revoke_orphaned_credentials_for_state(state, lease).await?;
+    let server = if let Some(vault) = owner_vault(state) {
         LocalMcpServer::start_vault(vault, state.security.clone()).await
     } else {
         LocalMcpServer::start(
-            legacy_archive(&state)?,
+            legacy_archive(state)?,
             state.security.clone(),
             state.state_path.clone(),
             state.index_path.clone(),
@@ -66,15 +114,26 @@ pub(super) async fn start_local_mcp(state: State<'_, AppState>) -> Result<McpSta
         .await
     }
     .map_err(|_| "MP_MCP_BIND:Local MCP port is unavailable".to_string())?;
-    finish_unlocked(&state, lease)?;
     let mut slot = state.mcp.lock().unwrap_or_else(|e| e.into_inner());
+    // Checked while the slot is held: a Lock after this takes the listener.
+    finish_unlocked(state, lease)?;
     if slot.is_none() {
         *slot = Some(server);
     }
-    Ok(McpStatus {
+    Ok(running_status(state, remember))
+}
+
+/// Call with the listener slot held.
+fn running_status(state: &AppState, remember: bool) -> McpStatus {
+    if remember && remember_sharing(state, true).is_err() {
+        // Sharing works; it just will not come back by itself.
+        crate::app_log::record("MP_SHARING_SAVE_FAILED", "MP_SHARING_ON");
+    }
+    McpStatus {
         running: true,
         endpoint: ENDPOINT,
-    })
+        wanted: sharing_wanted(state),
+    }
 }
 
 /// Opening the state store takes a short exclusive schema lock that fails at
@@ -138,19 +197,29 @@ pub(super) async fn with_owner_authority<T: Send + 'static>(
 #[tauri::command]
 pub(super) fn stop_local_mcp(state: State<'_, AppState>) -> Result<McpStatus, String> {
     let lease = begin_unlocked(&state)?;
+    // The choice first: if anything below fails, sharing still stays off
+    // after the next unlock.
+    // Under the listener slot, so a start in flight cannot write it back.
+    let (remembered, local) = {
+        let mut slot = state.mcp.lock().unwrap_or_else(|e| e.into_inner());
+        (remember_sharing(&state, false), slot.take())
+    };
     // MP-ADR-018 T11: local MCP stop closes the cloud-tier gateway too. Take
     // the listener first, then stop the gateway: a gateway start that is
     // still in flight then either sees no listener and refuses, or has
     // already installed its session and is stopped here.
-    let local = state.mcp.lock().unwrap_or_else(|e| e.into_inner()).take();
+    // Sharing off turns remote access off too, also after the next unlock.
+    super::cloud_gateway::forget_choice(&state);
     super::cloud_gateway::stop(&state);
     let tunnel_stop = super::hosted_tunnel::stop_and_revoke(&state);
     drop(local);
     finish_unlocked(&state, lease)?;
     tunnel_stop?;
+    remembered.map_err(|_| "MP_SHARING_SAVE_FAILED".to_owned())?;
     Ok(McpStatus {
         running: false,
         endpoint: ENDPOINT,
+        wanted: false,
     })
 }
 #[tauri::command]
@@ -689,4 +758,63 @@ pub(super) async fn list_local_mcp_grantable_chats(
         allowed,
         rows,
     })
+}
+
+/// Tests that start a listener share the one fixed port.
+#[cfg(test)]
+pub(crate) static TEST_PORT: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+#[cfg(test)]
+mod sharing_tests {
+    use super::*;
+    use crate::{shutdown_race_regression_tests::Fixture, teardown_owner_session};
+
+    fn running(state: &AppState) -> bool {
+        state.mcp.lock().unwrap().is_some()
+    }
+
+    fn restore(state: &AppState) {
+        tauri::async_runtime::block_on(restore_sharing(state));
+    }
+
+    // One test: it takes the real, fixed local MCP port.
+    #[test]
+    fn sharing_returns_only_when_the_owner_left_it_on() {
+        let _port = TEST_PORT.lock().unwrap_or_else(|error| error.into_inner());
+        let fixture = Fixture::new();
+        fixture.publish().unwrap();
+        let state = &fixture.state;
+
+        // Never turned on: an unlock leaves it off.
+        restore(state);
+        assert!(!running(state));
+
+        // The port is taken: the unlock stands, and the choice stays.
+        remember_sharing(state, true).unwrap();
+        let taken = std::net::TcpListener::bind("127.0.0.1:43731").unwrap();
+        restore(state);
+        assert!(!running(state));
+        assert!(!state.security.status().locked);
+        assert!(sharing_wanted(state));
+        drop(taken);
+
+        restore(state);
+        assert!(running(state));
+        // Lock stops the listener and keeps the choice.
+        teardown_owner_session(state);
+        assert!(!running(state));
+        assert!(sharing_wanted(state));
+        // Still locked: nothing starts.
+        restore(state);
+        assert!(!running(state));
+
+        // Turned off by the owner: it stays off, also when already off.
+        remember_sharing(state, false).unwrap();
+        remember_sharing(state, false).unwrap();
+        assert!(!sharing_wanted(state));
+
+        // A file that was not written by us means off.
+        std::fs::write(sharing_file(state), br#"{"sharing_on":tru"#).unwrap();
+        assert!(!sharing_wanted(state));
+    }
 }

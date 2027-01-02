@@ -52,6 +52,8 @@ pub(super) async fn read_constellation(
     state: State<'_, AppState>,
     topic: Option<String>,
     find: Option<String>,
+    max_nodes: Option<usize>,
+    max_edges: Option<usize>,
 ) -> Result<ConstellationGraph, String> {
     capped(topic.as_deref().unwrap_or(""), MAX_TOPIC_BYTES)?;
     capped(find.as_deref().unwrap_or(""), MAX_FIND_BYTES)?;
@@ -59,6 +61,8 @@ pub(super) async fn read_constellation(
         authority.constellation_graph(&ConstellationQuery {
             topic_slug: topic.as_deref(),
             find: find.as_deref(),
+            max_nodes,
+            max_edges,
         })
     })
     .await

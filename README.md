@@ -6,7 +6,7 @@
 </h1>
 
 <p align="center">
-  <a href="https://github.com/abadikaapp/abadika/releases/download/v1.0.0/Abadika-v1.0.0-windows-x64-setup.exe"><img src="https://img.shields.io/badge/Download_for_Windows-e8743b?style=for-the-badge" alt="Download for Windows"></a>
+  <a href="https://github.com/abadikaapp/abadika/releases/download/v1.0.1/Abadika-v1.0.1-windows-x64-setup.exe"><img src="https://img.shields.io/badge/Download_for_Windows-e8743b?style=for-the-badge" alt="Download for Windows"></a>
   <a href="https://github.com/abadikaapp/abadika/releases/latest"><img src="https://img.shields.io/github/v/release/abadikaapp/abadika?style=for-the-badge&label=release&color=1b2350" alt="Latest release"></a>
   <a href="./LICENSING.md"><img src="https://img.shields.io/badge/license-AGPL--3.0_%2B_MIT-1b2350?style=for-the-badge" alt="License: AGPL-3.0 and MIT"></a>
 </p>
@@ -57,12 +57,12 @@ An AI app can draft notes with quotes from your chats. Nothing is published unti
 
 ## Get started
 
-1. **[Download the installer](https://github.com/abadikaapp/abadika/releases/download/v1.0.0/Abadika-v1.0.0-windows-x64-setup.exe)** and run it. It is not code-signed yet, so Windows may warn you. [Check the file first](https://github.com/abadikaapp/abadika/releases/tag/v1.0.0).
+1. **[Download the installer](https://github.com/abadikaapp/abadika/releases/download/v1.0.1/Abadika-v1.0.1-windows-x64-setup.exe)** and run it. It is not code-signed yet, so Windows may warn you. [Check the file first](https://github.com/abadikaapp/abadika/releases/tag/v1.0.1).
 2. **Choose a password** and keep the recovery code somewhere outside your PC.
 3. **Import** your export file from ChatGPT, Claude or Google Takeout.
 4. **Save new chats from the browser**, if you want:
    1. In **Connections**, select **Register** next to Chrome, Edge or Brave.
-   2. On the browser's extensions page, enable Developer mode, choose **Load unpacked**, and select `%LOCALAPPDATA%\Abadika\extension`. In the portable version it is the `extension` folder next to `abadika.exe`.
+   2. On the browser's extensions page, enable Developer mode, choose **Load unpacked**, and select the extension folder. In **Connections**, **Open folder** shows it. You can also find it at `%LOCALAPPDATA%\Abadika\extension`, or, in the portable version, in the `extension` folder next to `abadika.exe`.
    3. Open a chat, click the Abadika button, and choose **Save this conversation**. Abadika must be running and unlocked; the system tray is enough.
 
 ## Good to know first
@@ -186,11 +186,11 @@ Generated output is written under `target/`, `release/`, `dist/`, and `outputs/`
 
 The optional hosted ChatGPT tunnel helper (`tunnel-client.exe`) is not part of the package (MP-R1-WP09.8, decision O4), and Connections does not offer it when it is absent. Its code, pinned verification (`scripts/tunnel-helper.mjs`) and tests stay in the repository. The packaging checks fail if the helper is present.
 
-The GitHub `Release build` workflow repeats the release checks on Windows and uploads the installer, portable ZIP, and SHA-256 checksums as workflow artifacts. Tag names must match the desktop version, for example `v1.0.0`.
+The GitHub `Release build` workflow repeats the release checks on Windows and uploads the installer, portable ZIP, and SHA-256 checksums as workflow artifacts. Tag names must match the desktop version, for example `v1.0.1`.
 
 </details>
 
-Desktop version **1.0.0**, browser extension version **1.4.2**. See [CHANGELOG.md](./CHANGELOG.md) for what changed.
+Desktop version **1.0.1**, browser extension version **1.4.3**. See [CHANGELOG.md](./CHANGELOG.md) for what changed.
 
 ## Contributing
 

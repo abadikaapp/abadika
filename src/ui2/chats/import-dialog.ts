@@ -6,6 +6,7 @@ import {
   createUi2Dialog,
   createUi2Field,
   createUi2Icon,
+  createUi2Tag,
   type Ui2FieldHandle,
 } from "../ui-kit/index.js";
 
@@ -26,6 +27,38 @@ import {
 export type ImportProvider = "chatgpt" | "claude" | "gemini";
 
 export const IMPORT_PROVIDERS: readonly ImportProvider[] = ["chatgpt", "claude", "gemini"];
+
+export type ImportProgressPhase = "staging" | "verified" | "publishing" | "finishing";
+
+export interface ImportProgressEvent {
+  phase: ImportProgressPhase;
+  done: number;
+  total?: number | null;
+  file?: number | null;
+  files?: number | null;
+}
+
+/**
+ * Calls the listener when the desktop emits `import-progress`, and returns how
+ * to stop listening. Payloads carry counts only, never paths or content.
+ */
+export type ImportProgressUpdates = (listener: (event: ImportProgressEvent) => void) => () => void;
+
+interface NormalizedProgress {
+  phase: ImportProgressPhase;
+  done: number;
+  total: number | null;
+  file: number | null;
+  files: number | null;
+}
+
+interface ProgressViewEls {
+  phase: HTMLParagraphElement;
+  tag: HTMLSpanElement;
+  file: HTMLParagraphElement;
+  runNote: HTMLParagraphElement;
+  stop: HTMLButtonElement;
+}
 
 interface PickedSource {
   selection: string;
@@ -74,6 +107,45 @@ const KIND_KEYS: Record<ImportProvider, { titleKey: Ui2TranslationKey; metaKey: 
   gemini: { titleKey: "imp.k.gemini", metaKey: "imp.k.geminiV" },
 };
 
+const PHASE_KEYS: Record<ImportProgressPhase, Ui2TranslationKey> = {
+  staging: "imp.p.staging",
+  verified: "imp.p.verified",
+  publishing: "imp.p.publishing",
+  finishing: "imp.p.finishing",
+};
+
+function isProgressPhase(value: unknown): value is ImportProgressPhase {
+  return value === "staging" || value === "verified" || value === "publishing" || value === "finishing";
+}
+
+function wholeNumber(value: unknown): number | null {
+  if (typeof value !== "number" || !Number.isFinite(value) || value < 0) return null;
+  return Math.floor(value);
+}
+
+function normalizeProgress(event: unknown): NormalizedProgress | null {
+  if (!event || typeof event !== "object") return null;
+  const raw = event as Partial<ImportProgressEvent>;
+  if (!isProgressPhase(raw.phase)) return null;
+  const done = wholeNumber(raw.done) ?? 0;
+  const total = wholeNumber(raw.total);
+  const file = wholeNumber(raw.file);
+  const files = wholeNumber(raw.files);
+  const hasMultiFile = file !== null && files !== null && files > 1 && file >= 1 && file <= files;
+  return {
+    phase: raw.phase,
+    done,
+    total,
+    file: hasMultiFile ? file : null,
+    files: hasMultiFile ? files : null,
+  };
+}
+
+function progressPercent(done: number, total: number): number | null {
+  if (!Number.isFinite(done) || !Number.isFinite(total) || total <= 0) return null;
+  return Math.min(99, Math.max(0, Math.floor((Math.max(0, done) / total) * 100)));
+}
+
 /**
  * Stable error code to plain words, matched with regular expressions so no code is ever a
  * renderable string here. Anything unknown gets the generic message.
@@ -106,11 +178,31 @@ const CHOOSE_AGAIN_ERRORS = new Set<Ui2TranslationKey>([
   "imp.err.expired", "imp.err.changed", "imp.err.network", "imp.err.cloud", "imp.err.path", "imp.err.noChats",
 ]);
 
-function countLabel(i18n: Ui2I18nController, base: "imp.r.added" | "imp.r.files", count: number): string {
+function countLabel(i18n: Ui2I18nController, base: "imp.r.added" | "imp.r.files" | "imp.p.items", count: number): string {
   const locale = i18n.getLocale() === "id" ? "id-ID" : "en-US";
   const rule = new Intl.PluralRules(locale).select(count);
   const key = `${base}.${rule === "one" ? "one" : "other"}` as Ui2TranslationKey;
   return i18n.t(key, { n: i18n.formatNumber(count) });
+}
+
+function progressTagText(i18n: Ui2I18nController, progress: NormalizedProgress): string {
+  if (progress.phase === "staging") {
+    return countLabel(i18n, "imp.p.items", progress.done);
+  }
+  if (progress.phase === "publishing") {
+    if (progress.total !== null && progress.total > 0) {
+      const pct = progressPercent(progress.done, progress.total);
+      if (pct !== null) {
+        return i18n.t("imp.p.ofTotal", {
+          done: i18n.formatNumber(progress.done),
+          total: i18n.formatNumber(progress.total),
+          pct: i18n.formatNumber(pct),
+        });
+      }
+    }
+    return countLabel(i18n, "imp.p.items", progress.done);
+  }
+  return "";
 }
 
 export function sizeLabel(i18n: Ui2I18nController, bytes: number): string {
@@ -129,6 +221,8 @@ export interface ImportDialogDeps {
   i18n: Ui2I18nController;
   /** The shell's epoch-fenced invoke. */
   invoke: Invoke;
+  /** Desktop `import-progress` stream; optional so the dialog works without it. */
+  importProgress?: ImportProgressUpdates;
   /** Called after an import finished, failed or stopped, so the list can refresh. */
   onImported: () => void;
 }
@@ -168,6 +262,48 @@ export function createImportDialog(deps: ImportDialogDeps): ImportDialogHandle {
   let run: RunState | null = null;
   let runError: Ui2TranslationKey | null = null;
   let outcomes: PartOutcome[] = [];
+  let lastProgress: NormalizedProgress | null = null;
+  let progressEls: ProgressViewEls | null = null;
+
+  function syncProgressView(): void {
+    if (!progressEls) return;
+    const { phase, tag, file, runNote, stop } = progressEls;
+    const cancelling = run === "cancelling";
+    stop.disabled = cancelling;
+    runNote.hidden = cancelling;
+    const nextPhase = cancelling
+      ? i18n.t("imp.stopping")
+      : lastProgress
+        ? i18n.t(PHASE_KEYS[lastProgress.phase])
+        : i18n.t("imp.running");
+    // Only update the status live region when the phase wording changes, so
+    // screen readers hear phase transitions instead of every record count.
+    if (phase.textContent !== nextPhase) phase.textContent = nextPhase;
+
+    const nextTag = !cancelling && lastProgress ? progressTagText(i18n, lastProgress) : "";
+    tag.textContent = nextTag;
+    tag.hidden = nextTag === "";
+
+    const nextFile =
+      !cancelling && lastProgress && lastProgress.file !== null && lastProgress.files !== null
+        ? i18n.t("imp.p.file", {
+            n: i18n.formatNumber(lastProgress.file),
+            total: i18n.formatNumber(lastProgress.files),
+          })
+        : "";
+    file.textContent = nextFile;
+    file.hidden = nextFile === "";
+  }
+
+  function onProgress(event: ImportProgressEvent): void {
+    if (!alive || run !== "running") return;
+    const normalized = normalizeProgress(event);
+    if (!normalized) return;
+    lastProgress = normalized;
+    if (dialog.isOpen()) syncProgressView();
+  }
+
+  const stopProgress = deps.importProgress?.((event) => onProgress(event));
 
   function clearPassphrase(): void {
     if (passphrase) passphrase.input.value = "";
@@ -186,6 +322,8 @@ export function createImportDialog(deps: ImportDialogDeps): ImportDialogHandle {
     run = null;
     runError = null;
     outcomes = [];
+    lastProgress = null;
+    progressEls = null;
     clearPassphrase();
   }
 
@@ -391,6 +529,7 @@ export function createImportDialog(deps: ImportDialogDeps): ImportDialogHandle {
     runError = null;
     reviewError = null;
     outcomes = [];
+    lastProgress = null;
     render();
     try {
       if (parts.length === 1) {
@@ -424,6 +563,7 @@ export function createImportDialog(deps: ImportDialogDeps): ImportDialogHandle {
       }
       if (!alive) return;
       run = "done";
+      lastProgress = null;
     } catch (error) {
       credential = "";
       if (!alive) return;
@@ -432,12 +572,14 @@ export function createImportDialog(deps: ImportDialogDeps): ImportDialogHandle {
         // Nothing ran: go back to Review with the reason, keeping the inspected file.
         step = "review";
         run = null;
+        lastProgress = null;
         reviewError = key;
         render();
         passphrase?.input.focus();
         return;
       }
       run = "failed";
+      lastProgress = null;
       runError = key;
     }
     deps.onImported();
@@ -447,7 +589,11 @@ export function createImportDialog(deps: ImportDialogDeps): ImportDialogHandle {
   async function cancelRun(): Promise<void> {
     if (run !== "running") return;
     run = "cancelling";
-    render();
+    if (progressEls) {
+      syncProgressView();
+    } else {
+      render();
+    }
     try {
       await invoke<boolean>("cancel_import", {});
     } catch {
@@ -569,14 +715,29 @@ export function createImportDialog(deps: ImportDialogDeps): ImportDialogHandle {
     body.append(steps(3));
     if (run === "running" || run === "cancelling") {
       body.append(heading("imp.runT"));
-      const status = para(i18n.t(run === "cancelling" ? "imp.stopping" : "imp.running"));
+      const row = doc.createElement("div");
+      row.className = "ui2-row-flex";
+      const status = para("");
       status.setAttribute("role", "status");
-      body.append(status, note(i18n.t("imp.runNote")));
-      footer.append(createUi2Button(doc, {
+      const tag = createUi2Tag(doc, { label: "" });
+      tag.classList.add("ui2-imp-progress-tag");
+      tag.dataset.ui2ImportProgressTag = "";
+      tag.hidden = true;
+      row.append(status, tag);
+      const fileLine = note("");
+      fileLine.dataset.ui2ImportProgressFile = "";
+      fileLine.hidden = true;
+      const runNote = note(i18n.t("imp.runNote"));
+      runNote.dataset.ui2ImportRunNote = "";
+      const stop = createUi2Button(doc, {
         label: i18n.t("imp.stop"),
         disabled: run === "cancelling",
         onClick: () => { void cancelRun(); },
-      }));
+      });
+      progressEls = { phase: status, tag, file: fileLine, runNote, stop };
+      syncProgressView();
+      body.append(row, fileLine, runNote);
+      footer.append(stop);
       return;
     }
     if (run === "failed") {
@@ -628,6 +789,7 @@ export function createImportDialog(deps: ImportDialogDeps): ImportDialogHandle {
     // Passphrase never survives a repaint: the field is rebuilt empty.
     passphrase = null;
     hasPassphrase = false;
+    progressEls = null;
     const body = doc.createElement("div");
     body.className = "ui2-stack";
     const footer = doc.createElement("div");
@@ -652,6 +814,9 @@ export function createImportDialog(deps: ImportDialogDeps): ImportDialogHandle {
     destroy() {
       alive = false;
       generation += 1;
+      stopProgress?.();
+      lastProgress = null;
+      progressEls = null;
       clearPassphrase();
       dialog.destroy();
     },

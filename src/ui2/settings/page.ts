@@ -23,6 +23,9 @@ import {
   asHelperStatus,
   asIndexStats,
   asListenerStatus,
+  asIdleMinutes,
+  IDLE_CHOICES,
+  type IdleMinutes,
   asAutostart,
   asLockWithWindows,
   asStorageUse,
@@ -64,6 +67,7 @@ export function createSettingsPage(deps: SettingsPageDeps): Ui2PageHandle {
   let migration: Loaded<MigrationView> = { state: "loading" };
   let storage: Loaded<StorageUse> = { state: "loading" };
   let lockWithWindows: Loaded<boolean> = { state: "loading" };
+  let idleMinutes: Loaded<IdleMinutes> = { state: "loading" };
   let autostart: Loaded<boolean> = { state: "loading" };
   let rebuilding = false;
   let clearing = false;
@@ -296,6 +300,56 @@ export function createSettingsPage(deps: SettingsPageDeps): Ui2PageHandle {
     });
   }
 
+  let savingIdle = false;
+
+  async function setIdle(minutes: IdleMinutes): Promise<void> {
+    // One change at a time, so an older answer never replaces a newer one.
+    if (savingIdle) return;
+    savingIdle = true;
+    notice = null;
+    paint();
+    let value: IdleMinutes | null = null;
+    try {
+      value = asIdleMinutes(await invoke<unknown>("set_idle_lock_minutes", { minutes }));
+    } catch {
+      // Keep what was there and say it was not saved.
+    }
+    savingIdle = false;
+    if (!alive) return;
+    if (value !== null) idleMinutes = { state: "ready", value };
+    else notice = { kind: "warn", text: () => i18n.t("set.lockWin.failed") };
+    paint();
+    refocus("idle-lock");
+  }
+
+  /** Lock now, and when it locks by itself: one row, as the card holds seven. */
+  function lockRow(lockButton: HTMLElement): Ui2SettingsRowOptions {
+    const title = i18n.t("set.lock");
+    if (idleMinutes.state !== "ready") {
+      return { title, description: i18n.t(idleMinutes.state === "loading" ? "set.checking" : "set.unknownV"), control: lockButton };
+    }
+    const current = idleMinutes.value;
+    const select = doc.createElement("select");
+    select.className = "ui2-input ui2-set-select";
+    select.setAttribute("aria-label", i18n.t("set.idle"));
+    select.disabled = savingIdle;
+    for (const minutes of IDLE_CHOICES) {
+      const option = doc.createElement("option");
+      option.value = String(minutes);
+      option.textContent = i18n.t(minutes === 0 ? "set.idle.off" : `set.idle.${minutes}`);
+      option.selected = minutes === current;
+      select.append(option);
+    }
+    select.addEventListener("change", () => {
+      const picked = IDLE_CHOICES.find((minutes) => String(minutes) === select.value);
+      if (picked !== undefined) void setIdle(picked);
+    });
+    const both = doc.createElement("div");
+    both.className = "ui2-row-flex";
+    both.append(control(select, "idle-lock"), lockButton);
+    return { title, description: i18n.t(current === 0 ? "set.idle.offV" : "set.lockV"), control: both };
+  }
+
   function autostartRow(): Ui2SettingsRowOptions {
     return systemSwitchRow(i18n.t("set.autostart"), autostart, "set.autostart.onV", "set.autostart.offV", "autostart", (next) => {
       void setSystemSwitch("set_autostart", next, asAutostart, (value) => { autostart = value; }, "set.autostart.failed", "autostart");
@@ -332,7 +386,7 @@ export function createSettingsPage(deps: SettingsPageDeps): Ui2PageHandle {
     }), "password");
 
     return [
-      { title: i18n.t("set.lock"), description: i18n.t("set.lockV"), control: lockButton },
+      lockRow(lockButton),
       lockWithWindowsRow(),
       autostartRow(),
       { title: i18n.t("set.pw"), description: i18n.t("set.pwV"), control: passwordButton },
@@ -541,21 +595,28 @@ export function createSettingsPage(deps: SettingsPageDeps): Ui2PageHandle {
     }
   }
 
+  /** One answer, read field by field. */
+  function pick<T>(answer: Loaded<unknown>, guard: (value: unknown) => T | null): Loaded<T> {
+    const value = answer.state === "ready" ? guard(answer.value) : null;
+    return value === null ? { state: "failed" } : { state: "ready", value };
+  }
+
   async function refresh(): Promise<void> {
-    const [nextVault, nextStats, nextListener, nextHelper, nextMigration, nextLockWithWindows, nextAutostart] = await Promise.all([
+    const [nextVault, nextStats, nextListener, nextHelper, nextMigration, nextAutoLock, nextAutostart] = await Promise.all([
       load("get_security_status", asVaultMode),
       load("get_archive_index_stats", asIndexStats),
       load("get_local_mcp_status", asListenerStatus),
       load("get_hosted_tunnel_status", asHelperStatus),
       load("get_vault_state_migration_status", asMigrationStatus),
-      load("get_auto_lock_settings", asLockWithWindows),
+      load("get_auto_lock_settings", (value) => value),
       load("get_autostart", asAutostart),
     ]);
     if (!alive) return;
     vault = nextVault;
     migration = migrationFor(nextVault, nextMigration);
     stats = nextStats;
-    lockWithWindows = nextLockWithWindows;
+    lockWithWindows = pick(nextAutoLock, asLockWithWindows);
+    idleMinutes = pick(nextAutoLock, asIdleMinutes);
     autostart = nextAutostart;
     listener = nextListener;
     helper = nextHelper;

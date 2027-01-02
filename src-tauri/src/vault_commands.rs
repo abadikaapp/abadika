@@ -144,6 +144,8 @@ pub(super) async fn reset_password_with_recovery(
     let root = state.vault_root.clone();
     let holder = state.vault.clone();
     let native_capture = state.native_capture.clone();
+    // MP-ADR-018 Amendment 3: a reset also ends web sign-ins and the tunnel.
+    let sign_out = super::cloud_gateway::sign_out_marker(&state);
     tauri::async_runtime::spawn_blocking(move || {
         let _attempt = owner_unlock_gate
             .lock()
@@ -153,9 +155,11 @@ pub(super) async fn reset_password_with_recovery(
         }
         let recovery = RecoverySecret::from_export_code(code.as_str())
             .map_err(|_| "MP_VAULT_RECOVERY_CODE".to_owned())?;
-        security
-            .reset_password_with_recovery(&recovery, new_password.as_bytes(), &root)
-            .map_err(super::security_error)
+        super::cloud_gateway::owing_sign_out(&sign_out, || {
+            security
+                .reset_password_with_recovery(&recovery, new_password.as_bytes(), &root)
+                .map_err(super::security_error)
+        })
     })
     .await
     .map_err(|_| "MP_VAULT_RECOVERY_WORKER_FAILED".to_owned())?
@@ -171,21 +175,36 @@ pub(super) async fn change_password(
     let current = Zeroizing::new(current_password);
     let new = Zeroizing::new(new_password);
     let lease = super::begin_unlocked(&state)?;
+    // MP-ADR-018 Amendment 3: a password change ends every web sign-in. The
+    // debt is noted first, so a change can never leave an old sign-in behind.
+    let sign_out = super::cloud_gateway::sign_out_marker(&state);
+    let note = sign_out.clone();
     let security = state.security.clone();
     let owner_unlock_gate = state.owner_unlock_gate.clone();
     // An older, unencrypted profile has only the password check.
     let root = state.store.is_none().then(|| state.vault_root.clone());
-    tauri::async_runtime::spawn_blocking(move || {
+    let changed = tauri::async_runtime::spawn_blocking(move || {
         let _attempt = owner_unlock_gate
             .lock()
             .unwrap_or_else(|error| error.into_inner());
         // MP_SECURITY_CHANGE_PENDING: decided, finished at the next unlock.
-        security
-            .change_password(lease, current.as_bytes(), new.as_bytes(), root.as_deref())
-            .map_err(super::security_error)
+        super::cloud_gateway::owing_sign_out(&note, || {
+            security
+                .change_password(lease, current.as_bytes(), new.as_bytes(), root.as_deref())
+                .map_err(super::security_error)
+        })
     })
     .await
-    .map_err(|_| "MP_VAULT_PASSWORD_WORKER_FAILED".to_owned())?
+    .map_err(|_| "MP_VAULT_PASSWORD_WORKER_FAILED".to_owned())?;
+    // If this fails the note stays, and web access pays it before starting.
+    if changed.is_ok()
+        && super::cloud_gateway::forget_sign_ins(&state, lease)
+            .await
+            .is_ok()
+    {
+        let _ = std::fs::remove_file(&sign_out);
+    }
+    changed
 }
 
 #[tauri::command]
