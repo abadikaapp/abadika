@@ -21,7 +21,9 @@ const base = `${server.resolvedUrls.local[0]}docs/ui/evidence/wp43/harness.html`
 const browser = await chromium.launch({
   channel: "msedge",
   headless: true,
-  args: ["--use-angle=d3d11", "--enable-gpu", "--ignore-gpu-blocklist"],
+  args: process.env.NO_GPU
+    ? ["--disable-gpu", "--disable-software-rasterizer", "--disable-3d-apis"]
+    : ["--use-angle=d3d11", "--enable-gpu", "--ignore-gpu-blocklist"],
 });
 const errors = [];
 
@@ -120,6 +122,23 @@ try {
     await dev.getByRole("radio", { name: "Living map (preview)" }).click(); await settle(dev, 2500);
     await shot(dev, "dev-switch-living");
     await dev.context().close();
+  } else if (what === "nogpu") {
+    const page = await open("theme=dark");
+    await settle(page, 2500);
+    const result = await page.evaluate(async () => {
+      const stage = document.querySelector(".ui2-living-stage");
+      const engine = window.living.engine();
+      const times = [];
+      for (let i = 0; i < 20; i += 1) {
+        const a = performance.now();
+        stage.dispatchEvent(new WheelEvent("wheel", { deltaY: i % 2 ? 120 : -120, clientX: 700, clientY: 400, cancelable: true }));
+        await new Promise((r) => requestAnimationFrame(() => setTimeout(r, 0)));
+        times.push(performance.now() - a);
+      }
+      times.sort((a, b) => a - b);
+      return { mode: engine.mode(), reason: engine.lightReason(), responseP50: +times[10].toFixed(1), responseMax: +times[19].toFixed(1) };
+    });
+    console.log(JSON.stringify(result));
   } else {
     const page = await open("theme=dark");
     const gpu = await page.evaluate(() => {

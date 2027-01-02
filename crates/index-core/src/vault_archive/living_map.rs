@@ -273,13 +273,23 @@ mod tests {
         let (_home, _gate, archive, admin) = fixture();
         // Saved last, but the chat itself is the oldest.
         let old = archive
-            .save(capture(1, "old chat", Some("2025-01-05T09:00:00Z"), "2026-12-01T10:00:00Z"))
+            .save(capture(
+                1,
+                "old chat",
+                Some("2025-01-05T09:00:00Z"),
+                "2026-12-01T10:00:00Z",
+            ))
             .unwrap();
         let undated = archive
             .save(capture(2, "undated chat", None, "2026-06-01T10:00:00Z"))
             .unwrap();
         let new = archive
-            .save(capture(3, "new chat", Some("2026-09-05T09:00:00Z"), "2026-09-06T10:00:00Z"))
+            .save(capture(
+                3,
+                "new chat",
+                Some("2026-09-05T09:00:00Z"),
+                "2026-09-06T10:00:00Z",
+            ))
             .unwrap();
         let gone = archive
             .save(capture(4, "forgotten chat", None, "2026-11-01T10:00:00Z"))
@@ -325,5 +335,27 @@ mod tests {
         assert_eq!(map.titles[0].chars().count(), LIVING_MAP_TITLE_CHARS);
         gate.lock();
         assert!(matches!(archive.living_map(), Err(IndexError::Revoked)));
+    }
+
+    /// A measurement, not a check: run with `--ignored --nocapture`.
+    #[test]
+    #[ignore = "measurement: saves 9,000 synthetic chats"]
+    fn reading_9000_synthetic_chats() {
+        let (_home, _gate, archive, _admin) = fixture();
+        let started = std::time::Instant::now();
+        for id in 0..9_000 {
+            let day = format!("2026-{:02}-{:02}T09:00:00Z", 1 + id % 12, 1 + id % 28);
+            archive
+                .save(capture(id, "synthetic chat title", Some(&day), &day))
+                .unwrap();
+        }
+        println!("saved in {:?}", started.elapsed());
+        for round in 1..=3 {
+            let started = std::time::Instant::now();
+            let map = archive.living_map().unwrap();
+            let read = started.elapsed();
+            let wire = serde_json::to_string(&map).unwrap().len();
+            println!("read {round}: {read:?}, {} chats, {wire} bytes", map.total);
+        }
     }
 }
