@@ -173,7 +173,7 @@ export function createLivingMapPage(deps: LivingMapPageDeps): LivingMapPageHandl
     paintCard();
     // The card never covers the point that was chosen.
     const wide = stage.clientWidth > CARD_WIDTH * 2;
-    engine?.reveal(node, wide ? CARD_WIDTH + 24 : 0);
+    engine?.reveal(node, wide ? CARD_WIDTH + 24 : 0, wide ? 0 : Math.round(stage.clientHeight * 0.6));
     if (focus) cardHost.querySelector<HTMLElement>("h2")?.focus({ preventScroll: true });
   }
 
@@ -211,6 +211,7 @@ export function createLivingMapPage(deps: LivingMapPageDeps): LivingMapPageHandl
       deps.setDetail?.({ title: title || i18n.t("arch.untitled"), onBack: closeReader });
     reader = createChatReader({
       doc, i18n, invoke, clipboard: deps.clipboard, summary, onBack: closeReader, onTitle: detail,
+      backLabel: () => i18n.t("livingMap.back"),
     });
     root.append(reader.element);
     detail(chatTitle(i18n, chats, cardNode));

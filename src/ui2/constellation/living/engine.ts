@@ -48,7 +48,7 @@ export interface LivingEngine {
   select(node: number): void;
   selected(): number;
   /** Moves the view so the point is on screen, left of `rightInset` pixels. */
-  reveal(node: number, rightInset?: number): void;
+  reveal(node: number, rightInset?: number, bottomInset?: number): void;
   camera(): LivingCamera;
   setCamera(camera: LivingCamera): void;
   screenOf(node: number): [number, number];
@@ -162,7 +162,8 @@ export function createLivingEngine(options: LivingEngineOptions): LivingEngine {
     last = time;
     const moving = mode === "full" && scene.count > 0;
     if (moving) phase += dt;
-    if (active.size) {
+    // Light has no springs: the held point follows the hand directly.
+    if (active.size && mode === "full") {
       stepSprings(active, offsets, pull, dt || 0.016);
       const touched = [...active.keys()];
       if (!pull) settle(active, offsets);
@@ -442,13 +443,14 @@ export function createLivingEngine(options: LivingEngineOptions): LivingEngine {
     fit,
     select,
     selected: () => selected,
-    reveal(node, rightInset = 0) {
+    reveal(node, rightInset = 0, bottomInset = 0) {
       if (node < 0 || node >= scene.count) return;
       const [x, y] = screenOf(node);
       const usable = Math.max(1, width - rightInset);
-      if (x >= 24 && x <= usable - 24 && y >= 24 && y <= height - 24) return;
+      const tall = Math.max(1, height - bottomInset);
+      if (x >= 24 && x <= usable - 24 && y >= 24 && y <= tall - 24) return;
       camera.x += (x - usable / 2) / camera.z;
-      camera.y += (y - height / 2) / camera.z;
+      camera.y += (y - tall / 2) / camera.z;
       invalidate();
     },
     camera: () => ({ ...camera }),

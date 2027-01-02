@@ -1,6 +1,7 @@
 // MP-WP43 evidence: the shell and the constellation page as a development build
 // mounts them, answering from the synthetic fixture. Query: theme, lang, chats.
 import type { Invoke } from "../../../../src/reader.js";
+import { createLivingMapPage } from "../../../../src/ui2/constellation/living/page.js";
 import { createI18nController } from "../../../../src/ui2/i18n/index.js";
 import { createUi2Pages, ensureUi2Styles, mountUi2Shell } from "../../../../src/ui2/shell/entry.js";
 import { livingMapColumns, livingMapFixture } from "../../../../test/fixtures/living-map.js";
@@ -40,5 +41,15 @@ localStorage.setItem("abadika.ui2.preferences", JSON.stringify({ theme: query.ge
 location.hash = "#ui2=%2Fconstellation";
 const i18n = createI18nController({ initialLocale: query.get("lang") === "id" ? "id" : "en" });
 await ensureUi2Styles();
-const shell = mountUi2Shell(document.getElementById("app")!, { i18n, pages: createUi2Pages({ invoke }), onLock: () => {} });
+const pages = createUi2Pages({ invoke });
+// `switch` shows the development switch as built; otherwise the living page is mounted
+// directly so that measurements can reach its engine.
+if (!query.has("switch")) {
+  pages.constellation = (context) => {
+    const page = createLivingMapPage({ ...context, invoke });
+    Object.assign(window, { living: page });
+    return page;
+  };
+}
+const shell = mountUi2Shell(document.getElementById("app")!, { i18n, pages, onLock: () => {} });
 Object.assign(window, { shell });

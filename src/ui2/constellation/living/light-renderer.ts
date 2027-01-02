@@ -33,8 +33,9 @@ export const createLightRenderer: RendererFactory = (canvas, scene, colors) => {
       shades.forEach((points, shade) => {
         if (!points.length) return;
         const near2 = (shade + 0.5) / SHADES;
-        ctx.globalAlpha = 0.28 + 0.72 * near2;
-        ctx.fillStyle = near2 > 0.6 ? colors.live : colors.raw;
+        const alpha = 0.28 + 0.72 * near2;
+        ctx.globalAlpha = alpha;
+        ctx.fillStyle = colors.raw;
         ctx.beginPath();
         for (let k = 0; k < points.length; k += 3) {
           const [x, y, r] = [points[k]!, points[k + 1]!, points[k + 2]!];
@@ -44,6 +45,10 @@ export const createLightRenderer: RendererFactory = (canvas, scene, colors) => {
             ctx.arc(x, y, r, 0, TAU);
           }
         }
+        ctx.fill();
+        // The newer the point, the warmer: the same blend as the moving map.
+        ctx.globalAlpha = alpha * alpha * alpha * 0.6;
+        ctx.fillStyle = colors.live;
         ctx.fill();
       });
       ctx.globalAlpha = 1;

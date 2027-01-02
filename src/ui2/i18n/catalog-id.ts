@@ -1301,6 +1301,7 @@ export const ID_CATALOG: Record<Ui2TranslationKey, string> = {
   "livingMap.switch.current": "Peta sekarang",
   "livingMap.switch.preview": "Peta hidup (pratinjau)",
   "livingMap.lead": "{chats}. Yang terbaru ada di tengah. Seret titik, atau klik untuk membuka kartunya.",
+  "livingMap.back": "Kembali ke peta",
   "livingMap.capped": "Menampilkan {shown} terbaru dari {total} obrolan.",
   "livingMap.stage.aria": "Peta semua obrolan tersimpan",
   "livingMap.stage.hint": "Tombol panah menggeser peta, plus dan minus memperbesar dan memperkecil, 0 menampilkan semua. Page Down dan Page Up pindah ke obrolan yang lebih lama dan lebih baru, Home ke yang terbaru, Enter membuka kartu.",

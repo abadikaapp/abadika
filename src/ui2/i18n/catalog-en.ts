@@ -1300,6 +1300,7 @@ export const EN_CATALOG = {
   "livingMap.switch.current": "Current map",
   "livingMap.switch.preview": "Living map (preview)",
   "livingMap.lead": "{chats}. The newest is in the middle. Drag a point, or click it to open its card.",
+  "livingMap.back": "Back to the map",
   "livingMap.capped": "Showing the newest {shown} of {total} chats.",
   "livingMap.stage.aria": "Map of every saved chat",
   "livingMap.stage.hint": "Arrow keys move the map, plus and minus zoom, 0 shows all. Page Down and Page Up step to older and newer chats, Home goes to the newest, Enter opens the card.",

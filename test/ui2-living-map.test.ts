@@ -306,7 +306,7 @@ test("WP43: card, then the existing reader, then back to the same view", async (
   assert.equal(view.details.at(-1), columns.titles[1]);
   assert.ok(calls.includes("read_conversation"));
 
-  view.handle.element.querySelector<HTMLButtonElement>(".ui2-chats-reader button")!.click();
+  view.button("Back to the map").click();
   assert.equal(view.handle.element.querySelector(".ui2-chats-reader"), null);
   assert.deepEqual(view.handle.engine()!.camera(), { x: 12, y: -7, z: 2.5 });
   assert.equal(view.details.at(-1), null);
