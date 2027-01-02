@@ -3,8 +3,23 @@
 .ui2-living-view {
   display: flex;
   flex-direction: column;
-  gap: var(--s3);
+  gap: var(--s2);
+  flex: 1 1 auto;
   min-width: 0;
+  min-height: 0;
+}
+
+.ui2-living-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s2) var(--s3);
+  flex: 0 0 auto;
+}
+
+.ui2-living-head:empty {
+  display: none;
 }
 
 .ui2-living-toolbar {
@@ -16,8 +31,8 @@
 
 .ui2-living-stage {
   position: relative;
-  height: calc(100vh - 240px);
-  min-height: 400px;
+  flex: 1 1 0;
+  min-height: 380px;
   overflow: hidden;
   border-radius: var(--r);
   border: var(--hairline) solid var(--line);
@@ -98,9 +113,18 @@
   overflow-wrap: anywhere;
 }
 
-.ui2-living-card .ui2-tag,
-.ui2-living-open {
+.ui2-living-card-head h2:focus {
+  outline: none;
+}
+
+.ui2-living-card .ui2-tag {
   align-self: flex-start;
+}
+
+.ui2-living-open {
+  align-self: stretch;
+  width: 100%;
+  margin-top: auto;
 }
 
 .ui2-living-subhead {
@@ -207,14 +231,21 @@
   stroke: var(--map-continues);
 }
 
-.ui2-living-sample-continues path {
-  stroke-width: 2.5;
+.ui2-living-sample-dot {
+  fill: var(--map-continues);
+  stroke: none;
 }
 
 .ui2-living-sample-replaced {
   stroke: var(--map-dead);
   stroke-width: 2;
   stroke-dasharray: 4 3;
+}
+
+.ui2-living-sample-replaced-new {
+  stroke: var(--map-hot);
+  stroke-width: 2;
+  stroke-dasharray: none;
 }
 
 .ui2-living-sample-supports {

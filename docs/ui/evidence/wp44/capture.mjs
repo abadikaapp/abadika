@@ -2,12 +2,13 @@
 // the views of the visual reference. Usage, from the repository root:
 // node docs/ui/evidence/wp44/capture.mjs
 import { createRequire } from "node:module";
-import { mkdirSync } from "node:fs";
+import { mkdirSync, readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const root = resolve(here, "../../../..");
+const refDir = join(root, "docs/ui/evidence/living-constellation/shots");
 const require = createRequire(join(root, "package.json"));
 const { chromium } = require("@playwright/test");
 const { createServer } = await import("vite");
@@ -62,9 +63,35 @@ try {
   await page.evaluate(() => window.living.engine().setPhase(40));
   await settle(page);
   await shot(page, "01-universe");
+
+  await page.getByRole("radio", { name: "Ringan", exact: true }).click();
+  await settle(page);
+  await shot(page, "08-light");
+  await page.getByRole("radio", { name: "Bergerak", exact: true }).click();
+  await settle(page);
+
   await close(page);
   await settle(page);
   await shot(page, "02-topic-close");
+
+  // 06-dragging: drag the Aplikasi kasir sun and hold while taking the picture.
+  const sunAt = await page.evaluate((expression) => {
+    const t = Math.max(0, eval(expression));
+    const engine = window.living.engine();
+    const count = window.columns.ids.length;
+    const [x, y] = engine.screenOf(count + t);
+    const box = document.querySelector(".ui2-living-stage").getBoundingClientRect();
+    return { x: box.left + x, y: box.top + y };
+  }, topicOf);
+  await page.mouse.move(sunAt.x, sunAt.y);
+  await page.mouse.down();
+  await page.mouse.move(sunAt.x + 120, sunAt.y - 30, { steps: 10 });
+  await settle(page, 600);
+  await shot(page, "06-dragging");
+  await page.mouse.up();
+  await close(page);
+  await settle(page, 900);
+
   await choose(page, 1);
   await shot(page, "03-card-live");
   await choose(page, 3);
@@ -82,6 +109,12 @@ try {
   await shot(page, "laptop-card-id");
   await page.context().close();
 
+  const lightWide = await open("theme=light&lang=en");
+  await lightWide.evaluate(() => window.living.engine().setPhase(40));
+  await settle(lightWide);
+  await shot(lightWide, "wide-light-en");
+  await lightWide.context().close();
+
   const dense = await open("theme=dark&lang=id&dense=1");
   await dense.evaluate(() => window.living.engine().setPhase(40));
   await settle(dense);
@@ -97,6 +130,38 @@ try {
   await choose(narrow, 2);
   await shot(narrow, "narrow-card-en");
   await narrow.context().close();
+
+  // Side-by-side comparison sheet: reference (left) vs WP44 (right).
+  const pairs = [
+    ["01-universe.jpg", "01-universe.jpg", "01 · Universe"],
+    ["02-topic-close.jpg", "02-topic-close.jpg", "02 · Topic close"],
+    ["03-card-live.jpg", "03-card-live.jpg", "03 · Live chat card"],
+    ["04-card-dead-star.jpg", "04-card-dead-star.jpg", "04 · Dead star card"],
+    ["05-line-meanings.jpg", "05-line-meanings.jpg", "05 · Line meanings"],
+    ["06-dragging.jpg", "06-dragging.jpg", "06 · Dragging a topic"],
+    ["08-light.jpg", "08-light.jpg", "08 · Light mode"],
+    ["12-almost-all-curated.jpg", "12-many-topics.jpg", "12 · 100 topics"],
+  ];
+  const img = (file) => `data:image/jpeg;base64,${readFileSync(file).toString("base64")}`;
+  const html = `<!doctype html><meta charset="utf-8"><style>
+    body{margin:0;padding:24px;background:#0c1026;color:#f4ead6;font:14px system-ui,sans-serif}
+    h1{margin:0 0 16px;font-size:20px}
+    .grid{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-bottom:24px}
+    .row-title{grid-column:1/-1;font-weight:600;margin:8px 0 0;font-size:15px}
+    figure{margin:0;background:#121735;border:1px solid #28305f;border-radius:8px;overflow:hidden}
+    figcaption{padding:6px 10px;font-size:12px;color:#bdb9c2}
+    img{display:block;width:100%;height:auto}
+  </style><h1>WP44 vs Reference (docs/ui/evidence/living-constellation)</h1><div class="grid">${
+    pairs.map(([ref, ours, label]) => `
+      <div class="row-title">${label}</div>
+      <figure><figcaption>Reference: ${ref}</figcaption><img src="${img(join(refDir, ref))}"></figure>
+      <figure><figcaption>WP44: ${ours}</figcaption><img src="${img(join(out, ours))}"></figure>`).join("")
+  }</div>`;
+  const sheetCtx = await browser.newContext({ viewport: { width: 1600, height: 900 } });
+  const sheetPage = await sheetCtx.newPage();
+  await sheetPage.setContent(html, { waitUntil: "load" });
+  await sheetPage.screenshot({ path: join(out, "comparison-sheet.jpg"), type: "jpeg", quality: 82, fullPage: true });
+  await sheetCtx.close();
 } finally {
   console.log(errors.length ? errors.join("\n") : "no page errors");
   await browser.close();

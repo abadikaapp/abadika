@@ -30,7 +30,7 @@ export interface PlacedTitle {
 }
 
 /** One title per this many square pixels: far away only the largest topics are named. */
-const AREA_PER_TITLE = 45_000;
+const AREA_PER_TITLE = 26_000;
 const MIN_TITLES = 6;
 
 interface TitleInput {
@@ -123,7 +123,15 @@ export function drawOverlay(
     ctx.globalAlpha = 0.6;
     const label = text.before(ring.year);
     const y = cy - ring.radius * camera.z * TILT - 6;
+    ctx.globalAlpha = 0.85;
+    ctx.lineWidth = 3;
+    ctx.strokeStyle = colors.ground;
+    ctx.strokeText(label, cx, y);
+    ctx.globalAlpha = 0.65;
+    ctx.fillStyle = colors.ink;
     ctx.fillText(label, cx, y);
+    ctx.strokeStyle = colors.ink;
+    ctx.lineWidth = 1;
     const half = ctx.measureText(label).width / 2 + 4;
     yearBoxes.push([cx - half, y - 13, half * 2, 18]);
   }

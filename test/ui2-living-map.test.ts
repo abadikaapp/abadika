@@ -201,7 +201,7 @@ test("WP44: titles are whole, never overlap, stay clear of the card, and are few
   });
   for (const zoom of [0.3, 0.8, 2]) {
     const titles = placed(zoom, { right: 384, bottom: 0 });
-    assert.ok(titles.length > 0 && titles.length <= Math.floor(((width - 384) * height) / 45_000) + 1);
+    assert.ok(titles.length > 0 && titles.length <= Math.floor(((width - 384) * height) / 26_000) + 1);
     titles.forEach(({ box: [x, y, w, h] }, i) => {
       assert.ok(x >= 0 && y >= 0 && x + w <= width - 384 && y + h <= height, "whole and beside the card");
       for (const { box: o } of titles.slice(i + 1)) {

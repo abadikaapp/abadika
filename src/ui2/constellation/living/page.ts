@@ -64,10 +64,13 @@ export function createLivingMapPage(deps: LivingMapPageDeps): LivingMapPageHandl
 
   const view = doc.createElement("div");
   view.className = "ui2-living-view";
+  const head = doc.createElement("div");
+  head.className = "ui2-living-head";
   const lead = doc.createElement("p");
   lead.className = "ui2-lead ui2-living-lead";
   const toolbar = doc.createElement("div");
   toolbar.className = "ui2-living-toolbar";
+  head.append(lead, toolbar);
   const note = doc.createElement("p");
   note.className = "ui2-living-meta";
   const stateHost = doc.createElement("div");
@@ -96,7 +99,7 @@ export function createLivingMapPage(deps: LivingMapPageDeps): LivingMapPageHandl
     });
   }
   stage.append(tip, cardHost);
-  view.append(lead, toolbar, note, stateHost, stage, hint, live);
+  view.append(head, note, stateHost, stage, hint, live);
   root.append(view);
 
   let alive = true;

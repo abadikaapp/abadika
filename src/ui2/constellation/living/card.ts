@@ -215,8 +215,8 @@ export function createLivingCard(
 
 const LINE_SAMPLES = [
   ["related", "M0 6H40"],
-  ["continues", "M0 6H40M22 6h.01"],
-  ["replaced", "M0 6H40"],
+  ["continues", "M0 6H40"],
+  ["replaced", "M0 6H21"],
   ["supports", "M0 6H40"],
   ["conflicts", "M0 6l5-4 5 8 5-8 5 8 5-8 5 8 5-8 5 4"],
 ] as const;
@@ -234,6 +234,19 @@ export function createLegend(doc: Document, i18n: Ui2I18nController, close: () =
     const path = doc.createElementNS("http://www.w3.org/2000/svg", "path");
     path.setAttribute("d", shape);
     svg.append(path);
+    if (kind === "continues") {
+      const dot = doc.createElementNS("http://www.w3.org/2000/svg", "circle");
+      dot.setAttribute("cx", "20");
+      dot.setAttribute("cy", "6");
+      dot.setAttribute("r", "2.6");
+      dot.setAttribute("class", "ui2-living-sample-dot");
+      svg.append(dot);
+    } else if (kind === "replaced") {
+      const solid = doc.createElementNS("http://www.w3.org/2000/svg", "path");
+      solid.setAttribute("d", "M21 6H40");
+      solid.setAttribute("class", "ui2-living-sample-replaced-new");
+      svg.append(solid);
+    }
     const words = element(doc, "p", "ui2-living-why");
     words.append(
       element(doc, "strong", "", i18n.t(`livingMap.legend.${kind}`)),

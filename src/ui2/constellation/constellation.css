@@ -104,7 +104,7 @@
 .ui2-constellation-map-host {
   display: flex;
   flex-direction: column;
-  flex: 1 1 auto;
+  flex: 1 1 0;
   min-height: 0;
 }
 
@@ -260,9 +260,4 @@
     width: 100%;
     justify-content: flex-start;
   }
-}
-
-/* The map fills what the controls above it leave of the window. */
-.ui2-constellation-map-host .ui2-living-stage {
-  height: calc(100vh - 332px);
 }
