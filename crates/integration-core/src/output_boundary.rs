@@ -61,6 +61,30 @@ impl Provenance {
             "asserted_by": self.asserted_by,
         })
     }
+
+    /// Compact provenance object used ONLY by `context_start` and
+    /// `context_query`: omits `null` fields to save tokens. Every other tool
+    /// continues to emit [`Self::to_value`] byte-for-byte unchanged.
+    fn to_compact_value(&self) -> Value {
+        let mut map = Map::new();
+        map.insert("source_id".to_owned(), json!(self.source_id));
+        if let Some(v) = &self.archive_id {
+            map.insert("archive_id".to_owned(), json!(v));
+        }
+        if let Some(v) = &self.snapshot_id {
+            map.insert("snapshot_id".to_owned(), json!(v));
+        }
+        if let Some(v) = &self.provider {
+            map.insert("provider".to_owned(), json!(v));
+        }
+        if let Some(v) = &self.claim_id {
+            map.insert("claim_id".to_owned(), json!(v));
+        }
+        if let Some(v) = &self.asserted_by {
+            map.insert("asserted_by".to_owned(), json!(v));
+        }
+        Value::Object(map)
+    }
 }
 
 fn string_field(object: &Map<String, Value>, key: &str) -> Option<String> {
@@ -96,7 +120,7 @@ pub fn extract_provenance(content: &Map<String, Value>) -> (Vec<Provenance>, boo
     if content.contains_key("source_id") {
         push(archive_entry(content), &mut rows, &mut complete);
     }
-    for key in ["hits", "groups"] {
+    for key in ["hits", "groups", "recent_chats", "raw_hits"] {
         if let Some(items) = content.get(key).and_then(Value::as_array) {
             for item in items {
                 push(
@@ -122,30 +146,33 @@ pub fn extract_provenance(content: &Map<String, Value>) -> (Vec<Provenance>, boo
             }
         }
     }
-    if let Some(nodes) = content.get("nodes").and_then(Value::as_array) {
-        for node in nodes {
-            let Some(obj) = node.as_object() else {
-                complete = false;
-                continue;
-            };
-            let claim_ref =
-                string_field(obj, "node_id").or_else(|| string_field(obj, "canonical_key"));
-            let asserted_by = string_field(obj, "asserted_by");
-            let sources = obj.get("source_ids").and_then(Value::as_array);
-            match (claim_ref, asserted_by, sources) {
-                (Some(claim), Some(author), Some(list)) if !list.is_empty() => {
-                    for sid in list {
-                        match sid.as_str() {
-                            Some(src) => push(
-                                Some(Provenance::memory_claim(src, &claim, &author)),
-                                &mut rows,
-                                &mut complete,
-                            ),
-                            None => complete = false,
+    for key in ["nodes", "current_notes", "notes"] {
+        if let Some(nodes) = content.get(key).and_then(Value::as_array) {
+            for node in nodes {
+                let Some(obj) = node.as_object() else {
+                    complete = false;
+                    continue;
+                };
+                let claim_ref = string_field(obj, "node_id")
+                    .or_else(|| string_field(obj, "canonical_key"))
+                    .or_else(|| string_field(obj, "key"));
+                let asserted_by = string_field(obj, "asserted_by");
+                let sources = obj.get("source_ids").and_then(Value::as_array);
+                match (claim_ref, asserted_by, sources) {
+                    (Some(claim), Some(author), Some(list)) if !list.is_empty() => {
+                        for sid in list {
+                            match sid.as_str() {
+                                Some(src) => push(
+                                    Some(Provenance::memory_claim(src, &claim, &author)),
+                                    &mut rows,
+                                    &mut complete,
+                                ),
+                                None => complete = false,
+                            }
                         }
                     }
+                    _ => complete = false,
                 }
-                _ => complete = false,
             }
         }
     }
@@ -186,6 +213,26 @@ pub fn envelope(
     provenance: &[Provenance],
     complete: bool,
 ) -> Value {
+    envelope_inner(tool, content_origin, provenance, complete, false)
+}
+
+fn envelope_inner(
+    tool: &str,
+    content_origin: &str,
+    provenance: &[Provenance],
+    complete: bool,
+    compact: bool,
+) -> Value {
+    let rows: Vec<Value> = provenance
+        .iter()
+        .map(|p| {
+            if compact {
+                p.to_compact_value()
+            } else {
+                p.to_value()
+            }
+        })
+        .collect();
     json!({
         "schema": ENVELOPE_SCHEMA,
         "trust": TRUST_UNTRUSTED,
@@ -193,7 +240,7 @@ pub fn envelope(
         "notice": NOTICE,
         "tool": tool,
         "content_origin": content_origin,
-        "provenance": provenance.iter().map(Provenance::to_value).collect::<Vec<_>>(),
+        "provenance": rows,
         "provenance_complete": complete,
     })
 }
@@ -214,12 +261,121 @@ pub fn wrap_untrusted(
     content_origin: &str,
     content: &Value,
 ) -> Result<(Value, String), BoundaryError> {
+    wrap_untrusted_inner(tool, content_origin, content, false)
+}
+
+/// WP45: same envelope contract as [`wrap_untrusted`], omitting `null` fields
+/// from provenance rows. Used ONLY for `context_start` and `context_query` so
+/// every other tool stays byte-for-byte unchanged.
+pub fn wrap_untrusted_compact(
+    tool: &str,
+    content_origin: &str,
+    content: &Value,
+) -> Result<(Value, String), BoundaryError> {
+    wrap_untrusted_inner(tool, content_origin, content, true)
+}
+
+/// WP45: compact provenance AND replaces duplicated 71-byte `source_id` /
+/// `source_ids` inside `recent_chats` / `current_notes` / `notes` items with
+/// `"p"` / `"ps"` indices into `_mp_boundary.provenance` (which keeps every
+/// full `source_id`). Callers MUST run `reject_redacted_sources` and
+/// `reject_out_of_scope_results` on the original `content` BEFORE calling this.
+/// Used ONLY for `context_start` and `context_query`; every other tool stays
+/// byte-for-byte unchanged.
+pub fn wrap_untrusted_compact_dedup(
+    tool: &str,
+    content_origin: &str,
+    content: &Value,
+) -> Result<(Value, String), BoundaryError> {
     let object = content.as_object().ok_or(BoundaryError::NotWrappable)?;
     if object.contains_key(ENVELOPE_KEY) {
         return Err(BoundaryError::NotWrappable);
     }
     let (rows, complete) = extract_provenance(object);
-    let boundary = envelope(tool, content_origin, &rows, complete);
+    let boundary = envelope_inner(tool, content_origin, &rows, complete, true);
+
+    let mut trimmed = object.clone();
+    // Deduplicate `source_id` on `recent_chats` entries -> `p` index into provenance.
+    if let Some(Value::Array(chats)) = trimmed.get_mut("recent_chats") {
+        for chat in chats.iter_mut() {
+            if let Some(map) = chat.as_object_mut() {
+                if let Some(sid) = map.get("source_id").and_then(Value::as_str) {
+                    if let Some(idx) = rows
+                        .iter()
+                        .position(|p| p.source_id == sid && p.claim_id.is_none())
+                    {
+                        map.remove("source_id");
+                        map.insert("p".to_owned(), json!(idx));
+                    }
+                }
+            }
+        }
+    }
+    // Deduplicate `source_ids` on `current_notes` and `notes` entries -> `ps` indices.
+    for key in ["current_notes", "notes"] {
+        if let Some(Value::Array(notes)) = trimmed.get_mut(key) {
+            for note in notes.iter_mut() {
+                if let Some(map) = note.as_object_mut() {
+                    let claim = map
+                        .get("canonical_key")
+                        .or_else(|| map.get("key"))
+                        .and_then(Value::as_str)
+                        .map(str::to_owned);
+                    if let (Some(claim), Some(Value::Array(list))) = (claim, map.get("source_ids"))
+                    {
+                        let mut idxs = Vec::with_capacity(list.len());
+                        let mut all_found = !list.is_empty();
+                        for sid in list {
+                            if let Some(sid_str) = sid.as_str() {
+                                if let Some(idx) = rows.iter().position(|p| {
+                                    p.source_id == sid_str && p.claim_id.as_deref() == Some(&claim)
+                                }) {
+                                    idxs.push(idx);
+                                    continue;
+                                }
+                            }
+                            all_found = false;
+                            break;
+                        }
+                        if all_found {
+                            map.remove("source_ids");
+                            map.insert("ps".to_owned(), json!(idxs));
+                        }
+                    }
+                }
+            }
+        }
+    }
+    let trimmed_value = Value::Object(trimmed);
+    let boundary_text =
+        serde_json::to_string(&boundary).map_err(|_| BoundaryError::NotWrappable)?;
+    let body = serde_json::to_string(&trimmed_value).map_err(|_| BoundaryError::NotWrappable)?;
+    let rest = body.strip_prefix('{').ok_or(BoundaryError::NotWrappable)?;
+    let text = if rest == "}" {
+        format!("{{\"{ENVELOPE_KEY}\":{boundary_text}}}")
+    } else {
+        format!("{{\"{ENVELOPE_KEY}\":{boundary_text},{rest}")
+    };
+    let mut structured = trimmed_value
+        .as_object()
+        .cloned()
+        .ok_or(BoundaryError::NotWrappable)?;
+    structured.insert(ENVELOPE_KEY.to_owned(), boundary);
+    Ok((Value::Object(structured), text))
+}
+
+fn wrap_untrusted_inner(
+    tool: &str,
+    content_origin: &str,
+    content: &Value,
+    compact: bool,
+) -> Result<(Value, String), BoundaryError> {
+    let object = content.as_object().ok_or(BoundaryError::NotWrappable)?;
+    if object.contains_key(ENVELOPE_KEY) {
+        return Err(BoundaryError::NotWrappable);
+    }
+    let (rows, complete) = extract_provenance(object);
+    let boundary = envelope_inner(tool, content_origin, &rows, complete, compact);
     let boundary_text =
         serde_json::to_string(&boundary).map_err(|_| BoundaryError::NotWrappable)?;
     let body = serde_json::to_string(content).map_err(|_| BoundaryError::NotWrappable)?;

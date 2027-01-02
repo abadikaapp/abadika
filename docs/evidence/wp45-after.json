@@ -1,0 +1,579 @@
+{
+  "phase": "after_wp45",
+  "token_counter": "ceil(utf8_bytes / 4) over full MCP content[0].text",
+  "questions_total": 40,
+  "questions_correct": 36,
+  "questions_calls": 40,
+  "questions_tokens": 25935,
+  "followups_total": 30,
+  "followups_hit": 30,
+  "followups_uncurated_hit": 15,
+  "followups_calls": 30,
+  "followups_tokens": 11403,
+  "total_calls": 70,
+  "total_tokens": 37338,
+  "questions": [
+    {
+      "id": "q01",
+      "lang": "en",
+      "category": "curated_superseded",
+      "calls": 1,
+      "tokens": 962,
+      "correct": true
+    },
+    {
+      "id": "q02",
+      "lang": "en",
+      "category": "curated_current",
+      "calls": 1,
+      "tokens": 758,
+      "correct": true
+    },
+    {
+      "id": "q03",
+      "lang": "en",
+      "category": "curated_current",
+      "calls": 1,
+      "tokens": 521,
+      "correct": true
+    },
+    {
+      "id": "q04",
+      "lang": "en",
+      "category": "curated_current",
+      "calls": 1,
+      "tokens": 903,
+      "correct": true
+    },
+    {
+      "id": "q05",
+      "lang": "en",
+      "category": "curated_superseded",
+      "calls": 1,
+      "tokens": 563,
+      "correct": true
+    },
+    {
+      "id": "q06",
+      "lang": "en",
+      "category": "curated_current",
+      "calls": 1,
+      "tokens": 521,
+      "correct": true
+    },
+    {
+      "id": "q07",
+      "lang": "en",
+      "category": "curated_current",
+      "calls": 1,
+      "tokens": 303,
+      "correct": true
+    },
+    {
+      "id": "q08",
+      "lang": "en",
+      "category": "curated_current",
+      "calls": 1,
+      "tokens": 520,
+      "correct": true
+    },
+    {
+      "id": "q09",
+      "lang": "en",
+      "category": "curated_current",
+      "calls": 1,
+      "tokens": 521,
+      "correct": true
+    },
+    {
+      "id": "q10",
+      "lang": "en",
+      "category": "curated_current",
+      "calls": 1,
+      "tokens": 750,
+      "correct": true
+    },
+    {
+      "id": "q11",
+      "lang": "en",
+      "category": "raw_only",
+      "calls": 1,
+      "tokens": 382,
+      "correct": true
+    },
+    {
+      "id": "q12",
+      "lang": "en",
+      "category": "raw_only",
+      "calls": 1,
+      "tokens": 584,
+      "correct": true
+    },
+    {
+      "id": "q13",
+      "lang": "en",
+      "category": "raw_only",
+      "calls": 1,
+      "tokens": 383,
+      "correct": true
+    },
+    {
+      "id": "q14",
+      "lang": "en",
+      "category": "raw_only",
+      "calls": 1,
+      "tokens": 380,
+      "correct": true
+    },
+    {
+      "id": "q15",
+      "lang": "en",
+      "category": "raw_only",
+      "calls": 1,
+      "tokens": 599,
+      "correct": true
+    },
+    {
+      "id": "q16",
+      "lang": "en",
+      "category": "raw_only",
+      "calls": 1,
+      "tokens": 379,
+      "correct": true
+    },
+    {
+      "id": "q17",
+      "lang": "en",
+      "category": "raw_only",
+      "calls": 1,
+      "tokens": 746,
+      "correct": true
+    },
+    {
+      "id": "q18",
+      "lang": "en",
+      "category": "raw_only",
+      "calls": 1,
+      "tokens": 383,
+      "correct": true
+    },
+    {
+      "id": "q19",
+      "lang": "en",
+      "category": "raw_only",
+      "calls": 1,
+      "tokens": 800,
+      "correct": true
+    },
+    {
+      "id": "q20",
+      "lang": "en",
+      "category": "raw_only",
+      "calls": 1,
+      "tokens": 728,
+      "correct": true
+    },
+    {
+      "id": "q21",
+      "lang": "id",
+      "category": "curated_superseded",
+      "calls": 1,
+      "tokens": 988,
+      "correct": true
+    },
+    {
+      "id": "q22",
+      "lang": "id",
+      "category": "curated_current",
+      "calls": 1,
+      "tokens": 759,
+      "correct": true
+    },
+    {
+      "id": "q23",
+      "lang": "id",
+      "category": "curated_current",
+      "calls": 1,
+      "tokens": 974,
+      "correct": true
+    },
+    {
+      "id": "q24",
+      "lang": "id",
+      "category": "curated_current",
+      "calls": 1,
+      "tokens": 974,
+      "correct": true
+    },
+    {
+      "id": "q25",
+      "lang": "id",
+      "category": "curated_current",
+      "calls": 1,
+      "tokens": 758,
+      "correct": true
+    },
+    {
+      "id": "q26",
+      "lang": "id",
+      "category": "curated_superseded",
+      "calls": 1,
+      "tokens": 900,
+      "correct": false
+    },
+    {
+      "id": "q27",
+      "lang": "id",
+      "category": "curated_current",
+      "calls": 1,
+      "tokens": 935,
+      "correct": true
+    },
+    {
+      "id": "q28",
+      "lang": "id",
+      "category": "curated_current",
+      "calls": 1,
+      "tokens": 1129,
+      "correct": true
+    },
+    {
+      "id": "q29",
+      "lang": "id",
+      "category": "curated_current",
+      "calls": 1,
+      "tokens": 942,
+      "correct": true
+    },
+    {
+      "id": "q30",
+      "lang": "id",
+      "category": "curated_current",
+      "calls": 1,
+      "tokens": 392,
+      "correct": false
+    },
+    {
+      "id": "q31",
+      "lang": "id",
+      "category": "raw_only",
+      "calls": 1,
+      "tokens": 385,
+      "correct": true
+    },
+    {
+      "id": "q32",
+      "lang": "id",
+      "category": "raw_only",
+      "calls": 1,
+      "tokens": 360,
+      "correct": true
+    },
+    {
+      "id": "q33",
+      "lang": "id",
+      "category": "raw_only",
+      "calls": 1,
+      "tokens": 808,
+      "correct": true
+    },
+    {
+      "id": "q34",
+      "lang": "id",
+      "category": "raw_only",
+      "calls": 1,
+      "tokens": 376,
+      "correct": true
+    },
+    {
+      "id": "q35",
+      "lang": "id",
+      "category": "raw_only",
+      "calls": 1,
+      "tokens": 363,
+      "correct": true
+    },
+    {
+      "id": "q36",
+      "lang": "id",
+      "category": "raw_only",
+      "calls": 1,
+      "tokens": 829,
+      "correct": true
+    },
+    {
+      "id": "q37",
+      "lang": "id",
+      "category": "raw_only",
+      "calls": 1,
+      "tokens": 610,
+      "correct": true
+    },
+    {
+      "id": "q38",
+      "lang": "id",
+      "category": "raw_only",
+      "calls": 1,
+      "tokens": 806,
+      "correct": false
+    },
+    {
+      "id": "q39",
+      "lang": "id",
+      "category": "raw_only",
+      "calls": 1,
+      "tokens": 383,
+      "correct": true
+    },
+    {
+      "id": "q40",
+      "lang": "id",
+      "category": "raw_only",
+      "calls": 1,
+      "tokens": 578,
+      "correct": false
+    }
+  ],
+  "followups": [
+    {
+      "id": "f01",
+      "lang": "en",
+      "category": "curated",
+      "calls": 1,
+      "tokens": 963,
+      "correct": true
+    },
+    {
+      "id": "f02",
+      "lang": "en",
+      "category": "curated",
+      "calls": 1,
+      "tokens": 962,
+      "correct": true
+    },
+    {
+      "id": "f03",
+      "lang": "en",
+      "category": "curated",
+      "calls": 1,
+      "tokens": 926,
+      "correct": true
+    },
+    {
+      "id": "f04",
+      "lang": "en",
+      "category": "curated",
+      "calls": 1,
+      "tokens": 697,
+      "correct": true
+    },
+    {
+      "id": "f05",
+      "lang": "en",
+      "category": "curated",
+      "calls": 1,
+      "tokens": 904,
+      "correct": true
+    },
+    {
+      "id": "f06",
+      "lang": "en",
+      "category": "curated",
+      "calls": 1,
+      "tokens": 564,
+      "correct": true
+    },
+    {
+      "id": "f07",
+      "lang": "en",
+      "category": "curated",
+      "calls": 1,
+      "tokens": 564,
+      "correct": true
+    },
+    {
+      "id": "f08",
+      "lang": "en",
+      "category": "curated",
+      "calls": 1,
+      "tokens": 97,
+      "correct": true
+    },
+    {
+      "id": "f09",
+      "lang": "id",
+      "category": "curated",
+      "calls": 1,
+      "tokens": 963,
+      "correct": true
+    },
+    {
+      "id": "f10",
+      "lang": "id",
+      "category": "curated",
+      "calls": 1,
+      "tokens": 97,
+      "correct": true
+    },
+    {
+      "id": "f11",
+      "lang": "id",
+      "category": "curated",
+      "calls": 1,
+      "tokens": 949,
+      "correct": true
+    },
+    {
+      "id": "f12",
+      "lang": "id",
+      "category": "curated",
+      "calls": 1,
+      "tokens": 736,
+      "correct": true
+    },
+    {
+      "id": "f13",
+      "lang": "id",
+      "category": "curated",
+      "calls": 1,
+      "tokens": 936,
+      "correct": true
+    },
+    {
+      "id": "f14",
+      "lang": "id",
+      "category": "curated",
+      "calls": 1,
+      "tokens": 97,
+      "correct": true
+    },
+    {
+      "id": "f15",
+      "lang": "id",
+      "category": "curated",
+      "calls": 1,
+      "tokens": 493,
+      "correct": true
+    },
+    {
+      "id": "f16",
+      "lang": "en",
+      "category": "uncurated",
+      "calls": 1,
+      "tokens": 97,
+      "correct": true
+    },
+    {
+      "id": "f17",
+      "lang": "en",
+      "category": "uncurated",
+      "calls": 1,
+      "tokens": 97,
+      "correct": true
+    },
+    {
+      "id": "f18",
+      "lang": "en",
+      "category": "uncurated",
+      "calls": 1,
+      "tokens": 97,
+      "correct": true
+    },
+    {
+      "id": "f19",
+      "lang": "en",
+      "category": "uncurated",
+      "calls": 1,
+      "tokens": 97,
+      "correct": true
+    },
+    {
+      "id": "f20",
+      "lang": "en",
+      "category": "uncurated",
+      "calls": 1,
+      "tokens": 97,
+      "correct": true
+    },
+    {
+      "id": "f21",
+      "lang": "en",
+      "category": "uncurated",
+      "calls": 1,
+      "tokens": 97,
+      "correct": true
+    },
+    {
+      "id": "f22",
+      "lang": "en",
+      "category": "uncurated",
+      "calls": 1,
+      "tokens": 97,
+      "correct": true
+    },
+    {
+      "id": "f23",
+      "lang": "id",
+      "category": "uncurated",
+      "calls": 1,
+      "tokens": 97,
+      "correct": true
+    },
+    {
+      "id": "f24",
+      "lang": "id",
+      "category": "uncurated",
+      "calls": 1,
+      "tokens": 97,
+      "correct": true
+    },
+    {
+      "id": "f25",
+      "lang": "id",
+      "category": "uncurated",
+      "calls": 1,
+      "tokens": 97,
+      "correct": true
+    },
+    {
+      "id": "f26",
+      "lang": "id",
+      "category": "uncurated",
+      "calls": 1,
+      "tokens": 97,
+      "correct": true
+    },
+    {
+      "id": "f27",
+      "lang": "id",
+      "category": "uncurated",
+      "calls": 1,
+      "tokens": 97,
+      "correct": true
+    },
+    {
+      "id": "f28",
+      "lang": "id",
+      "category": "uncurated",
+      "calls": 1,
+      "tokens": 97,
+      "correct": true
+    },
+    {
+      "id": "f29",
+      "lang": "id",
+      "category": "uncurated",
+      "calls": 1,
+      "tokens": 97,
+      "correct": true
+    },
+    {
+      "id": "f30",
+      "lang": "id",
+      "category": "uncurated",
+      "calls": 1,
+      "tokens": 97,
+      "correct": true
+    }
+  ]
+}

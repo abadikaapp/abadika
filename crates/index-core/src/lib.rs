@@ -80,6 +80,7 @@ pub mod vault_state_migration;
 pub use context::{
     ContextBudget, ContextExcerpt, ContextGroup, ContextPack, ContextPreset, ContextRequest,
 };
+pub mod recent;
 pub mod retrieval;
 pub use fetch::{
     FetchBudget, FetchCursor, FetchGranularity, FetchRequest, FetchResponse, FetchSegment,
@@ -100,6 +101,10 @@ pub use graphify::{
     GraphifyPromptInput, GraphifyQualification,
 };
 pub use inspection::{ContextInspection, FetchInspection, RetrievalTrace, SearchInspection};
+pub use recent::{
+    is_owner_speaker, RecentChatSummary, RecentChatsResponse, DEFAULT_RECENT_CHATS_LIMIT,
+    MAX_RECENT_CHATS_LIMIT,
+};
 pub use retrieval::{
     MatchMode, QueryTerm, RetrievalFilters, RetrievalHit, RetrievalRequest, RetrievalResponse,
     ScoreContribution, WeightedQuery,

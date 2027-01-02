@@ -529,6 +529,8 @@ fn cloud_tier_lists_curated_reads_and_grant_scoped_raw_reads_even_with_a_curatio
             "curated_topics",
             "curated_node",
             "curated_edges",
+            "context_start",
+            "context_query",
             "memory_search",
             "memory_fetch",
         ]

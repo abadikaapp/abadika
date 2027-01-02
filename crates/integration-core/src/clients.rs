@@ -377,8 +377,21 @@ A stale FTS generation may still contain pre-redaction snippets; never
 serialize those snippets to a model even if source indexing has not caught
 up. Fail closed on malformed source references. */
 fn reject_redacted_sources(state: &StateStore, value: &Value) -> Result<()> {
+    let mut redacted: Option<std::collections::HashSet<String>> = None;
     for_each_source_ref(value, |source| {
-        if state.source_is_redacted(source)? {
+        let set = match redacted.as_ref() {
+            Some(set) => set,
+            None => {
+                // One fresh read snapshot validates every tombstone and fails closed
+                // on malformed entries, instead of reopening state per source ref.
+                let loaded = state
+                    .redacted_source_ids()?
+                    .into_iter()
+                    .collect::<std::collections::HashSet<_>>();
+                redacted.insert(loaded)
+            }
+        };
+        if set.contains(source) {
             return Err(IntegrationError::AccessDenied);
         }
         Ok(())
