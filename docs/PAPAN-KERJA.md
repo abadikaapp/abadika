@@ -40,7 +40,7 @@ Tanda \* berarti perkiraan kasar, karena rincian ketat paketnya belum ditulis.
 | :---: | --- | --- | :---: | --- | --- |
 | 1 | [WP43](implementation-plan/2027-01-01-briefs-living-constellation.md#wp43-every-chat-on-a-living-map) | Semua chat jadi titik di peta yang bergerak | 8 | ✅ Masuk `dev` | |
 | 2 | [WP44](implementation-plan/2027-01-01-briefs-living-constellation.md#wp44-gravity-dead-stars-and-lines) | Topik punya gravitasi, keputusan lama jadi bintang mati, garis punya arti | 8 | ✅ Masuk `dev` | |
-| 3 | [WP51](implementation-plan/2026-12-31-work-packages-wp11-wp35.md#wp51-one-memory-page) | Ukuran halaman dan jarak tiap komponen diseragamkan, lalu Arsip, peta, dan catatan jadi satu halaman Memori dengan tiga tab | 7 | 🔵 Bagian 1 dari 4 selesai, bagian 2 berikutnya | |
+| 3 | [WP51](implementation-plan/2026-12-31-work-packages-wp11-wp35.md#wp51-one-memory-page) | Ukuran halaman dan jarak tiap komponen diseragamkan, lalu Arsip, peta, dan catatan jadi satu halaman Memori dengan tiga tab | 7 | 🔵 Bagian 1 dari 4 selesai, bagian 2 dikerjakan (Gemini 4 Helium) | |
 | 4 | [WP46](implementation-plan/2027-01-01-briefs-living-constellation.md#wp46-looks) | Tampilan bisa diubah total, juga oleh AI | 9 | 🟢 Siap, setelah WP51 di jalurnya | |
 
 ### Penting, jalan di samping sprint
@@ -103,7 +103,7 @@ WP42 juga sudah siap, tetapi menunggu giliran di jalurnya. Kalau agennya kurang 
 | Pencarian Archive kurang rinci | WP41 | ⚪ |
 | Arsip, Constellation, dan Memori sebenarnya satu hal | WP51 | ⚪ |
 | Ukuran wadah tiap halaman berbeda-beda, kurang rapi | WP51, bagian 1 | ✅ Selesai, sudah di `dev` |
-| Padding dan margin tiap komponen belum punya aturan | WP51, bagian 2 | ⚪ |
+| Padding dan margin tiap komponen belum punya aturan | WP51, bagian 2 | 🔵 Dikerjakan |
 | Nama Constellation dan warna tidak bisa diganti | WP42 | 🟢 Siap |
 
 ## Sudah selesai
