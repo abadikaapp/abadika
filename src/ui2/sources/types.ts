@@ -15,6 +15,52 @@ export interface IndexReport {
   autoRefresh: boolean;
 }
 
+export type RootIndexState = "never" | "indexing" | "ready" | "incomplete" | "failed";
+export type RootWatchState = "checking" | "paused" | "off";
+
+/** `list_document_root_statuses` row (WP50a). */
+export interface RootStatus {
+  rootId: string;
+  state: RootIndexState;
+  indexedFiles: number;
+  skippedFiles: number;
+  finishedAtMs: number | null;
+  watchState: RootWatchState;
+}
+
+const INDEX_STATES = new Set<RootIndexState>(["never", "indexing", "ready", "incomplete", "failed"]);
+const WATCH_STATES = new Set<RootWatchState>(["checking", "paused", "off"]);
+
+export function asRootStatusList(value: unknown): RootStatus[] | null {
+  if (!Array.isArray(value)) return null;
+  const out: RootStatus[] = [];
+  for (const row of value.slice(0, MAX_FOLDERS)) {
+    if (!isRecord(row)) continue;
+    const { root_id, state, indexed_files, skipped_files, finished_at_ms, watch_state } = row;
+    if (typeof root_id !== "string" || root_id.length === 0 || root_id.length > MAX_ID) continue;
+    if (typeof state !== "string" || !INDEX_STATES.has(state as RootIndexState)) continue;
+    if (typeof watch_state !== "string" || !WATCH_STATES.has(watch_state as RootWatchState)) continue;
+    const indexedFiles = count(indexed_files);
+    const skippedFiles = count(skipped_files);
+    if (indexedFiles === null || skippedFiles === null) continue;
+    const finishedAtMs =
+      finished_at_ms === null || finished_at_ms === undefined
+        ? null
+        : typeof finished_at_ms === "number" && Number.isFinite(finished_at_ms) && finished_at_ms >= 0
+          ? finished_at_ms
+          : null;
+    out.push({
+      rootId: root_id,
+      state: state as RootIndexState,
+      indexedFiles,
+      skippedFiles,
+      finishedAtMs,
+      watchState: watch_state as RootWatchState,
+    });
+  }
+  return out;
+}
+
 /** Folder rows the page will ever render. Larger answers are cut. */
 export const MAX_FOLDERS = 200;
 const MAX_ID = 512;

@@ -1504,7 +1504,7 @@ async fn revoke_document_root(state: State<'_, AppState>, root_id: String) -> Re
     })
     .await
     .map_err(|e| e.to_string())??;
-    state.document_refresh.deactivate(&revoked_root);
+    state.document_refresh.forget_root(&revoked_root);
     finish_unlocked(&state, lease)
 }
 
@@ -1522,20 +1522,40 @@ async fn refresh_document_root_index(
     state: State<'_, AppState>,
     root_id: String,
 ) -> Result<DocumentRefreshResponse, String> {
-    let state_path = state.state_path.clone();
-    let vault = owner_vault(&state);
-    let document_index_path = state.index_path.with_file_name("document-index.sqlite3");
+    let lease = begin_unlocked(&state)?;
     let polling_root = root_id.clone();
-    let report = index_task(&state, move |lease, security| {
-        let authority = open_owner_state(&vault, &state_path)?;
-        let projection = open_owner_document_index(&vault, &document_index_path)?;
-        projection.refresh_root(&authority, &root_id, || {
-            security
-                .validate_lease(lease)
-                .map_err(|_| IndexError::Revoked)
-        })
-    })
-    .await?;
+    let report = match state.document_refresh.begin_or_join(&polling_root) {
+        document_refresh::ScanSlot::Join(active) => {
+            tauri::async_runtime::spawn_blocking(move || active.wait())
+                .await
+                .map_err(|_| "MP_INDEX_WORKER_FAILED".to_owned())??
+        }
+        document_refresh::ScanSlot::Owner(guard) => {
+            let state_path = state.state_path.clone();
+            let vault = owner_vault(&state);
+            let document_index_path = state.index_path.with_file_name("document-index.sqlite3");
+            let root_for_task = root_id.clone();
+            let outcome = index_task(&state, move |task_lease, security| {
+                let authority = open_owner_state(&vault, &state_path)?;
+                let projection = open_owner_document_index(&vault, &document_index_path)?;
+                let result = projection.refresh_root(&authority, &root_for_task, || {
+                    security
+                        .validate_lease(task_lease)
+                        .map_err(|_| IndexError::Revoked)
+                });
+                if let Err(err) = &result {
+                    if !matches!(err, IndexError::Revoked) {
+                        let _ = projection.record_root_failure(&authority, &root_for_task);
+                    }
+                }
+                result
+            })
+            .await;
+            guard.finish(outcome.clone());
+            outcome?
+        }
+    };
+    finish_unlocked(&state, lease)?;
     let lease = begin_unlocked(&state)?;
     let auto_refresh_active = state
         .document_refresh
@@ -2191,6 +2211,7 @@ fn main() {
             unlock_security,
             lock_security,
             list_document_roots,
+            document_refresh::list_document_root_statuses,
             stage_document_root,
             document_picker::pick_document_source,
             document_picker::pick_backup_folder,

@@ -36,6 +36,37 @@ CREATE VIRTUAL TABLE document_fts USING fts5(
 CREATE TABLE document_meta(root_id TEXT PRIMARY KEY, generation INTEGER NOT NULL);
 ";
 
+/// WP50a: additive status table kept alongside the rebuildable FTS index.
+/// Created with `IF NOT EXISTS` so opening an existing v2 index never bumps
+/// `SCHEMA_VERSION` or drops already-indexed text.
+const STATUS_SCHEMA: &str = "
+CREATE TABLE IF NOT EXISTS document_root_status(
+  root_id TEXT PRIMARY KEY,
+  state TEXT NOT NULL,
+  indexed_files INTEGER NOT NULL,
+  skipped_files INTEGER NOT NULL,
+  finished_at_ms INTEGER
+);
+";
+
+/// Last persisted outcome of indexing one approved root (WP50a).
+/// Free of paths, raw errors and document text.
+#[derive(Clone, Debug, Serialize, PartialEq, Eq)]
+pub struct StoredDocumentRootStatus {
+    pub root_id: String,
+    /// `"ready"`, `"incomplete"` or `"failed"`.
+    pub state: String,
+    pub indexed_files: usize,
+    pub skipped_files: usize,
+    pub finished_at_ms: Option<i64>,
+}
+
+fn now_unix_ms() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |elapsed| elapsed.as_millis() as i64)
+}
+
 #[derive(Clone, Debug)]
 pub struct DocumentIndex {
     path: PathBuf,
@@ -339,6 +370,7 @@ impl DocumentIndex {
         configure(&db)?;
         if !existed {
             db.execute_batch(SCHEMA)?;
+            db.execute_batch(STATUS_SCHEMA)?;
             db.pragma_update(None, "application_id", APPLICATION_ID)?;
             db.pragma_update(None, "user_version", SCHEMA_VERSION)?;
         } else if legacy_v1 {
@@ -347,8 +379,13 @@ impl DocumentIndex {
             let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
             tx.execute_batch("DROP TABLE document_fts; DROP TABLE document_meta;")?;
             tx.execute_batch(SCHEMA)?;
+            tx.execute_batch(STATUS_SCHEMA)?;
             tx.pragma_update(None, "user_version", SCHEMA_VERSION)?;
             tx.commit()?;
+        } else {
+            // WP50a: add the status table in place without touching document_fts
+            // or document_meta, so text indexed by older versions stays searchable.
+            db.execute_batch(STATUS_SCHEMA)?;
         }
         verify_document_database(&db, false)?;
         if let Some(key) = cipher_key.as_ref() {
@@ -562,6 +599,21 @@ impl DocumentIndex {
              ON CONFLICT(root_id) DO UPDATE SET generation=excluded.generation",
             params![root_id, generation],
         )?;
+        tx.execute(
+            "INSERT INTO document_root_status(root_id,state,indexed_files,skipped_files,finished_at_ms)
+             VALUES(?1,'ready',?2,?3,?4)
+             ON CONFLICT(root_id) DO UPDATE SET
+               state=excluded.state,
+               indexed_files=excluded.indexed_files,
+               skipped_files=excluded.skipped_files,
+               finished_at_ms=excluded.finished_at_ms",
+            params![
+                root_id,
+                report.indexed_files as i64,
+                report.skipped_files as i64,
+                now_unix_ms()
+            ],
+        )?;
         check()?;
         // The grant must still be live at publication. A concurrent revoke
         // cannot finish between this authority check and the FTS commit.
@@ -571,6 +623,45 @@ impl DocumentIndex {
         })?;
         clock.lap(&mut timings.commit_ns);
         Ok(report)
+    }
+
+    /// WP50a: persisted status rows for all roots that have run before.
+    pub fn list_root_statuses(&self) -> Result<Vec<StoredDocumentRootStatus>> {
+        let db = self.connection()?;
+        let mut stmt = db.prepare(
+            "SELECT root_id, state, indexed_files, skipped_files, finished_at_ms
+             FROM document_root_status",
+        )?;
+        let rows = stmt.query_map([], |r| {
+            Ok(StoredDocumentRootStatus {
+                root_id: r.get(0)?,
+                state: r.get(1)?,
+                indexed_files: r.get::<_, i64>(2)?.max(0) as usize,
+                skipped_files: r.get::<_, i64>(3)?.max(0) as usize,
+                finished_at_ms: r.get(4)?,
+            })
+        })?;
+        rows.collect::<std::result::Result<Vec<_>, _>>()
+            .map_err(Into::into)
+    }
+
+    /// WP50a: record a non-revoked indexing failure without dropping the
+    /// previously indexed text or file counts.
+    pub fn record_root_failure(&self, state: &StateStore, root_id: &str) -> Result<()> {
+        let mut db = self.connection()?;
+        let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        tx.execute(
+            "INSERT INTO document_root_status(root_id,state,indexed_files,skipped_files,finished_at_ms)
+             VALUES(?1,'failed',0,0,?2)
+             ON CONFLICT(root_id) DO UPDATE SET
+               state='failed',
+               finished_at_ms=excluded.finished_at_ms",
+            params![root_id, now_unix_ms()],
+        )?;
+        state.with_approved_document_roots(&[root_id.to_owned()], || {
+            tx.commit()?;
+            Ok::<(), IndexError>(())
+        })
     }
 
     /// A candidate is untrusted derived text: require current head, owner grant,
@@ -1568,5 +1659,58 @@ mod tests {
         let report = index.refresh_root(&state, &root.id, || Ok(())).unwrap();
         assert_eq!(report.scanned_files, 400);
         assert_eq!(report.indexed_files, 400);
+    }
+
+    /// WP50a: opening an old v2 document index created without the
+    /// `document_root_status` table must keep its indexed text searchable and
+    /// persist status on subsequent refreshes and failures.
+    #[cfg(windows)]
+    #[test]
+    fn wp50a_old_v2_index_keeps_text_and_persists_root_status() {
+        let (dir, state, index, root_id) = approved_fixture();
+        index.refresh_root(&state, &root_id, || Ok(())).unwrap();
+        let db_path = dir.path().join("document-index.sqlite3");
+        drop(index);
+
+        // Simulate a database written by the pre-WP50a code (v2, no status table).
+        {
+            let old = Connection::open(&db_path).unwrap();
+            old.execute("DROP TABLE document_root_status", []).unwrap();
+            let version: i64 = old
+                .query_row("PRAGMA user_version", [], |r| r.get(0))
+                .unwrap();
+            assert_eq!(version, 2);
+        }
+
+        // Reopen with WP50a code: old text MUST still be searchable.
+        let reopened = DocumentIndex::open(&db_path).unwrap();
+        let hits = reopened
+            .search(&state, "uniquephrase", 10, || Ok(()))
+            .unwrap();
+        assert_eq!(hits.len(), 1);
+        assert!(reopened.list_root_statuses().unwrap().is_empty());
+
+        // Refresh records ready status with counts and timestamp.
+        reopened.refresh_root(&state, &root_id, || Ok(())).unwrap();
+        let statuses = reopened.list_root_statuses().unwrap();
+        assert_eq!(statuses.len(), 1);
+        assert_eq!(statuses[0].root_id, root_id);
+        assert_eq!(statuses[0].state, "ready");
+        assert_eq!(statuses[0].indexed_files, 1);
+        assert_eq!(statuses[0].skipped_files, 0);
+        assert!(statuses[0].finished_at_ms.is_some());
+
+        // Failure marks failed while preserving previous counts and indexed text.
+        reopened.record_root_failure(&state, &root_id).unwrap();
+        let after_fail = reopened.list_root_statuses().unwrap();
+        assert_eq!(after_fail[0].state, "failed");
+        assert_eq!(after_fail[0].indexed_files, 1);
+        assert_eq!(
+            reopened
+                .search(&state, "uniquephrase", 10, || Ok(()))
+                .unwrap()
+                .len(),
+            1
+        );
     }
 }

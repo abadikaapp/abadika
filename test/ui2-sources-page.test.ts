@@ -49,6 +49,8 @@ function rig(options: RigOptions = {}) {
       case "list_document_roots":
         if (options.failList) throw new Error(`MP_STATE_IO:could not open ${BASE}`);
         return (options.list ?? roots.map((r) => ({ ...r }))) as T;
+      case "list_document_root_statuses":
+        return [] as T;
       case "pick_document_source": {
         const value = options.pick ? options.pick() : null;
         if (value instanceof Error) throw value;
@@ -374,7 +376,7 @@ test("Indonesian copy, and the shell mounts /sources", async () => {
   const shell = mountUi2Shell(doc.getElementById("root")!, { onLock: () => {}, i18n, pages: createUi2Pages({ invoke }) });
   await new Promise((resolve) => setTimeout(resolve, 0));
   assert.match(doc.body.textContent ?? "", /No folders yet/);
-  assert.deepEqual(seen, ["list_document_roots"]);
+  assert.deepEqual(seen, ["list_document_roots", "list_document_root_statuses"]);
   shell.destroy();
 });
 
