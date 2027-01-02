@@ -1,6 +1,7 @@
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 
+pub mod agent_sessions;
 pub mod generic;
 pub mod historical;
 pub mod identity;
