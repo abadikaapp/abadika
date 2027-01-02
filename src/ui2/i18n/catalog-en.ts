@@ -1203,6 +1203,7 @@ export const EN_CATALOG = {
   "imp.p.ofTotal": "{done} of {total} ({pct}%)",
   "imp.p.file": "File {n} of {total}",
   "imp.runNote": "You can close this window. The import keeps going.",
+  "imp.runBannerNote": "You can use other pages. The import keeps going.",
   "imp.stop": "Stop import",
   "imp.viewProgress": "View progress",
   "imp.stopping": "Stopping…",

@@ -103,7 +103,7 @@ export function createArchivePage(deps: ArchivePageDeps): Ui2PageHandle {
       const banner = createUi2Banner(doc, {
         tone: "neutral",
         title: i18n.t(cancelling ? "imp.stopping" : "imp.runT"),
-        message: i18n.t("imp.runNote"),
+        message: i18n.t("imp.runBannerNote"),
         actionLabel: i18n.t("imp.viewProgress"),
         onAction: () => importDialog.open(importButton ?? null),
       });

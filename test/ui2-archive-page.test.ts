@@ -1760,3 +1760,30 @@ test("WP50c R2: partly failed import banner reports how many files did not finis
   assert.doesNotMatch(idBanner.textContent ?? "", /E_STORAGE_IO|E_SOURCE_CHANGED/);
   page.destroy();
 });
+
+test("WP50c R3: running page banner tells the user they can use other pages, not close the window", async () => {
+  const dom = new JSDOM('<!doctype html><body><div id="root"></div></body>', { pretendToBeVisual: true });
+  const doc = dom.window.document;
+  Object.assign(globalThis, { document: doc, window: dom.window });
+  const invoke: Invoke = async <T>(command: string) => {
+    if (command === "list_conversations") return [] as T;
+    if (command === "get_import_status") {
+      return { state: "running", progress: { phase: "publishing", done: 120, total: 300 }, cancelling: false, seq: 1 } as T;
+    }
+    return undefined as T;
+  };
+  const i18n = createI18nController({ initialLocale: "en", storage: { getItem: () => null, setItem: () => {} } });
+  const page = createArchivePage({ doc, i18n, invoke });
+  doc.getElementById("root")!.append(page.element);
+  for (let i = 0; i < 12; i += 1) await new Promise((resolve) => setTimeout(resolve, 0));
+
+  const enBanner = doc.querySelector('[data-ui2-import-status="running"]')!;
+  assert.match(enBanner.textContent ?? "", /You can use other pages\. The import keeps going\./);
+  assert.doesNotMatch(enBanner.textContent ?? "", /close this window/);
+
+  i18n.setLocale("id");
+  const idBanner = doc.querySelector('[data-ui2-import-status="running"]')!;
+  assert.match(idBanner.textContent ?? "", /Kamu boleh membuka halaman lain\. Impor tetap berjalan\./);
+  assert.doesNotMatch(idBanner.textContent ?? "", /menutup jendela/);
+  page.destroy();
+});
