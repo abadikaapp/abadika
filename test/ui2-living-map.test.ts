@@ -92,15 +92,82 @@ test("WP43: newest in the middle, years as rings, and a place that survives a re
   const chats = asLivingChats(livingMapColumns());
   const scene = buildLivingScene(chats);
   const radius = (i: number) => scene.nodes[i * NODE_STRIDE]!;
+  const loose = Array.from({ length: chats.count }, (_, i) => i).filter((i) => chats.topic[i] === -1);
+  assert.equal(loose[0], 0);
   assert.equal(radius(0), 0);
-  for (let i = 1; i < scene.count; i += 1) assert.ok(radius(i) >= radius(i - 1));
-  assert.ok(Math.abs(radius(4_500) - 11.5 * Math.sqrt(9_000) * 0.5 ** 0.68) < 0.01);
+  for (let k = 1; k < loose.length; k += 1) assert.ok(radius(loose[k]!) >= radius(loose[k - 1]!));
+  for (const i of loose.slice(0, 500)) {
+    assert.ok(Math.abs(radius(i) - 11.5 * Math.sqrt(9_000) * (i / 9_000) ** 0.68) < 0.01);
+  }
   assert.equal(distanceFor(0, 0), 0);
   assert.deepEqual(scene.rings.map((ring) => ring.year), [2026, 2025]);
   assert.deepEqual(buildLivingScene(asLivingChats(livingMapColumns())).nodes, scene.nodes);
   const at = nodePosition(scene, 4_500, 0, [0, 0]);
   const later = nodePosition(scene, 4_500, 60, [0, 0]);
   assert.ok(Math.hypot(at[0] - later[0], at[1] - later[1]) > 1, "points move");
+});
+
+/** Sun places on the untilted plane, where distances do not change with time. */
+function suns(scene: ReturnType<typeof buildLivingScene>) {
+  return scene.topics.map((topic) => {
+    const [radius, angle] = [scene.nodes[topic.node * NODE_STRIDE]!, scene.nodes[topic.node * NODE_STRIDE + 1]!];
+    return { x: radius * Math.cos(angle), y: radius * Math.sin(angle), radius, angle, extent: topic.extent };
+  });
+}
+
+test("WP44: a sun per topic, its chats around it, and no topic over another", () => {
+  for (const full of [false, true]) {
+    const chats = asLivingChats(livingMapColumns(livingMapFixture(9_000, full)));
+    const scene = buildLivingScene(chats);
+    assert.equal(scene.topics.length, full ? 100 : 20);
+    assert.equal(scene.count, 9_000 + scene.topics.length);
+    const places = suns(scene);
+    places.forEach((a, i) => places.slice(i + 1).forEach((b) => {
+      assert.ok(Math.hypot(a.x - b.x, a.y - b.y) >= a.extent + b.extent + 16 - 0.01, "two topics overlap");
+    }));
+    scene.topics.forEach((topic, t) => {
+      const newest = topic.members[0];
+      assert.ok(newest === undefined || places[t]!.radius >= distanceFor(newest, 9_000) - 0.01, "never nearer than its newest chat");
+      assert.ok(Math.abs(topic.extent - (16 + 8.5 * Math.sqrt(topic.members.length))) < 1e-6);
+      topic.members.forEach((i, j) => {
+        assert.equal(chats.topic[i], t);
+        const orbit = scene.nodes[i * NODE_STRIDE + 3]!;
+        assert.ok(orbit >= 15 + 8.5 * Math.sqrt(j) - 0.01 && orbit <= 18 + 8.5 * Math.sqrt(j) + 0.01);
+        assert.ok(orbit < topic.extent + 3, "a member stays inside its topic");
+        // Member and sun turn together, so the topic holds its shape.
+        for (const phase of [0, 500]) {
+          const sun = nodePosition(scene, topic.node, phase, [0, 0]);
+          const at = nodePosition(scene, i, phase, [0, 0]);
+          assert.ok(Math.hypot(at[0] - sun[0], at[1] - sun[1]) <= orbit + 0.01);
+        }
+      });
+    });
+  }
+});
+
+test("WP44: a topic is found in the same place after a restart, and a new one moves none", () => {
+  const columns = livingMapColumns(livingMapFixture(9_000));
+  const first = suns(buildLivingScene(asLivingChats(columns)));
+  assert.deepEqual(suns(buildLivingScene(asLivingChats(structuredClone(columns)))), first);
+  const more = structuredClone(columns);
+  more.topic_keys.push("a-new-topic");
+  more.topic_names.push("A new topic");
+  more.topic_order.push(20);
+  more.topic_parent.push(-1);
+  const after = suns(buildLivingScene(asLivingChats(more)));
+  assert.deepEqual(after.slice(0, 20), first);
+});
+
+test("WP44: state and colour reach the numbers the GPU reads", () => {
+  const chats = asLivingChats(livingMapColumns(livingMapFixture(600)));
+  const scene = buildLivingScene(chats);
+  for (let i = 0; i < chats.count; i += 1) {
+    const kind = scene.nodes[i * NODE_STRIDE + 7]!;
+    assert.equal(kind % 8, chats.state[i]);
+    if (chats.topic[i]! >= 0) assert.equal(Math.floor(kind / 8), scene.topics[chats.topic[i]!]!.hue);
+  }
+  assert.equal(new Set(scene.topics.map((topic) => topic.hue)).size, 8);
+  assert.equal(scene.links.length, chats.links.kind.length * 3);
 });
 
 // ---- engine -------------------------------------------------------------

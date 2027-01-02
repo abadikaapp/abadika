@@ -247,9 +247,9 @@ export function createLivingEngine(options: LivingEngineOptions): LivingEngine {
   }
 
   function fit(): void {
-    const reach = Math.max(40, scene.rmax) * 1.04;
+    const reach = Math.max(40, scene.reach) * 1.04;
     camera.x = 0;
-    camera.y = scene.rmax * 0.02;
+    camera.y = scene.reach * 0.02;
     camera.z = clampZoom(Math.min(width / (2 * reach), Math.max(1, height - 48) / (2 * reach * TILT)));
     moved = false;
     invalidate();
@@ -516,6 +516,7 @@ export function createLivingEngine(options: LivingEngineOptions): LivingEngine {
       active.clear();
       pull = null;
       scene.nodes.fill(0, 0, scene.count * NODE_STRIDE);
+      scene.links.fill(0);
       offsets.fill(0);
       offsets = new Float32Array(0);
       labels?.clearRect(0, 0, overlay.width, overlay.height);

@@ -148,7 +148,9 @@ export function createLivingMapPage(deps: LivingMapPageDeps): LivingMapPageHandl
       tip.textContent = "";
       return;
     }
-    tip.textContent = `${chatTitle(i18n, chats!, node)} · ${i18n.formatDate(chats!.dateMs[node]!, "medium")}`;
+    tip.textContent = node >= chats!.count
+      ? chats!.topics.names[node - chats!.count]!
+      : `${chatTitle(i18n, chats!, node)} · ${i18n.formatDate(chats!.dateMs[node]!, "medium")}`;
     tip.style.left = `${Math.max(0, Math.min(x + 12, stage.clientWidth - tip.offsetWidth - 8))}px`;
     tip.style.top = `${y + 16}px`;
   }
@@ -183,7 +185,7 @@ export function createLivingMapPage(deps: LivingMapPageDeps): LivingMapPageHandl
 
   function openCard(node: number, focus: boolean): void {
     showTip(-1, 0, 0);
-    if (node < 0 || !chats) {
+    if (node < 0 || !chats || node >= chats.count) {
       closeCard();
       return;
     }
