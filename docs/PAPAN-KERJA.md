@@ -5,7 +5,7 @@ Satu halaman untuk memantau semua paket kerja (WP). Terakhir diperbarui: **2 Jan
 
 | ✅ Selesai | 🔵 Dikerjakan | 🟢 Siap mulai | 🟣 Menunggu kamu | ⚪ Belum bisa mulai | Total |
 | :---: | :---: | :---: | :---: | :---: | :---: |
-| 13 | 3 | 4 | 0 | 21 | 41 |
+| 13 | 4 | 3 | 0 | 21 | 41 |
 
 **Selesai** berarti sudah masuk `dev` (satu di antaranya ditutup karena dilebur). Yang selesai tetapi
 belum dirilis: WP43. Petanya belum terlihat di aplikasi sampai WP44 selesai.
@@ -39,7 +39,7 @@ Tanda \* berarti perkiraan kasar, karena rincian ketat paketnya belum ditulis.
 | # | Paket | Hasilnya buat kamu | Rumit | Status | Menunggu |
 | :---: | --- | --- | :---: | --- | --- |
 | 1 | [WP43](implementation-plan/2027-01-01-briefs-living-constellation.md#wp43-every-chat-on-a-living-map) | Semua chat jadi titik di peta yang bergerak | 8 | ✅ Masuk `dev` | |
-| 2 | [WP44](implementation-plan/2027-01-01-briefs-living-constellation.md#wp44-gravity-dead-stars-and-lines) | Topik punya gravitasi, keputusan lama jadi bintang mati, garis punya arti | 8 | 🔵 Dikerjakan (Sonnet 5.6) | |
+| 2 | [WP44](implementation-plan/2027-01-01-briefs-living-constellation.md#wp44-gravity-dead-stars-and-lines) | Topik punya gravitasi, keputusan lama jadi bintang mati, garis punya arti | 8 | 🔵 Dikerjakan (Gemini 4 Helium, lanjutan dari Sonnet 5.6) | |
 | 3 | [WP51](implementation-plan/2026-12-31-work-packages-wp11-wp35.md#wp51-one-memory-page) | Arsip, peta, dan catatan jadi satu halaman Memori dengan tiga tab | 5 | ⚪ | WP44 |
 | 4 | [WP46](implementation-plan/2027-01-01-briefs-living-constellation.md#wp46-looks) | Tampilan bisa diubah total, juga oleh AI | 9 | ⚪ | WP44 |
 
@@ -53,7 +53,7 @@ Tanda \* berarti perkiraan kasar, karena rincian ketat paketnya belum ditulis.
 | 8 | [WP22](implementation-plan/2027-01-01-briefs-living-constellation.md#wp22-claude-and-gemini-on-the-web-can-write-notes) | Claude dan Gemini web bisa menyimpan catatan | 8 | ⚪ | WP48 |
 | 9 | [WP23](implementation-plan/2027-01-01-briefs-living-constellation.md#wp23-proof-in-the-real-web-apps) | Bukti bahwa itu jalan di aplikasi web aslinya | 4 | ⚪ | WP22 |
 | 10 | [WP19](implementation-plan/2027-01-01-briefs-living-constellation.md#wp19-sessions-from-claude-code-codex-and-antigravity-by-themselves) | Sesi Claude Code, Codex, dan Antigravity masuk otomatis | 10 | 🟢 Siap (rancangan sudah disetujui) | |
-| 11 | [WP50](implementation-plan/2026-12-31-work-packages-wp11-wp35.md#wp50-long-work-keeps-its-status) | Status indeks, backup, dan impor tidak hilang saat pindah halaman | 5 | 🟢 Siap (antre setelah WP45) | |
+| 11 | [WP50](implementation-plan/2026-12-31-work-packages-wp11-wp35.md#wp50-long-work-keeps-its-status) | Status indeks, backup, dan impor tidak hilang saat pindah halaman | 5 | 🔵 Dikerjakan (Gemini 4 Helium) | |
 | 12 | [WP36](implementation-plan/2026-12-31-work-packages-wp11-wp35.md#wp36-large-folders) | Folder besar bisa diindeks | 6 | ⚪ | WP50 bagian Sources |
 
 ### Berikutnya
@@ -94,7 +94,7 @@ WP42 juga sudah siap, tetapi menunggu giliran di jalurnya. Kalau agennya kurang 
 
 | Yang kamu laporkan | Ditangani di | Status |
 | --- | --- | --- |
-| Status indeks hilang setelah pindah halaman | WP50 | 🟢 Siap |
+| Status indeks hilang setelah pindah halaman | WP50 | 🔵 Dikerjakan |
 | Folder besar tidak bisa diindeks | WP36 | ⚪ |
 | Menyambungkan AI lokal terlalu ribet | WP37 | 🟢 Siap |
 | Tidak ada panduan menyambungkan | WP38 | ⚪ |
