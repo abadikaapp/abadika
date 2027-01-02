@@ -34,7 +34,7 @@ winreg = "0.56"
 windows = { version = "0.62.2", features = ["Data_Xml_Dom", "Foundation", "UI_Notifications"] }
 # Clearing the disk cache (MP-R1-WP09.8). Same version as the WebView2 stack.
 webview2-com = "0.39.1"
-windows-sys = { version = "0.61.2", features = [
+windows-sys = { version = "0.101.0", features = [
   "Win32_Foundation",
   "Win32_Graphics_Gdi",
   "Win32_NetworkManagement_IpHelper",
