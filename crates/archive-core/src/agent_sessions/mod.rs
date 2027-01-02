@@ -8,6 +8,7 @@ use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
 
 pub mod claude_code;
+pub mod codex;
 
 /// Maximum raw line length (excluding trailing `\n`) passed to JSON parsing.
 /// Longer lines are counted as `OversizedLine` and never crash or stall parsing.
