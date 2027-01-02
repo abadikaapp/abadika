@@ -178,9 +178,11 @@ impl VaultCaptureStore {
                 });
             }
         }
-        // Title history of the visible chats only: a forgotten one is not read.
-        let visible: Vec<String> = rows.iter().map(|row| row.id.clone()).collect();
-        let titles = Self::title_histories(&tx, Some(&visible))?;
+        // A forgotten chat's title history is not read. With nothing forgotten,
+        // every chat is visible and the one full pass is clearly quicker.
+        let visible: Option<Vec<String>> =
+            (hidden != "[]").then(|| rows.iter().map(|row| row.id.clone()).collect());
+        let titles = Self::title_histories(&tx, visible.as_deref())?;
         for row in &mut rows {
             if let Some(history) = titles.get(&row.id) {
                 row.title = history.shown(&row.provider, &row.conversation_id, &row.title);
