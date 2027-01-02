@@ -1217,6 +1217,8 @@ export const ID_CATALOG: Record<Ui2TranslationKey, string> = {
   "imp.r.added.other": "{n} percakapan ditambahkan",
   "imp.r.files.one": "{n} file",
   "imp.r.files.other": "{n} file",
+  "imp.r.failedFiles.one": "{n} file tidak selesai",
+  "imp.r.failedFiles.other": "{n} file tidak selesai",
   "imp.r.already": "Ekspor ini sudah ada di arsipmu. Tidak ada yang baru untuk ditambahkan.",
   "imp.r.dedup": "{n} sudah ada di arsipmu",
   "imp.r.rawOnly": "{n} disimpan sebagai aslinya saja, karena tidak bisa dibaca sebagai percakapan",

@@ -283,6 +283,8 @@ export interface ImportDialogDeps {
   importProgress?: ImportProgressUpdates;
   /** Called when an import starts so the page can begin polling engine status. */
   onStarted?: () => void;
+  /** Called when the dialog displaying an engine-tracked result closes. */
+  onResultClosed?: (seq: number) => void;
   /** Called after an import finished, failed or stopped, so the list can refresh. */
   onImported: () => void;
 }
@@ -291,6 +293,8 @@ export interface ImportDialogHandle {
   open(opener?: HTMLElement | null): void;
   syncEngineStatus(status: ImportEngineStatus): void;
   isOpen(): boolean;
+  isBusy(): boolean;
+  isShowingResult(): boolean;
   rebuild(): void;
   destroy(): void;
 }
@@ -325,6 +329,7 @@ export function createImportDialog(deps: ImportDialogDeps): ImportDialogHandle {
   let outcomes: PartOutcome[] = [];
   let lastProgress: NormalizedProgress | null = null;
   let progressEls: ProgressViewEls | null = null;
+  let resultSeq: number | null = null;
 
   function syncProgressView(): void {
     if (!progressEls) return;
@@ -385,14 +390,18 @@ export function createImportDialog(deps: ImportDialogDeps): ImportDialogHandle {
     outcomes = [];
     lastProgress = null;
     progressEls = null;
+    resultSeq = null;
     clearPassphrase();
   }
 
   function onClosed(): void {
     // Never keep a typed passphrase around after the dialog closes.
     clearPassphrase();
+    const ackSeq = run === "done" || run === "failed" ? resultSeq : null;
+    resultSeq = null;
     // A running import keeps running; reopening shows its progress. Anything else starts over.
     if (run !== "running" && run !== "cancelling") resetAll();
+    if (ackSeq !== null) deps.onResultClosed?.(ackSeq);
   }
 
   function steps(current: 1 | 2 | 3): HTMLElement {
@@ -876,10 +885,12 @@ export function createImportDialog(deps: ImportDialogDeps): ImportDialogHandle {
         run = status.cancelling ? "cancelling" : "running";
         runError = null;
         outcomes = [];
+        resultSeq = status.seq;
         lastProgress = status.progress ? normalizeProgress(status.progress) : null;
         if (dialog.isOpen()) render();
         return;
       }
+      resultSeq = status.seq;
       if (detachedRun) {
         if (status.cancelling) run = "cancelling";
         if (status.progress) {
@@ -893,11 +904,17 @@ export function createImportDialog(deps: ImportDialogDeps): ImportDialogHandle {
       }
       return;
     }
-    if (!detachedRun) return;
+    if (!detachedRun) {
+      if ((status.state === "succeeded" || status.state === "failed") && dialog.isOpen() && (run === "done" || run === "failed")) {
+        resultSeq = status.seq;
+      }
+      return;
+    }
     if (status.state === "succeeded" && (run === "running" || run === "cancelling")) {
       detachedRun = false;
       run = "done";
       lastProgress = null;
+      resultSeq = dialog.isOpen() ? status.seq : null;
       outcomes = status.receipts.map((receipt) =>
         receipt.ok
           ? { label: "", receipt }
@@ -914,6 +931,7 @@ export function createImportDialog(deps: ImportDialogDeps): ImportDialogHandle {
       detachedRun = false;
       run = "failed";
       lastProgress = null;
+      resultSeq = dialog.isOpen() ? status.seq : null;
       runError = importErrorKey(status.errorCode);
       deps.onImported();
       if (dialog.isOpen()) render();
@@ -932,6 +950,8 @@ export function createImportDialog(deps: ImportDialogDeps): ImportDialogHandle {
     },
     syncEngineStatus,
     isOpen: () => dialog.isOpen(),
+    isBusy: () => run === "running" || run === "cancelling",
+    isShowingResult: () => dialog.isOpen() && (run === "done" || run === "failed"),
     rebuild() {
       if (dialog.isOpen()) render();
     },

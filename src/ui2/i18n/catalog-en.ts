@@ -1215,6 +1215,8 @@ export const EN_CATALOG = {
   "imp.r.added.other": "{n} conversations added",
   "imp.r.files.one": "{n} file",
   "imp.r.files.other": "{n} files",
+  "imp.r.failedFiles.one": "{n} file did not finish",
+  "imp.r.failedFiles.other": "{n} files did not finish",
   "imp.r.already": "This export was already in your archive. There was nothing new to add.",
   "imp.r.dedup": "{n} were already in your archive",
   "imp.r.rawOnly": "{n} kept as the original only, because they could not be read as conversations",
