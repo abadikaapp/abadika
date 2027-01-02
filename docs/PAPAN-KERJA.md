@@ -5,10 +5,10 @@ Satu halaman untuk memantau semua paket kerja (WP). Terakhir diperbarui: **2 Jan
 
 | ✅ Selesai | 🔵 Dikerjakan | 🟢 Siap mulai | 🟣 Menunggu kamu | ⚪ Belum bisa mulai | Total |
 | :---: | :---: | :---: | :---: | :---: | :---: |
-| 13 | 3 | 3 | 1 | 21 | 41 |
+| 15 | 2 | 6 | 1 | 17 | 41 |
 
 **Selesai** berarti sudah masuk `dev` (satu di antaranya ditutup karena dilebur). Yang selesai tetapi
-belum dirilis: WP43. Petanya belum terlihat di aplikasi sampai WP44 selesai.
+belum dirilis: WP43, WP44, dan WP50.
 
 ## Yang menunggu kamu
 
@@ -16,7 +16,7 @@ belum dirilis: WP43. Petanya belum terlihat di aplikasi sampai WP44 selesai.
 | --- | --- | --- |
 | Tes simpan dari Claude dan Gemini web (WP21) | WP22 tidak bisa mulai tanpa ini | [Runbook, sekitar 15 menit](../scripts/write-probe/RUNBOOK.id.md) |
 
-Nanti juga: menyetujui aturan tulis AI (sebelum WP48), dan melihat peta yang sudah jalan (sebelum WP44 dan WP46 digabung).
+Nanti juga: menyetujui aturan tulis AI (sebelum WP48), dan melihat tampilan baru (sebelum WP46 digabung).
 
 ## Urutan prioritas
 
@@ -39,9 +39,9 @@ Tanda \* berarti perkiraan kasar, karena rincian ketat paketnya belum ditulis.
 | # | Paket | Hasilnya buat kamu | Rumit | Status | Menunggu |
 | :---: | --- | --- | :---: | --- | --- |
 | 1 | [WP43](implementation-plan/2027-01-01-briefs-living-constellation.md#wp43-every-chat-on-a-living-map) | Semua chat jadi titik di peta yang bergerak | 8 | ✅ Masuk `dev` | |
-| 2 | [WP44](implementation-plan/2027-01-01-briefs-living-constellation.md#wp44-gravity-dead-stars-and-lines) | Topik punya gravitasi, keputusan lama jadi bintang mati, garis punya arti | 8 | 🔵 Dikerjakan (Gemini 4 Helium, lanjutan dari Sonnet 5.6) | |
-| 3 | [WP51](implementation-plan/2026-12-31-work-packages-wp11-wp35.md#wp51-one-memory-page) | Ukuran halaman dan jarak tiap komponen diseragamkan, lalu Arsip, peta, dan catatan jadi satu halaman Memori dengan tiga tab | 7 | ⚪ | WP44 |
-| 4 | [WP46](implementation-plan/2027-01-01-briefs-living-constellation.md#wp46-looks) | Tampilan bisa diubah total, juga oleh AI | 9 | ⚪ | WP44 |
+| 2 | [WP44](implementation-plan/2027-01-01-briefs-living-constellation.md#wp44-gravity-dead-stars-and-lines) | Topik punya gravitasi, keputusan lama jadi bintang mati, garis punya arti | 8 | ✅ Masuk `dev` | |
+| 3 | [WP51](implementation-plan/2026-12-31-work-packages-wp11-wp35.md#wp51-one-memory-page) | Ukuran halaman dan jarak tiap komponen diseragamkan, lalu Arsip, peta, dan catatan jadi satu halaman Memori dengan tiga tab | 7 | 🔵 Dikerjakan, bagian 1 (Gemini 4 Helium) | |
+| 4 | [WP46](implementation-plan/2027-01-01-briefs-living-constellation.md#wp46-looks) | Tampilan bisa diubah total, juga oleh AI | 9 | 🟢 Siap, setelah WP51 di jalurnya | |
 
 ### Penting, jalan di samping sprint
 
@@ -53,17 +53,17 @@ Tanda \* berarti perkiraan kasar, karena rincian ketat paketnya belum ditulis.
 | 8 | [WP22](implementation-plan/2027-01-01-briefs-living-constellation.md#wp22-claude-and-gemini-on-the-web-can-write-notes) | Claude dan Gemini web bisa menyimpan catatan | 8 | ⚪ | WP48, tes WP21 lulus |
 | 9 | [WP23](implementation-plan/2027-01-01-briefs-living-constellation.md#wp23-proof-in-the-real-web-apps) | Bukti bahwa itu jalan di aplikasi web aslinya | 4 | ⚪ | WP22 |
 | 10 | [WP19](implementation-plan/2027-01-01-briefs-living-constellation.md#wp19-sessions-from-claude-code-codex-and-antigravity-by-themselves) | Sesi Claude Code, Codex, dan Antigravity masuk otomatis | 10 | 🟢 Siap (rancangan sudah disetujui) | |
-| 11 | [WP50](implementation-plan/2026-12-31-work-packages-wp11-wp35.md#wp50-long-work-keeps-its-status) | Status indeks, backup, dan impor tidak hilang saat pindah halaman | 5 | 🔵 Dikerjakan (Gemini 4 Helium) | |
-| 12 | [WP36](implementation-plan/2026-12-31-work-packages-wp11-wp35.md#wp36-large-folders) | Folder besar bisa diindeks | 6 | ⚪ | WP50 bagian Sources |
+| 11 | [WP50](implementation-plan/2026-12-31-work-packages-wp11-wp35.md#wp50-long-work-keeps-its-status) | Status indeks, backup, dan impor tidak hilang saat pindah halaman | 5 | ✅ Masuk `dev` | |
+| 12 | [WP36](implementation-plan/2026-12-31-work-packages-wp11-wp35.md#wp36-large-folders) | Folder besar bisa diindeks | 6 | 🟢 Siap | |
 
 ### Berikutnya
 
 | # | Paket | Hasilnya buat kamu | Rumit | Status | Menunggu |
 | :---: | --- | --- | :---: | --- | --- |
 | 13 | [WP37](implementation-plan/2026-12-31-work-packages-wp11-wp35.md#wp37-one-click-connect-for-local-ai-apps) | Sambungkan AI lokal beserta skill-nya, satu klik | 6 | 🟢 Siap | |
-| 14 | [WP47](implementation-plan/2027-01-01-briefs-living-constellation.md#wp47-live-ai-activity) | Titik menyala saat AI membacanya | 5 | ⚪ | WP44 |
+| 14 | [WP47](implementation-plan/2027-01-01-briefs-living-constellation.md#wp47-live-ai-activity) | Titik menyala saat AI membacanya | 5 | 🟢 Siap, setelah WP46 di jalurnya | |
 | 15 | [WP38](implementation-plan/2026-12-31-work-packages-wp11-wp35.md#wp38-connection-guide-in-the-app) | Panduan menyambungkan AI di dalam aplikasi | 4 | ⚪ | WP37 |
-| 16 | [WP49](implementation-plan/2027-01-01-briefs-living-constellation.md#wp49-files-on-the-map-and-as-evidence) | File dari folder ikut tampil di peta | 7 | ⚪ | WP36, WP44, WP48 |
+| 16 | [WP49](implementation-plan/2027-01-01-briefs-living-constellation.md#wp49-files-on-the-map-and-as-evidence) | File dari folder ikut tampil di peta | 7 | ⚪ | WP36, WP48 |
 | 17 | [WP26](implementation-plan/2026-12-31-work-packages-wp11-wp35.md#4-where-the-detail-lives) | Data yang dihapus tidak kembali lewat backup | 7\* | ⚪ | Rincian dari perencana |
 | 18 | [WP41](implementation-plan/2026-12-31-work-packages-wp11-wp35.md#wp41-detailed-search-in-archive) | Pencarian rinci di Archive | 6 | ⚪ | WP51 |
 | 19 | [WP42](implementation-plan/2026-12-31-work-packages-wp11-wp35.md#wp42-map-name-and-colours) | Ganti nama Constellation dan palet warna aplikasi | 3 | 🟢 Siap | |
@@ -82,26 +82,27 @@ Paling banyak **lima agen sekaligus**. Satu jalur dikerjakan satu agen; antarjal
 
 | Jalur | Sekarang | Setelah itu |
 | --- | --- | --- |
-| **A. Peta** (utama) | WP44 | WP51 → WP46 → WP47 |
+| **A. Peta** (utama) | WP51 | WP46 → WP47 |
 | **B. Konteks dan tulisan** | WP45 | WP48 → WP22 → WP23 |
 | **C. Koneksi dan pengaturan** | WP37 | WP38, lalu WP42 |
-| **D. Folder** | WP50 | WP36 → WP49 |
+| **D. Folder** | WP36 | WP49 |
 | **E. Sesi agen** | WP19 | WP41 |
 
-WP42 juga sudah siap, tetapi menunggu giliran di jalurnya. Kalau agennya kurang dari lima, urutannya: WP44, WP45, WP19, WP50, WP37.
+WP42 juga sudah siap, tetapi menunggu giliran di jalurnya. Kalau agennya kurang dari lima, urutannya: WP51, WP45, WP19, WP36, WP37.
 
 ## Laporanmu dan paketnya
 
 | Yang kamu laporkan | Ditangani di | Status |
 | --- | --- | --- |
-| Status indeks hilang setelah pindah halaman | WP50 | 🔵 Dikerjakan |
+| Status indeks hilang setelah pindah halaman | WP50 | ✅ Masuk `dev` |
+| Peta tidak bisa di-zoom dengan cubitan trackpad | Perbaikan kecil setelah WP44 | 🔵 Dikerjakan |
 | Folder besar tidak bisa diindeks | WP36 | ⚪ |
 | Menyambungkan AI lokal terlalu ribet | WP37 | 🟢 Siap |
 | Tidak ada panduan menyambungkan | WP38 | ⚪ |
 | Tidak mau pasang Tailscale, bentrok dengan WARP | WP39, WP40 | ✅ Versi 1.0.1. Tailscale tidak perlu dipasang; WARP masih bisa memblokir, sekarang ada peringatannya |
 | Pencarian Archive kurang rinci | WP41 | ⚪ |
 | Arsip, Constellation, dan Memori sebenarnya satu hal | WP51 | ⚪ |
-| Ukuran wadah tiap halaman berbeda-beda, kurang rapi | WP51, bagian 1 | ⚪ |
+| Ukuran wadah tiap halaman berbeda-beda, kurang rapi | WP51, bagian 1 | 🔵 Dikerjakan |
 | Padding dan margin tiap komponen belum punya aturan | WP51, bagian 2 | ⚪ |
 | Nama Constellation dan warna tidak bisa diganti | WP42 | 🟢 Siap |
 
@@ -121,6 +122,8 @@ WP42 juga sudah siap, tetapi menunggu giliran di jalurnya. Kalau agennya kurang 
 | WP39 | Cara akses web tanpa memasang Tailscale sudah dipilih | versi 1.0.1 | [333](https://github.com/abadikaapp/abadika/pull/333) |
 | WP40 | Akses web bawaan, cukup masuk ke akun Tailscale | versi 1.0.1 | [337](https://github.com/abadikaapp/abadika/pull/337) |
 | WP43 | Semua chat jadi titik di peta yang bergerak. Masih harus diukur di aplikasi jadi: waktu muncul, memori, berhenti saat jendela ditutup | belum dirilis | [339](https://github.com/abadikaapp/abadika/pull/339) |
+| WP44 | Topik punya gravitasi, keputusan lama jadi bintang mati, garis punya arti. Sudah kamu coba dengan arsip asli | belum dirilis | [342](https://github.com/abadikaapp/abadika/pull/342) |
+| WP50 | Status indeks, backup, dan impor tetap ada setelah pindah halaman. Belum dicoba di aplikasi jadi | belum dirilis | [346](https://github.com/abadikaapp/abadika/pull/346), [347](https://github.com/abadikaapp/abadika/pull/347), [348](https://github.com/abadikaapp/abadika/pull/348) |
 | WP17 | Ditutup: isinya dilebur ke WP44 dan WP48 | | |
 
 Ikut di 1.0.1, tetapi paketnya belum selesai: alat tes WP21 ([328](https://github.com/abadikaapp/abadika/pull/328)) dan rancangan WP19 ([335](https://github.com/abadikaapp/abadika/pull/335)).
