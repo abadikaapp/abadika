@@ -2292,7 +2292,7 @@ fn wp45_vault_forgotten_and_private_never_leak_on_either_tier() {
         pkce_s256, AuthorizeRequest, ClientClass, ClientMode, ConsentOutcome, GatewayHost, Limits,
         ManualClock, OAuthCore, TokenRequest,
     };
-    use abadika_security::crypto_vault::CryptoVault;
+    use abadika_security::vault::CryptoVault;
     use sha2::{Digest, Sha256};
     use std::sync::Arc;
     use zeroize::Zeroizing;
@@ -2534,4 +2534,261 @@ fn wp45_vault_forgotten_and_private_never_leak_on_either_tier() {
             );
         }
     }
+}
+
+#[test]
+fn wp45_p1_split_secret_across_chunk_boundary() {
+    use abadika_integration::oauth::{
+        pkce_s256, AuthorizeRequest, ClientClass, ClientMode, ConsentOutcome, GatewayHost, Limits,
+        ManualClock, OAuthCore, TokenRequest,
+    };
+    use std::sync::Arc;
+    use zeroize::Zeroizing;
+
+    let h = EvalHarness::new();
+    let tail = "AbCdEfGhIjKlMnOpQrStUvWxYz012345";
+    let fake_key = format!("sk-proj-{tail}");
+    let pad: String = "log line ".repeat(500).chars().take(4096 - 8).collect();
+    let split_key_msg = format!("{pad}{fake_key} end of log");
+    let pem_tail = "MIIEvQIBADANBgkqhkiG9w0BAQEFAASCBKcwggSjAgEAAoIBAQ";
+    let pem_pad: String = "pem note ".repeat(500).chars().take(4096 - 10).collect();
+    let split_pem_msg = format!(
+        "{pem_pad}-----BEGIN PRIVATE KEY-----\n{pem_tail}\n-----END PRIVATE KEY----- after"
+    );
+
+    let key_id = "50000000-0000-4000-8000-000000000001";
+    let pem_id = "50000000-0000-4000-8000-000000000002";
+    for (id, title, ts, text) in [
+        (
+            key_id,
+            "Split Key Chunk Edge",
+            "2026-12-30T10:00:00Z",
+            split_key_msg,
+        ),
+        (
+            pem_id,
+            "Split Pem Chunk Edge",
+            "2026-12-30T11:00:00Z",
+            split_pem_msg,
+        ),
+    ] {
+        h.archive
+            .save(Capture {
+                schema_version: 1,
+                provider: "claude".into(),
+                conversation_id: id.into(),
+                source_url: format!("https://claude.ai/chat/{id}"),
+                title: title.into(),
+                conversation_created_at: Some(ts.into()),
+                conversation_updated_at: Some(ts.into()),
+                captured_at: ts.into(),
+                capture_method: "manual-dom".into(),
+                completeness: "partial".into(),
+                warnings: vec![],
+                messages: vec![Message {
+                    id: format!("msg-{id}-0"),
+                    role: "user".into(),
+                    text,
+                    format: "plain".into(),
+                    authored_at: Some(ts.into()),
+                    model: None,
+                    attachments: vec![],
+                }],
+            })
+            .unwrap();
+    }
+    h.index.sync(&h.archive, &h.state).unwrap();
+
+    let owner = ClientAuthority::new(&h.state, &h.security);
+    let oauth = OAuthCore::new(
+        GatewayHost::parse("machine.example-tailnet.ts.net").unwrap(),
+        Arc::new(ManualClock::default()),
+        Limits::default(),
+    );
+    let reg = oauth
+        .register_client(
+            &h.state,
+            &h.security,
+            "Claude Web",
+            ClientClass::Claude,
+            ClientMode::Confidential,
+        )
+        .unwrap();
+    owner.confirm_web_sharing(&reg.record.id, &[], &[]).unwrap();
+    let verifier = "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk";
+    let cb = "https://claude.ai/api/mcp/auth_callback";
+    let handle = oauth
+        .authorize(
+            &h.state,
+            &h.security,
+            &AuthorizeRequest {
+                response_type: Some("code".into()),
+                client_id: Some(reg.client_id().into()),
+                redirect_uri: Some(cb.into()),
+                code_challenge: pkce_s256(verifier),
+                code_challenge_method: Some("S256".into()),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+    oauth.approve(&h.state, &h.security, &handle.id).unwrap();
+    let ConsentOutcome::Redirect(url) = handle.outcome.borrow().clone() else {
+        panic!("expected redirect");
+    };
+    let code = url
+        .split("code=")
+        .nth(1)
+        .unwrap()
+        .split('&')
+        .next()
+        .unwrap();
+    let tokens = oauth
+        .token(
+            &h.state,
+            &h.security,
+            &TokenRequest {
+                grant_type: Some("authorization_code".into()),
+                code: Some(Zeroizing::new(code.into())),
+                redirect_uri: Some(cb.into()),
+                code_verifier: Some(Zeroizing::new(verifier.into())),
+                refresh_token: None,
+                resource: None,
+                client_id: Some(reg.client_id().into()),
+                client_secret: reg.client_secret().map(|s| Zeroizing::new(s.into())),
+                basic: None,
+            },
+        )
+        .unwrap();
+    let access = tokens.access_token().to_owned();
+    let auth = oauth.authenticator(&h.security);
+    let core = IntegrationCore::new(&h.archive, &h.index, &h.security);
+
+    let start = mcp::dispatch(
+        &core,
+        &h.state,
+        Tier::Cloud(&auth),
+        &access,
+        json!({"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"context_start","arguments":{"recent_limit":20}}}),
+        mcp::CLAUDE_LEGACY,
+        None,
+        None,
+    );
+    let start_text = start.body.unwrap()["result"]["content"][0]["text"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    assert!(
+        !start_text.contains(&tail[..8]),
+        "split API key leaked in context_start: {start_text}"
+    );
+    assert!(
+        !start_text.contains(&pem_tail[..12]),
+        "split PEM key leaked in context_start: {start_text}"
+    );
+    assert!(
+        start_text.contains("log line"),
+        "expected start of message, not tail chunk: {start_text}"
+    );
+
+    for q in ["Split Key Chunk Edge", "Split Pem Chunk Edge"] {
+        let reply = mcp::dispatch(
+            &core,
+            &h.state,
+            Tier::Cloud(&auth),
+            &access,
+            json!({"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"context_query","arguments":{"question":q}}}),
+            mcp::CLAUDE_LEGACY,
+            None,
+            None,
+        );
+        let text = reply.body.unwrap()["result"]["content"][0]["text"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+        assert!(
+            !text.contains(&tail[..8]),
+            "split API key leaked in context_query({q}): {text}"
+        );
+        assert!(
+            !text.contains(&pem_tail[..12]),
+            "split PEM key leaked in context_query({q}): {text}"
+        );
+    }
+}
+
+#[test]
+fn wp45_p1_context_start_keeps_notes_topics_and_15_chats() {
+    let h = EvalHarness::new();
+    for n in [15usize, 18, 20] {
+        let (t, j) = h.call_local("context_start", json!({"recent_limit": n}));
+        let tokens = est_tokens(&t);
+        let notes = j["counts"]["notes"].as_u64().unwrap();
+        let topics = j["counts"]["topics"].as_u64().unwrap();
+        let chats = j["counts"]["recent_chats"].as_u64().unwrap();
+        println!(
+            "REV_S limit={n} tokens={tokens} counts={} truncated={}",
+            j["counts"], j["truncated"]
+        );
+        assert!(tokens <= 1500, "limit={n}: tokens {tokens} > 1500");
+        assert!(notes >= 3, "limit={n}: expected >= 3 notes, got {notes}");
+        assert!(topics >= 4 && topics <= 10, "limit={n}: topics={topics}");
+        assert!(
+            chats >= 15,
+            "limit={n}: expected >= 15 recent chats, got {chats}"
+        );
+    }
+}
+
+#[test]
+fn rev45_start_and_heldout() {
+    let h = EvalHarness::new();
+    let qs: &[(&str, &str)] = &[
+        ("How cold is the retard for the country loaf?", "4 degrees"),
+        (
+            "What is the minimum flour order from the mill?",
+            "250 kilogram",
+        ),
+        (
+            "Should the bakery sell focaccia in the afternoon?",
+            "focaccia slots",
+        ),
+        ("How many nights do we stay in the Kyoto hotel?", "5 malam"),
+        ("Where could we reserve a kaiseki dinner in Kyoto?", "Gion"),
+        (
+            "Which meter do we buy for the balcony planters?",
+            "digital moisture meter",
+        ),
+        (
+            "Berapa persen pembayaran klien yang disisihkan untuk dana darurat?",
+            "20 persen",
+        ),
+        ("Tagihan listrik bulanan dipindahkan ke mana?", "autodebet"),
+        (
+            "Berapa perusahaan asuransi rumah yang dimintai penawaran?",
+            "dua perusahaan",
+        ),
+        ("Kapan tiket kereta ke Kyoto dipesan?", "tiga minggu"),
+        (
+            "What grind setting worked for the Ethiopian coffee?",
+            "15.5",
+        ),
+        ("Balm ratio for the maple cutting board?", "4 to 1"),
+    ];
+    let mut ok = 0usize;
+    let mut tokens = 0usize;
+    for (q, want) in qs {
+        let (t, j) = h.call_local("context_query", json!({"question": q}));
+        tokens += est_tokens(&t);
+        let hit = t.to_ascii_lowercase().contains(&want.to_ascii_lowercase());
+        ok += hit as usize;
+        println!(
+            "REV_Q ok={hit} raw={} notes={} hits={} tok={} :: {q}",
+            j["used_raw_fallback"],
+            j["counts"]["notes"],
+            j["counts"]["raw_hits"],
+            est_tokens(&t)
+        );
+    }
+    println!("REV_TOTAL {ok}/{} tokens={tokens}", qs.len());
+    assert_eq!(ok, qs.len(), "held-out questions missed: {ok}/{}", qs.len());
 }

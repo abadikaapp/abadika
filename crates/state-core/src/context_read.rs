@@ -1,17 +1,14 @@
 //! WP45: read-only curated context queries for `context_start` and `context_query`.
 //!
 //! Zero schema changes (only WP48 may raise `state-core`'s schema version).
-//! Every count, topic list, node list, replacement reference, and truncation
-//! flag is computed strictly AFTER filtering out redacted/forgotten sources and
-//! sources outside the caller's `SourceScope`.
-use crate::curated::{
-    load_node_aliases, load_node_all_evidence, load_node_rev_evidence, CuratedNodeKind,
-    CuratedNodeStatus,
-};
-use crate::source_redaction::source_is_redacted;
+//! Uses bulk queries (no N+1 per node) so 500+ notes across 20+ topics load in
+//! a few milliseconds. Every count, topic list, node list, replacement
+//! reference, and truncation flag is computed strictly AFTER filtering out
+//! redacted/forgotten sources and sources outside the caller's `SourceScope`.
+use crate::curated::{CuratedNodeKind, CuratedNodeStatus};
 use crate::topics::{resolve_topic_by_id_or_slug, AssertionSource, Topic};
 use crate::{Result, SourceScope, StateError, StateStore};
-use rusqlite::{params, Connection, OptionalExtension};
+use rusqlite::Connection;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
@@ -70,12 +67,13 @@ pub struct CuratedContextSearch {
     pub notes: Vec<ContextNoteView>,
     pub notes_truncated: bool,
     pub matched_topics: Vec<ContextTopicSummary>,
-    /// True when curated active notes appear to directly answer the question,
-    /// so callers may omit raw chat fallback hits.
+    /// True ONLY when a single visible active note contains ALL content words
+    /// of the question (whole-word match, excluding the topic's name).
+    /// Otherwise callers must also search raw chats and mark those hits.
     pub strong_match: bool,
 }
 
-struct RawNodeRow {
+struct BulkNode {
     id: String,
     canonical_key: String,
     kind: CuratedNodeKind,
@@ -91,294 +89,329 @@ struct RawNodeRow {
     current_rev_sources: Vec<String>,
     all_sources: Vec<String>,
     evidence_quote: Option<String>,
+    visible: bool,
 }
 
-fn sources_visible(db: &Connection, sources: &[String], scope: SourceScope<'_>) -> Result<bool> {
-    for source in sources {
-        if !scope.permits(source) || source_is_redacted(db, source)? {
-            return Ok(false);
-        }
-    }
-    Ok(true)
+struct BulkGraph {
+    redacted: HashSet<String>,
+    topic_sources: HashMap<String, Vec<String>>,
+    nodes: HashMap<String, BulkNode>,
+    topic_node_ids: HashMap<String, Vec<String>>,
+    /// from_node_id -> visible `supersedes` target node IDs.
+    edge_supersedes: HashMap<String, Vec<String>>,
 }
 
-fn load_visible_topic_sources(
-    db: &Connection,
-    topic_id: &str,
-    scope: SourceScope<'_>,
-) -> Result<Vec<String>> {
-    let mut stmt = db.prepare(
-        "SELECT tm.source_ref
-         FROM topic_memberships tm
-         JOIN topics t ON t.id = tm.topic_id
-         WHERE tm.topic_id = ?1
-           AND t.lifecycle = 'active'
-           AND tm.member_kind = 'source'
-           AND tm.status = 'active'
-           AND tm.source_ref IS NOT NULL
-         ORDER BY tm.source_ref",
-    )?;
-    let candidates = stmt
-        .query_map([topic_id], |r| r.get::<_, String>(0))?
-        .collect::<std::result::Result<Vec<_>, _>>()?;
-    let mut visible = Vec::with_capacity(candidates.len());
-    for sid in candidates {
-        if scope.permits(&sid) && !source_is_redacted(db, &sid)? {
-            visible.push(sid);
-        }
-    }
-    Ok(visible)
-}
-
-fn load_visible_nodes_for_topic(
-    db: &Connection,
-    topic_id: &str,
-    scope: SourceScope<'_>,
-) -> Result<Vec<RawNodeRow>> {
-    let mut stmt = db.prepare(
-        "SELECT id, topic_id, canonical_key, kind, current_rev, title, summary, body,
-                status, supersedes_node_id, asserted_by, updated_at_ms
-         FROM curated_nodes
-         WHERE topic_id = ?1
-         ORDER BY updated_at_ms DESC, canonical_key ASC",
-    )?;
-    let rows = stmt
-        .query_map([topic_id], |r| {
-            Ok((
-                r.get::<_, String>(0)?,
-                r.get::<_, String>(1)?,
-                r.get::<_, String>(2)?,
-                r.get::<_, String>(3)?,
-                r.get::<_, i64>(4)?,
-                r.get::<_, String>(5)?,
-                r.get::<_, String>(6)?,
-                r.get::<_, Option<String>>(7)?,
-                r.get::<_, String>(8)?,
-                r.get::<_, Option<String>>(9)?,
-                r.get::<_, String>(10)?,
-                r.get::<_, i64>(11)?,
-            ))
-        })?
-        .collect::<std::result::Result<Vec<_>, _>>()?;
-    drop(stmt);
-
-    let mut out = Vec::new();
-    for row in rows {
-        let id = row.0;
-        let current_rev = row.4;
-        let all_evidence = load_node_all_evidence(db, &id)?;
-        let all_sources: Vec<String> = all_evidence
-            .into_iter()
-            .map(|(_, span)| span.src)
-            .collect::<BTreeSet<String>>()
-            .into_iter()
-            .collect();
-        if all_sources.is_empty() || !sources_visible(db, &all_sources, scope)? {
-            continue;
-        }
-        let rev_evidence = load_node_rev_evidence(db, &id, current_rev)?;
-        let evidence_quote = rev_evidence.iter().find_map(|s| s.quote.clone());
-        let current_rev_sources: Vec<String> = rev_evidence
-            .into_iter()
-            .map(|span| span.src)
-            .collect::<BTreeSet<String>>()
-            .into_iter()
-            .collect();
-        let aliases = load_node_aliases(db, &id)?;
-        out.push(RawNodeRow {
-            id,
-            canonical_key: row.2,
-            kind: CuratedNodeKind::parse(&row.3).map_err(|_| StateError::Corrupt)?,
-            current_rev,
-            title: row.5,
-            summary: row.6,
-            body: row.7,
-            status: CuratedNodeStatus::parse(&row.8)?,
-            supersedes_node_id: row.9,
-            asserted_by: AssertionSource::parse(&row.10)?,
-            updated_at_ms: row.11,
-            aliases,
-            current_rev_sources,
-            all_sources,
-            evidence_quote,
-        });
-    }
-    Ok(out)
-}
-
-fn load_supersedes_edges(
-    db: &Connection,
-    topic_id: &str,
-    visible_node_ids: &HashSet<String>,
-    scope: SourceScope<'_>,
-) -> Result<HashMap<String, Vec<String>>> {
-    let mut stmt = db.prepare(
-        "SELECT id, from_node_id, to_node_id
-         FROM curated_edges
-         WHERE topic_id = ?1 AND rel = 'supersedes' AND status = 'active'",
-    )?;
-    let rows = stmt
-        .query_map([topic_id], |r| {
-            Ok((
-                r.get::<_, String>(0)?,
-                r.get::<_, String>(1)?,
-                r.get::<_, String>(2)?,
-            ))
-        })?
-        .collect::<std::result::Result<Vec<_>, _>>()?;
-    drop(stmt);
-
-    let mut map: HashMap<String, Vec<String>> = HashMap::new();
-    for (edge_id, from_id, to_id) in rows {
-        if !visible_node_ids.contains(&from_id) || !visible_node_ids.contains(&to_id) {
-            continue;
-        }
-        let sources: Vec<String> = crate::curated::load_edge_evidence(db, &edge_id)?
-            .into_iter()
-            .map(|s| s.src)
-            .collect();
-        if sources.is_empty() || !sources_visible(db, &sources, scope)? {
-            continue;
-        }
-        map.entry(from_id).or_default().push(to_id);
-    }
-    Ok(map)
-}
-
-fn build_topic_summary(
-    topic: &Topic,
-    visible_sources: &[String],
-    visible_nodes: &[RawNodeRow],
-) -> ContextTopicSummary {
-    let mut covered_set: BTreeSet<&str> = BTreeSet::new();
-    let mut active_nodes = 0usize;
-    for node in visible_nodes {
-        if node.status != CuratedNodeStatus::Retired {
-            for sid in &node.all_sources {
-                covered_set.insert(sid.as_str());
-            }
-        }
-        if node.status == CuratedNodeStatus::Active {
-            active_nodes += 1;
-        }
-    }
-    let total_sources = visible_sources.len();
-    let covered_sources = visible_sources
-        .iter()
-        .filter(|sid| covered_set.contains(sid.as_str()))
-        .count();
-    let coverage_ratio = if total_sources > 0 {
-        ((covered_sources as f64 / total_sources as f64) * 100.0).round() / 100.0
-    } else {
-        0.0
-    };
-    ContextTopicSummary {
-        topic_id: topic.id.clone(),
-        topic_slug: topic.slug.clone(),
-        topic_title: topic.name.clone(),
-        total_sources,
-        covered_sources,
-        active_nodes,
-        coverage_ratio,
-    }
-}
-
-fn load_replaced_refs(
-    db: &Connection,
-    node: &RawNodeRow,
-    nodes_by_id: &HashMap<&str, &RawNodeRow>,
-    edge_supersedes: &HashMap<String, Vec<String>>,
-    scope: SourceScope<'_>,
-) -> Result<Vec<ContextReplacedRef>> {
-    let mut seen: BTreeSet<String> = BTreeSet::new();
-    let mut target_ids: Vec<String> = Vec::new();
-    if let Some(old_id) = &node.supersedes_node_id {
-        if seen.insert(old_id.clone()) {
-            target_ids.push(old_id.clone());
-        }
-    }
-    if let Some(list) = edge_supersedes.get(&node.id) {
-        for old_id in list {
-            if seen.insert(old_id.clone()) {
-                target_ids.push(old_id.clone());
-            }
-        }
-    }
-    let mut refs = Vec::new();
-    for old_id in target_ids {
-        if let Some(old) = nodes_by_id.get(old_id.as_str()) {
-            refs.push(ContextReplacedRef {
-                node_id: old.id.clone(),
-                canonical_key: old.canonical_key.clone(),
-                title: old.title.clone(),
-                summary: old.summary.clone(),
-                status: old.status,
-            });
-            continue;
-        }
-        // Cross-topic superseded node: check its visibility strictly before emitting.
-        let cross: Option<(String, String, String, String, String)> = db
-            .query_row(
-                "SELECT id, canonical_key, title, summary, status FROM curated_nodes WHERE id = ?1",
-                params![old_id],
-                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)),
-            )
-            .optional()?;
-        if let Some((cid, ckey, ctitle, csummary, cstatus)) = cross {
-            let all_sources: Vec<String> = load_node_all_evidence(db, &cid)?
-                .into_iter()
-                .map(|(_, s)| s.src)
-                .collect::<BTreeSet<_>>()
+impl BulkGraph {
+    fn load(db: &Connection, scope: SourceScope<'_>, only_topic_id: Option<&str>) -> Result<Self> {
+        // 1. All redacted source IDs via existing validated tombstone helper (fail closed).
+        let redacted: HashSet<String> =
+            crate::source_redaction::redacted_source_ids_connection(db)?
                 .into_iter()
                 .collect();
-            if !all_sources.is_empty() && sources_visible(db, &all_sources, scope)? {
-                refs.push(ContextReplacedRef {
-                    node_id: cid,
-                    canonical_key: ckey,
-                    title: ctitle,
-                    summary: csummary,
-                    status: CuratedNodeStatus::parse(&cstatus)?,
-                });
+
+        let is_visible_src = |sid: &str| scope.permits(sid) && !redacted.contains(sid);
+
+        // 2. Active topic source memberships (one query).
+        let mut topic_sources: HashMap<String, Vec<String>> = HashMap::new();
+        {
+            let mut stmt = db.prepare(
+                "SELECT tm.topic_id, tm.source_ref
+                 FROM topic_memberships tm
+                 JOIN topics t ON t.id = tm.topic_id
+                 WHERE t.lifecycle = 'active'
+                   AND tm.member_kind = 'source'
+                   AND tm.status = 'active'
+                   AND tm.source_ref IS NOT NULL
+                 ORDER BY tm.source_ref",
+            )?;
+            let rows =
+                stmt.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))?;
+            for row in rows {
+                let (tid, sid) = row?;
+                if only_topic_id.is_some_and(|only| only != tid) {
+                    continue;
+                }
+                if is_visible_src(&sid) {
+                    topic_sources.entry(tid).or_default().push(sid);
+                }
             }
         }
+
+        // 3. All curated nodes (one query; we keep all so cross-topic
+        // `replaces` references can be checked cleanly in memory!).
+        let mut nodes: HashMap<String, BulkNode> = HashMap::new();
+        let mut topic_node_ids: HashMap<String, Vec<String>> = HashMap::new();
+        {
+            let mut stmt = db.prepare(
+                "SELECT id, topic_id, canonical_key, kind, current_rev, title, summary, body,
+                        status, supersedes_node_id, asserted_by, updated_at_ms
+                 FROM curated_nodes
+                 ORDER BY updated_at_ms DESC, canonical_key ASC",
+            )?;
+            let rows = stmt.query_map([], |r| {
+                Ok((
+                    r.get::<_, String>(0)?,
+                    r.get::<_, String>(1)?,
+                    r.get::<_, String>(2)?,
+                    r.get::<_, String>(3)?,
+                    r.get::<_, i64>(4)?,
+                    r.get::<_, String>(5)?,
+                    r.get::<_, String>(6)?,
+                    r.get::<_, Option<String>>(7)?,
+                    r.get::<_, String>(8)?,
+                    r.get::<_, Option<String>>(9)?,
+                    r.get::<_, String>(10)?,
+                    r.get::<_, i64>(11)?,
+                ))
+            })?;
+            for row in rows {
+                let row = row?;
+                let id = row.0;
+                let tid = row.1;
+                topic_node_ids
+                    .entry(tid.clone())
+                    .or_default()
+                    .push(id.clone());
+                nodes.insert(
+                    id.clone(),
+                    BulkNode {
+                        id,
+                        canonical_key: row.2,
+                        kind: CuratedNodeKind::parse(&row.3).map_err(|_| StateError::Corrupt)?,
+                        current_rev: row.4,
+                        title: row.5,
+                        summary: row.6,
+                        body: row.7,
+                        status: CuratedNodeStatus::parse(&row.8)?,
+                        supersedes_node_id: row.9,
+                        asserted_by: AssertionSource::parse(&row.10)?,
+                        updated_at_ms: row.11,
+                        aliases: Vec::new(),
+                        current_rev_sources: Vec::new(),
+                        all_sources: Vec::new(),
+                        evidence_quote: None,
+                        visible: false,
+                    },
+                );
+            }
+        }
+
+        // 4. All node evidence spans (one query).
+        {
+            let mut stmt = db.prepare(
+                "SELECT node_id, rev, ordinal, source_ref, quote
+                 FROM curated_node_evidence_spans
+                 ORDER BY node_id, rev, ordinal",
+            )?;
+            let rows = stmt.query_map([], |r| {
+                Ok((
+                    r.get::<_, String>(0)?,
+                    r.get::<_, i64>(1)?,
+                    r.get::<_, String>(3)?,
+                    r.get::<_, Option<String>>(4)?,
+                ))
+            })?;
+            for row in rows {
+                let (node_id, rev, src, quote) = row?;
+                if let Some(node) = nodes.get_mut(&node_id) {
+                    node.all_sources.push(src.clone());
+                    if rev == node.current_rev {
+                        node.current_rev_sources.push(src);
+                        if node.evidence_quote.is_none() {
+                            node.evidence_quote = quote;
+                        }
+                    }
+                }
+            }
+        }
+
+        // Finalize deduplicated sources & visibility flag per node.
+        for node in nodes.values_mut() {
+            node.all_sources.sort();
+            node.all_sources.dedup();
+            node.current_rev_sources.sort();
+            node.current_rev_sources.dedup();
+            node.visible =
+                !node.all_sources.is_empty() && node.all_sources.iter().all(|s| is_visible_src(s));
+        }
+
+        // 5. All node aliases (one query).
+        {
+            let mut stmt =
+                db.prepare("SELECT node_id, alias FROM curated_node_aliases ORDER BY alias")?;
+            let rows =
+                stmt.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))?;
+            for row in rows {
+                let (nid, alias) = row?;
+                if let Some(node) = nodes.get_mut(&nid) {
+                    node.aliases.push(alias);
+                }
+            }
+        }
+
+        // 6. Active `supersedes` edges and their evidence (one query).
+        let mut edge_supersedes: HashMap<String, Vec<String>> = HashMap::new();
+        {
+            let mut edge_sources: HashMap<String, Vec<String>> = HashMap::new();
+            let mut stmt = db.prepare(
+                "SELECT es.edge_id, es.source_ref
+                 FROM curated_edge_evidence_spans es
+                 JOIN curated_edges e ON e.id = es.edge_id
+                 WHERE e.rel = 'supersedes' AND e.status = 'active'",
+            )?;
+            let rows =
+                stmt.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))?;
+            for row in rows {
+                let (eid, src) = row?;
+                edge_sources.entry(eid).or_default().push(src);
+            }
+            drop(stmt);
+
+            let mut stmt = db.prepare(
+                "SELECT id, from_node_id, to_node_id
+                 FROM curated_edges
+                 WHERE rel = 'supersedes' AND status = 'active'",
+            )?;
+            let rows = stmt.query_map([], |r| {
+                Ok((
+                    r.get::<_, String>(0)?,
+                    r.get::<_, String>(1)?,
+                    r.get::<_, String>(2)?,
+                ))
+            })?;
+            for row in rows {
+                let (eid, from_id, to_id) = row?;
+                let from_ok = nodes.get(&from_id).is_some_and(|n| n.visible);
+                let to_ok = nodes.get(&to_id).is_some_and(|n| n.visible);
+                let ev_ok = edge_sources
+                    .get(&eid)
+                    .is_some_and(|list| !list.is_empty() && list.iter().all(|s| is_visible_src(s)));
+                if from_ok && to_ok && ev_ok {
+                    edge_supersedes.entry(from_id).or_default().push(to_id);
+                }
+            }
+        }
+
+        Ok(Self {
+            redacted,
+            topic_sources,
+            nodes,
+            topic_node_ids,
+            edge_supersedes,
+        })
     }
-    Ok(refs)
+
+    fn replaced_refs(&self, node: &BulkNode) -> Vec<ContextReplacedRef> {
+        let mut seen = BTreeSet::new();
+        let mut out = Vec::new();
+        let mut push_id = |old_id: &str| {
+            if !seen.insert(old_id.to_owned()) {
+                return;
+            }
+            if let Some(old) = self.nodes.get(old_id) {
+                if old.visible {
+                    out.push(ContextReplacedRef {
+                        node_id: old.id.clone(),
+                        canonical_key: old.canonical_key.clone(),
+                        title: old.title.clone(),
+                        summary: old.summary.clone(),
+                        status: old.status,
+                    });
+                }
+            }
+        };
+        if let Some(old_id) = &node.supersedes_node_id {
+            push_id(old_id);
+        }
+        if let Some(list) = self.edge_supersedes.get(&node.id) {
+            for old_id in list {
+                push_id(old_id);
+            }
+        }
+        out
+    }
+
+    fn topic_summary(&self, topic: &Topic) -> Option<ContextTopicSummary> {
+        let visible_sources = self
+            .topic_sources
+            .get(&topic.id)
+            .map(Vec::as_slice)
+            .unwrap_or(&[]);
+        let ids = self
+            .topic_node_ids
+            .get(&topic.id)
+            .map(Vec::as_slice)
+            .unwrap_or(&[]);
+        let mut covered_set: BTreeSet<&str> = BTreeSet::new();
+        let mut active_nodes = 0usize;
+        for id in ids {
+            let Some(node) = self.nodes.get(id) else {
+                continue;
+            };
+            if !node.visible {
+                continue;
+            }
+            if node.status != CuratedNodeStatus::Retired {
+                for sid in &node.all_sources {
+                    if !self.redacted.contains(sid) {
+                        covered_set.insert(sid.as_str());
+                    }
+                }
+            }
+            if node.status == CuratedNodeStatus::Active {
+                active_nodes += 1;
+            }
+        }
+        if visible_sources.is_empty() && active_nodes == 0 {
+            return None;
+        }
+        let total_sources = visible_sources.len();
+        let covered_sources = visible_sources
+            .iter()
+            .filter(|sid| covered_set.contains(sid.as_str()))
+            .count();
+        let coverage_ratio = if total_sources > 0 {
+            ((covered_sources as f64 / total_sources as f64) * 100.0).round() / 100.0
+        } else {
+            0.0
+        };
+        Some(ContextTopicSummary {
+            topic_id: topic.id.clone(),
+            topic_slug: topic.slug.clone(),
+            topic_title: topic.name.clone(),
+            total_sources,
+            covered_sources,
+            active_nodes,
+            coverage_ratio,
+        })
+    }
+
+    fn note_view(&self, topic: &Topic, node: &BulkNode) -> ContextNoteView {
+        ContextNoteView {
+            node_id: node.id.clone(),
+            canonical_key: node.canonical_key.clone(),
+            topic_id: topic.id.clone(),
+            topic_slug: topic.slug.clone(),
+            topic_title: topic.name.clone(),
+            kind: node.kind,
+            title: node.title.clone(),
+            summary: node.summary.clone(),
+            status: node.status,
+            rev: node.current_rev,
+            asserted_by: node.asserted_by,
+            source_ids: node.current_rev_sources.clone(),
+            updated_at_ms: node.updated_at_ms,
+            replaces: self.replaced_refs(node),
+            evidence_quote: node.evidence_quote.clone(),
+        }
+    }
 }
 
-fn to_note_view(
-    db: &Connection,
-    topic: &Topic,
-    node: &RawNodeRow,
-    nodes_by_id: &HashMap<&str, &RawNodeRow>,
-    edge_supersedes: &HashMap<String, Vec<String>>,
-    scope: SourceScope<'_>,
-) -> Result<ContextNoteView> {
-    let replaces = load_replaced_refs(db, node, nodes_by_id, edge_supersedes, scope)?;
-    Ok(ContextNoteView {
-        node_id: node.id.clone(),
-        canonical_key: node.canonical_key.clone(),
-        topic_id: topic.id.clone(),
-        topic_slug: topic.slug.clone(),
-        topic_title: topic.name.clone(),
-        kind: node.kind,
-        title: node.title.clone(),
-        summary: node.summary.clone(),
-        status: node.status,
-        rev: node.current_rev,
-        asserted_by: node.asserted_by,
-        source_ids: node.current_rev_sources.clone(),
-        updated_at_ms: node.updated_at_ms,
-        replaces,
-        evidence_quote: node.evidence_quote.clone(),
-    })
-}
-
-/// Generic EN + ID stop words removed when tokenizing natural-language queries
-/// for deterministic lexical matching.
+/// Generic EN + ID function/stop words only (no domain or test-question nouns).
 fn is_stop_word(word: &str) -> bool {
     matches!(
         word,
-        // English
+        // English function words
         "the" | "and" | "for" | "are" | "but" | "not" | "you" | "all" | "can" | "had"
         | "her" | "was" | "one" | "our" | "out" | "has" | "have" | "been" | "were"
         | "they" | "this" | "that" | "with" | "from" | "what" | "when" | "where" | "which"
@@ -386,32 +419,27 @@ fn is_stop_word(word: &str) -> bool {
         | "should" | "could" | "about" | "into" | "onto" | "upon" | "during" | "after"
         | "before" | "between" | "now" | "then" | "than" | "also" | "just" | "very"
         | "more" | "most" | "some" | "any" | "each" | "many" | "much" | "like" | "make"
-        | "use" | "using" | "used" | "work" | "worked" | "felt" | "best" | "big" | "often"
-        | "long" | "continue" | "discussed" | "discuss" | "pick" | "chat" | "notes"
-        | "conversation" | "remember" | "said" | "know" | "need" | "want"
-        // Indonesian
+        | "use" | "using" | "used" | "is" | "in" | "on" | "at" | "to" | "of" | "by"
+        | "we" | "do" | "it" | "my" | "be" | "an" | "as" | "or"
+        // Indonesian function words
         | "dan" | "yang" | "untuk" | "dari" | "ini" | "itu" | "dengan" | "pada" | "adalah"
         | "atau" | "juga" | "akan" | "bisa" | "ada" | "tidak" | "bukan" | "sudah" | "belum"
         | "kita" | "kami" | "saya" | "aku" | "kamu" | "anda" | "mereka" | "dia" | "nya"
         | "apa" | "berapa" | "kapan" | "siapa" | "mana" | "dimana" | "bagaimana" | "mengapa"
-        | "kenapa" | "sekarang" | "kemarin" | "tadi" | "lalu" | "nanti" | "saat" | "ketika"
-        | "setiap" | "supaya" | "agar" | "karena" | "kalau" | "jika" | "harus" | "perlu"
-        | "mau" | "ingin" | "lagi" | "saja" | "dulu" | "lebih" | "kurang" | "paling"
-        | "lanjut" | "lanjutkan" | "teruskan" | "obrolan" | "pembahasan" | "soal" | "tentang"
-        | "hari" | "jam" | "tanggal" | "jenis" | "area" | "cara" | "bagian" | "minimal"
+        | "kenapa" | "sekarang" | "saat" | "ketika" | "setiap" | "supaya" | "agar" | "karena"
+        | "kalau" | "jika" | "harus" | "perlu" | "mau" | "ingin" | "lagi" | "saja" | "dulu"
+        | "lebih" | "kurang" | "paling" | "di" | "ke" | "soal" | "tentang" | "lanjutkan"
+        | "continue"
     )
 }
 
-/// Extract deterministic, deduplicated content terms from a natural-language
-/// question (EN or ID), preserving numbers and short technical tokens >= 2 chars.
+/// Extract deterministic, deduplicated whole-word content terms from text.
 pub fn extract_query_terms(text: &str) -> Vec<String> {
     let mut seen: BTreeSet<String> = BTreeSet::new();
     let mut terms = Vec::new();
-    for raw in text.split(|c: char| !c.is_alphanumeric() && c != '.' && c != '-') {
-        let trimmed = raw.trim_matches(|c: char| c == '.' || c == '-');
-        let lower = trimmed.to_ascii_lowercase();
-        let len = lower.chars().count();
-        if len < 2 || is_stop_word(&lower) {
+    for raw in text.split(|c: char| !c.is_alphanumeric()) {
+        let lower = raw.to_ascii_lowercase();
+        if lower.chars().count() < 2 || is_stop_word(&lower) {
             continue;
         }
         if seen.insert(lower.clone()) {
@@ -419,6 +447,14 @@ pub fn extract_query_terms(text: &str) -> Vec<String> {
         }
     }
     terms
+}
+
+/// Tokenize text into a set of lowercased whole alphanumeric words.
+fn word_set(text: &str) -> HashSet<String> {
+    text.split(|c: char| !c.is_alphanumeric())
+        .filter(|w| !w.is_empty())
+        .map(|w| w.to_ascii_lowercase())
+        .collect()
 }
 
 impl StateStore {
@@ -432,41 +468,31 @@ impl StateStore {
     ) -> Result<ActiveContextSnapshot> {
         let all_topics = self.list_topics(None, false, crate::topics::MAX_TOPICS_PAGE)?;
         let db = self.read_connection()?;
+        let graph = BulkGraph::load(&db, scope, None)?;
 
-        let mut visible_topics: Vec<(ContextTopicSummary, usize)> = Vec::new();
+        let mut visible_topics: Vec<(ContextTopicSummary, i64)> = Vec::new();
         let mut all_active_notes: Vec<(i64, ContextNoteView)> = Vec::new();
 
         for topic in &all_topics {
-            let visible_sources = load_visible_topic_sources(&db, &topic.id, scope)?;
-            let visible_nodes = load_visible_nodes_for_topic(&db, &topic.id, scope)?;
-            if visible_sources.is_empty()
-                && !visible_nodes
-                    .iter()
-                    .any(|n| n.status == CuratedNodeStatus::Active)
-            {
+            let Some(summary) = graph.topic_summary(topic) else {
                 continue;
+            };
+            let mut latest_update = 0i64;
+            if let Some(ids) = graph.topic_node_ids.get(&topic.id) {
+                for id in ids {
+                    let Some(node) = graph.nodes.get(id) else {
+                        continue;
+                    };
+                    if !node.visible || node.status != CuratedNodeStatus::Active {
+                        continue;
+                    }
+                    if node.updated_at_ms > latest_update {
+                        latest_update = node.updated_at_ms;
+                    }
+                    all_active_notes.push((node.updated_at_ms, graph.note_view(topic, node)));
+                }
             }
-            let summary = build_topic_summary(topic, &visible_sources, &visible_nodes);
-            let latest_update = visible_nodes
-                .iter()
-                .filter(|n| n.status == CuratedNodeStatus::Active)
-                .map(|n| n.updated_at_ms)
-                .max()
-                .unwrap_or(0);
-            visible_topics.push((summary, latest_update as usize));
-
-            let visible_ids: HashSet<String> = visible_nodes.iter().map(|n| n.id.clone()).collect();
-            let nodes_by_id: HashMap<&str, &RawNodeRow> =
-                visible_nodes.iter().map(|n| (n.id.as_str(), n)).collect();
-            let edge_supersedes = load_supersedes_edges(&db, &topic.id, &visible_ids, scope)?;
-
-            for node in visible_nodes
-                .iter()
-                .filter(|n| n.status == CuratedNodeStatus::Active)
-            {
-                let view = to_note_view(&db, topic, node, &nodes_by_id, &edge_supersedes, scope)?;
-                all_active_notes.push((node.updated_at_ms, view));
-            }
+            visible_topics.push((summary, latest_update));
         }
 
         visible_topics.sort_by(|a, b| {
@@ -500,8 +526,9 @@ impl StateStore {
     }
 
     /// Searches active curated notes deterministically for a natural-language
-    /// question. Only active notes are returned, each carrying visible `replaces`
-    /// references to any superseded node it replaced.
+    /// question using whole-word matching on the note's own fields (NOT the
+    /// topic's name). `strong_match` is true ONLY when one single active note
+    /// contains ALL content words of the question.
     pub fn search_curated_context(
         &self,
         question: &str,
@@ -511,103 +538,95 @@ impl StateStore {
     ) -> Result<CuratedContextSearch> {
         let terms = extract_query_terms(question);
         let db = self.read_connection()?;
-        let topics: Vec<Topic> = if let Some(filter) = topic_filter {
-            match resolve_topic_by_id_or_slug(&db, filter)? {
-                Some(topic) => vec![topic],
-                None => {
-                    return Ok(CuratedContextSearch {
-                        notes: Vec::new(),
-                        notes_truncated: false,
-                        matched_topics: Vec::new(),
-                        strong_match: false,
-                    });
+        let (topics, only_topic_id): (Vec<Topic>, Option<String>) =
+            if let Some(filter) = topic_filter {
+                match resolve_topic_by_id_or_slug(&db, filter)? {
+                    Some(topic) => {
+                        let id = topic.id.clone();
+                        (vec![topic], Some(id))
+                    }
+                    None => {
+                        return Ok(CuratedContextSearch {
+                            notes: Vec::new(),
+                            notes_truncated: false,
+                            matched_topics: Vec::new(),
+                            strong_match: false,
+                        });
+                    }
                 }
-            }
-        } else {
-            self.list_topics(None, false, crate::topics::MAX_TOPICS_PAGE)?
-        };
+            } else {
+                (
+                    self.list_topics(None, false, crate::topics::MAX_TOPICS_PAGE)?,
+                    None,
+                )
+            };
 
-        let mut scored: Vec<(usize, usize, ContextNoteView)> = Vec::new();
+        let graph = BulkGraph::load(&db, scope, only_topic_id.as_deref())?;
+        let mut scored: Vec<(bool, usize, usize, ContextNoteView)> = Vec::new();
         let mut topic_summaries: BTreeMap<String, ContextTopicSummary> = BTreeMap::new();
         let mut matched_topic_ids: BTreeSet<String> = BTreeSet::new();
 
         for topic in &topics {
-            let visible_sources = load_visible_topic_sources(&db, &topic.id, scope)?;
-            let visible_nodes = load_visible_nodes_for_topic(&db, &topic.id, scope)?;
-            if visible_sources.is_empty()
-                && !visible_nodes
-                    .iter()
-                    .any(|n| n.status == CuratedNodeStatus::Active)
-            {
+            let Some(t_summary) = graph.topic_summary(topic) else {
                 continue;
-            }
-            let t_summary = build_topic_summary(topic, &visible_sources, &visible_nodes);
+            };
             if topic_filter.is_some() {
                 matched_topic_ids.insert(topic.id.clone());
             }
-            let topic_haystack = format!("{} {}", topic.slug, topic.name).to_ascii_lowercase();
-            let visible_ids: HashSet<String> = visible_nodes.iter().map(|n| n.id.clone()).collect();
-            let nodes_by_id: HashMap<&str, &RawNodeRow> =
-                visible_nodes.iter().map(|n| (n.id.as_str(), n)).collect();
-            let edge_supersedes = load_supersedes_edges(&db, &topic.id, &visible_ids, scope)?;
+            if let Some(ids) = graph.topic_node_ids.get(&topic.id) {
+                for id in ids {
+                    let Some(node) = graph.nodes.get(id) else {
+                        continue;
+                    };
+                    if !node.visible || node.status != CuratedNodeStatus::Active {
+                        continue;
+                    }
+                    let title_w = word_set(&node.title);
+                    let aliases_w = word_set(&node.aliases.join(" "));
+                    let summary_w = word_set(&node.summary);
+                    let body_w = word_set(node.body.as_deref().unwrap_or(""));
+                    let quote_w = word_set(node.evidence_quote.as_deref().unwrap_or(""));
 
-            for node in visible_nodes
-                .iter()
-                .filter(|n| n.status == CuratedNodeStatus::Active)
-            {
-                let title_l = node.title.to_ascii_lowercase();
-                let aliases_l = node.aliases.join(" ").to_ascii_lowercase();
-                let summary_l = node.summary.to_ascii_lowercase();
-                let body_l = node.body.as_deref().unwrap_or("").to_ascii_lowercase();
-                let quote_l = node
-                    .evidence_quote
-                    .as_deref()
-                    .unwrap_or("")
-                    .to_ascii_lowercase();
-
-                let mut score = 0usize;
-                let mut distinct_hits = 0usize;
-                for term in &terms {
-                    let mut hit = false;
-                    if title_l.contains(term.as_str()) {
-                        score += 4;
-                        hit = true;
+                    let mut score = 0usize;
+                    let mut distinct_hits = 0usize;
+                    for term in &terms {
+                        let mut hit = false;
+                        if title_w.contains(term) {
+                            score += 4;
+                            hit = true;
+                        }
+                        if aliases_w.contains(term) {
+                            score += 3;
+                            hit = true;
+                        }
+                        if summary_w.contains(term) {
+                            score += 2;
+                            hit = true;
+                        }
+                        if body_w.contains(term) {
+                            score += 1;
+                            hit = true;
+                        }
+                        if quote_w.contains(term) {
+                            score += 1;
+                            hit = true;
+                        }
+                        if hit {
+                            distinct_hits += 1;
+                        }
                     }
-                    if aliases_l.contains(term.as_str()) {
-                        score += 3;
-                        hit = true;
+                    if distinct_hits == 0 {
+                        continue;
                     }
-                    if summary_l.contains(term.as_str()) {
-                        score += 2;
-                        hit = true;
-                    }
-                    if body_l.contains(term.as_str()) {
-                        score += 1;
-                        hit = true;
-                    }
-                    if quote_l.contains(term.as_str()) {
-                        score += 1;
-                        hit = true;
-                    }
-                    if topic_haystack.contains(term.as_str()) {
-                        score += 1;
-                        hit = true;
-                    }
-                    if hit {
-                        distinct_hits += 1;
-                    }
+                    let has_all_terms = !terms.is_empty() && distinct_hits == terms.len();
+                    matched_topic_ids.insert(topic.id.clone());
+                    scored.push((
+                        has_all_terms,
+                        distinct_hits,
+                        score,
+                        graph.note_view(topic, node),
+                    ));
                 }
-                if distinct_hits == 0 || score == 0 {
-                    continue;
-                }
-                // Ignore a lone accidental topic-title match (score == 1) when
-                // the query has multiple content terms.
-                if terms.len() >= 2 && score == 1 {
-                    continue;
-                }
-                matched_topic_ids.insert(topic.id.clone());
-                let view = to_note_view(&db, topic, node, &nodes_by_id, &edge_supersedes, scope)?;
-                scored.push((distinct_hits, score, view));
             }
             topic_summaries.insert(topic.id.clone(), t_summary);
         }
@@ -615,27 +634,17 @@ impl StateStore {
         scored.sort_by(|a, b| {
             b.0.cmp(&a.0)
                 .then_with(|| b.1.cmp(&a.1))
-                .then_with(|| b.2.updated_at_ms.cmp(&a.2.updated_at_ms))
-                .then_with(|| a.2.canonical_key.cmp(&b.2.canonical_key))
+                .then_with(|| b.2.cmp(&a.2))
+                .then_with(|| b.3.updated_at_ms.cmp(&a.3.updated_at_ms))
+                .then_with(|| a.3.canonical_key.cmp(&b.3.canonical_key))
         });
 
-        let best_distinct = scored.first().map(|s| s.0).unwrap_or(0);
-        let best_score = scored.first().map(|s| s.1).unwrap_or(0);
-        let coverage = if terms.is_empty() {
-            0.0
-        } else {
-            best_distinct as f64 / terms.len() as f64
-        };
-        let strong_match = !scored.is_empty()
-            && best_score >= 4
-            && ((best_distinct >= 2 && coverage >= 0.4)
-                || (terms.len() <= 2 && best_distinct >= 1 && best_score >= 4));
-
+        let strong_match = scored.first().is_some_and(|s| s.0);
         let notes_truncated = scored.len() > max_notes;
         let notes = scored
             .into_iter()
             .take(max_notes)
-            .map(|(_, _, view)| view)
+            .map(|(_, _, _, view)| view)
             .collect();
         let matched_topics = matched_topic_ids
             .into_iter()

@@ -73,8 +73,12 @@ fn est_tokens(bytes: usize) -> usize {
 }
 
 fn wrapped_len(tool: &str, payload: &Value) -> usize {
-    output_boundary::wrap_untrusted(tool, output_boundary::ORIGIN_ARCHIVED_CAPTURE, payload)
-        .map_or(usize::MAX, |(_, text)| text.len())
+    output_boundary::wrap_untrusted_compact_dedup(
+        tool,
+        output_boundary::ORIGIN_ARCHIVED_CAPTURE,
+        payload,
+    )
+    .map_or(usize::MAX, |(_, text)| text.len())
 }
 
 fn floor_char_boundary(text: &str, mut at: usize) -> usize {
@@ -197,7 +201,7 @@ impl IntegrationCore<'_> {
             .topics
             .iter()
             .map(|t| {
-                let title = prepare_text(&t.topic_title, 32, remote, &mut masked_total);
+                let title = prepare_text(&t.topic_title, 28, remote, &mut masked_total);
                 let pct = (t.coverage_ratio * 100.0).round() as u32;
                 let line = format!(
                     "{title}: {}n ({}/{} {pct}%)",
@@ -216,15 +220,14 @@ impl IntegrationCore<'_> {
             .current_notes
             .iter()
             .map(|n| {
-                let title = prepare_text(&n.title, 44, remote, &mut masked_total);
-                let summary = prepare_text(&n.summary, 72, remote, &mut masked_total);
+                let title = prepare_text(&n.title, 40, remote, &mut masked_total);
+                let summary = prepare_text(&n.summary, 48, remote, &mut masked_total);
                 let replaces: Vec<String> = n
                     .replaces
                     .iter()
-                    .map(|r| prepare_text(&r.title, 32, remote, &mut masked_total))
+                    .map(|r| prepare_text(&r.title, 28, remote, &mut masked_total))
                     .collect();
                 let mut obj = json!({
-                    "topic_slug": n.topic_slug,
                     "key": n.canonical_key,
                     "kind": n.kind.as_str(),
                     "title": title,
@@ -243,15 +246,15 @@ impl IntegrationCore<'_> {
             .chats
             .iter()
             .map(|c| {
-                let title = prepare_text(&c.title, 36, remote, &mut masked_total);
+                let title = prepare_text(&c.title, 30, remote, &mut masked_total);
                 let last_owner_words = c
                     .last_owner_text
                     .as_deref()
-                    .map(|t| prepare_text(t, 40, remote, &mut masked_total));
+                    .map(|t| prepare_text(t, 28, remote, &mut masked_total));
                 json!({
                     "source_id": c.source_id,
                     "provider": c.provider,
-                    "date": short_date(&c.captured_at),
+                    "saved_on": short_date(&c.captured_at),
                     "title": title,
                     "last_owner_words": last_owner_words,
                 })
@@ -270,7 +273,7 @@ impl IntegrationCore<'_> {
                      masked_total: usize,
                      estimated_tokens: usize| {
             let mut val = json!({
-                "notice": "Not complete history. Curated notes first; recent chats across apps.",
+                "notice": "Not complete history. Curated first; recent chats.",
                 "budget_tokens": request.budget_tokens,
                 "estimated_tokens": estimated_tokens,
                 "topics": topics,
@@ -289,9 +292,10 @@ impl IntegrationCore<'_> {
             val
         };
 
-        // Measure the FULL wrapped MCP text size (including `_mp_boundary` and
-        // provenance rows!) so the response genuinely fits within budget_tokens.
-        // Drop extra notes before recent chats so follow-ups stay visible.
+        // Measure the FULL wrapped MCP text size (compact `_mp_boundary`
+        // included) so the response genuinely fits within budget_tokens.
+        // Keep >= 3 notes, up to 10 one-line topics, and >= 15 recent chats
+        // before trimming below those minimums for tiny explicit budgets.
         loop {
             let truncated = base_truncated || trimmed_by_budget;
             let probe = build(&topics, &notes, &recent_chats, truncated, masked_total, 0);
@@ -307,11 +311,17 @@ impl IntegrationCore<'_> {
                     est,
                 ));
             }
-            if !notes.is_empty() {
+            if notes.len() > 3 {
                 notes.pop();
                 trimmed_by_budget = true;
             } else if recent_chats.len() > 15 {
                 recent_chats.pop();
+                trimmed_by_budget = true;
+            } else if topics.len() > 10 {
+                topics.pop();
+                trimmed_by_budget = true;
+            } else if notes.len() > 1 {
+                notes.pop();
                 trimmed_by_budget = true;
             } else if recent_chats.len() > 1 {
                 recent_chats.pop();

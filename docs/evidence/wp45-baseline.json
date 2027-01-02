@@ -1,4 +1,4 @@
-﻿{
+{
   "phase": "baseline_before_wp45",
   "token_counter": "ceil(utf8_bytes / 4) over full MCP content[0].text",
   "questions_total": 40,

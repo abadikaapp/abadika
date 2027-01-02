@@ -1,24 +1,24 @@
-﻿{
+{
   "phase": "after_wp45",
   "token_counter": "ceil(utf8_bytes / 4) over full MCP content[0].text",
   "questions_total": 40,
-  "questions_correct": 37,
+  "questions_correct": 36,
   "questions_calls": 40,
-  "questions_tokens": 27963,
+  "questions_tokens": 25935,
   "followups_total": 30,
-  "followups_hit": 27,
+  "followups_hit": 30,
   "followups_uncurated_hit": 15,
   "followups_calls": 30,
-  "followups_tokens": 11715,
+  "followups_tokens": 11403,
   "total_calls": 70,
-  "total_tokens": 39678,
+  "total_tokens": 37338,
   "questions": [
     {
       "id": "q01",
       "lang": "en",
       "category": "curated_superseded",
       "calls": 1,
-      "tokens": 539,
+      "tokens": 962,
       "correct": true
     },
     {
@@ -26,7 +26,7 @@
       "lang": "en",
       "category": "curated_current",
       "calls": 1,
-      "tokens": 759,
+      "tokens": 758,
       "correct": true
     },
     {
@@ -34,7 +34,7 @@
       "lang": "en",
       "category": "curated_current",
       "calls": 1,
-      "tokens": 334,
+      "tokens": 521,
       "correct": true
     },
     {
@@ -42,7 +42,7 @@
       "lang": "en",
       "category": "curated_current",
       "calls": 1,
-      "tokens": 756,
+      "tokens": 903,
       "correct": true
     },
     {
@@ -50,7 +50,7 @@
       "lang": "en",
       "category": "curated_superseded",
       "calls": 1,
-      "tokens": 740,
+      "tokens": 563,
       "correct": true
     },
     {
@@ -58,7 +58,7 @@
       "lang": "en",
       "category": "curated_current",
       "calls": 1,
-      "tokens": 941,
+      "tokens": 521,
       "correct": true
     },
     {
@@ -66,7 +66,7 @@
       "lang": "en",
       "category": "curated_current",
       "calls": 1,
-      "tokens": 756,
+      "tokens": 303,
       "correct": true
     },
     {
@@ -74,7 +74,7 @@
       "lang": "en",
       "category": "curated_current",
       "calls": 1,
-      "tokens": 482,
+      "tokens": 520,
       "correct": true
     },
     {
@@ -82,7 +82,7 @@
       "lang": "en",
       "category": "curated_current",
       "calls": 1,
-      "tokens": 725,
+      "tokens": 521,
       "correct": true
     },
     {
@@ -90,7 +90,7 @@
       "lang": "en",
       "category": "curated_current",
       "calls": 1,
-      "tokens": 1468,
+      "tokens": 750,
       "correct": true
     },
     {
@@ -98,7 +98,7 @@
       "lang": "en",
       "category": "raw_only",
       "calls": 1,
-      "tokens": 937,
+      "tokens": 382,
       "correct": true
     },
     {
@@ -106,7 +106,7 @@
       "lang": "en",
       "category": "raw_only",
       "calls": 1,
-      "tokens": 1243,
+      "tokens": 584,
       "correct": true
     },
     {
@@ -114,7 +114,7 @@
       "lang": "en",
       "category": "raw_only",
       "calls": 1,
-      "tokens": 1060,
+      "tokens": 383,
       "correct": true
     },
     {
@@ -122,7 +122,7 @@
       "lang": "en",
       "category": "raw_only",
       "calls": 1,
-      "tokens": 968,
+      "tokens": 380,
       "correct": true
     },
     {
@@ -130,7 +130,7 @@
       "lang": "en",
       "category": "raw_only",
       "calls": 1,
-      "tokens": 1195,
+      "tokens": 599,
       "correct": true
     },
     {
@@ -138,7 +138,7 @@
       "lang": "en",
       "category": "raw_only",
       "calls": 1,
-      "tokens": 560,
+      "tokens": 379,
       "correct": true
     },
     {
@@ -146,7 +146,7 @@
       "lang": "en",
       "category": "raw_only",
       "calls": 1,
-      "tokens": 779,
+      "tokens": 746,
       "correct": true
     },
     {
@@ -154,7 +154,7 @@
       "lang": "en",
       "category": "raw_only",
       "calls": 1,
-      "tokens": 392,
+      "tokens": 383,
       "correct": true
     },
     {
@@ -162,7 +162,7 @@
       "lang": "en",
       "category": "raw_only",
       "calls": 1,
-      "tokens": 808,
+      "tokens": 800,
       "correct": true
     },
     {
@@ -170,7 +170,7 @@
       "lang": "en",
       "category": "raw_only",
       "calls": 1,
-      "tokens": 779,
+      "tokens": 728,
       "correct": true
     },
     {
@@ -178,7 +178,7 @@
       "lang": "id",
       "category": "curated_superseded",
       "calls": 1,
-      "tokens": 392,
+      "tokens": 988,
       "correct": true
     },
     {
@@ -186,7 +186,7 @@
       "lang": "id",
       "category": "curated_current",
       "calls": 1,
-      "tokens": 614,
+      "tokens": 759,
       "correct": true
     },
     {
@@ -194,7 +194,7 @@
       "lang": "id",
       "category": "curated_current",
       "calls": 1,
-      "tokens": 490,
+      "tokens": 974,
       "correct": true
     },
     {
@@ -202,7 +202,7 @@
       "lang": "id",
       "category": "curated_current",
       "calls": 1,
-      "tokens": 334,
+      "tokens": 974,
       "correct": true
     },
     {
@@ -210,7 +210,7 @@
       "lang": "id",
       "category": "curated_current",
       "calls": 1,
-      "tokens": 343,
+      "tokens": 758,
       "correct": true
     },
     {
@@ -218,15 +218,15 @@
       "lang": "id",
       "category": "curated_superseded",
       "calls": 1,
-      "tokens": 765,
-      "correct": true
+      "tokens": 900,
+      "correct": false
     },
     {
       "id": "q27",
       "lang": "id",
       "category": "curated_current",
       "calls": 1,
-      "tokens": 765,
+      "tokens": 935,
       "correct": true
     },
     {
@@ -234,7 +234,7 @@
       "lang": "id",
       "category": "curated_current",
       "calls": 1,
-      "tokens": 765,
+      "tokens": 1129,
       "correct": true
     },
     {
@@ -242,7 +242,7 @@
       "lang": "id",
       "category": "curated_current",
       "calls": 1,
-      "tokens": 1002,
+      "tokens": 942,
       "correct": true
     },
     {
@@ -250,7 +250,7 @@
       "lang": "id",
       "category": "curated_current",
       "calls": 1,
-      "tokens": 400,
+      "tokens": 392,
       "correct": false
     },
     {
@@ -258,7 +258,7 @@
       "lang": "id",
       "category": "raw_only",
       "calls": 1,
-      "tokens": 394,
+      "tokens": 385,
       "correct": true
     },
     {
@@ -266,7 +266,7 @@
       "lang": "id",
       "category": "raw_only",
       "calls": 1,
-      "tokens": 369,
+      "tokens": 360,
       "correct": true
     },
     {
@@ -274,7 +274,7 @@
       "lang": "id",
       "category": "raw_only",
       "calls": 1,
-      "tokens": 370,
+      "tokens": 808,
       "correct": true
     },
     {
@@ -282,7 +282,7 @@
       "lang": "id",
       "category": "raw_only",
       "calls": 1,
-      "tokens": 369,
+      "tokens": 376,
       "correct": true
     },
     {
@@ -290,7 +290,7 @@
       "lang": "id",
       "category": "raw_only",
       "calls": 1,
-      "tokens": 372,
+      "tokens": 363,
       "correct": true
     },
     {
@@ -298,7 +298,7 @@
       "lang": "id",
       "category": "raw_only",
       "calls": 1,
-      "tokens": 1309,
+      "tokens": 829,
       "correct": true
     },
     {
@@ -306,7 +306,7 @@
       "lang": "id",
       "category": "raw_only",
       "calls": 1,
-      "tokens": 1081,
+      "tokens": 610,
       "correct": true
     },
     {
@@ -314,7 +314,7 @@
       "lang": "id",
       "category": "raw_only",
       "calls": 1,
-      "tokens": 621,
+      "tokens": 806,
       "correct": false
     },
     {
@@ -322,7 +322,7 @@
       "lang": "id",
       "category": "raw_only",
       "calls": 1,
-      "tokens": 392,
+      "tokens": 383,
       "correct": true
     },
     {
@@ -330,7 +330,7 @@
       "lang": "id",
       "category": "raw_only",
       "calls": 1,
-      "tokens": 595,
+      "tokens": 578,
       "correct": false
     }
   ],
@@ -340,7 +340,7 @@
       "lang": "en",
       "category": "curated",
       "calls": 1,
-      "tokens": 539,
+      "tokens": 963,
       "correct": true
     },
     {
@@ -348,15 +348,15 @@
       "lang": "en",
       "category": "curated",
       "calls": 1,
-      "tokens": 540,
-      "correct": false
+      "tokens": 962,
+      "correct": true
     },
     {
       "id": "f03",
       "lang": "en",
       "category": "curated",
       "calls": 1,
-      "tokens": 708,
+      "tokens": 926,
       "correct": true
     },
     {
@@ -364,7 +364,7 @@
       "lang": "en",
       "category": "curated",
       "calls": 1,
-      "tokens": 334,
+      "tokens": 697,
       "correct": true
     },
     {
@@ -372,7 +372,7 @@
       "lang": "en",
       "category": "curated",
       "calls": 1,
-      "tokens": 333,
+      "tokens": 904,
       "correct": true
     },
     {
@@ -380,15 +380,15 @@
       "lang": "en",
       "category": "curated",
       "calls": 1,
-      "tokens": 398,
-      "correct": false
+      "tokens": 564,
+      "correct": true
     },
     {
       "id": "f07",
       "lang": "en",
       "category": "curated",
       "calls": 1,
-      "tokens": 398,
+      "tokens": 564,
       "correct": true
     },
     {
@@ -396,7 +396,7 @@
       "lang": "en",
       "category": "curated",
       "calls": 1,
-      "tokens": 336,
+      "tokens": 97,
       "correct": true
     },
     {
@@ -404,15 +404,15 @@
       "lang": "id",
       "category": "curated",
       "calls": 1,
-      "tokens": 392,
-      "correct": false
+      "tokens": 963,
+      "correct": true
     },
     {
       "id": "f10",
       "lang": "id",
       "category": "curated",
       "calls": 1,
-      "tokens": 392,
+      "tokens": 97,
       "correct": true
     },
     {
@@ -420,7 +420,7 @@
       "lang": "id",
       "category": "curated",
       "calls": 1,
-      "tokens": 1009,
+      "tokens": 949,
       "correct": true
     },
     {
@@ -428,7 +428,7 @@
       "lang": "id",
       "category": "curated",
       "calls": 1,
-      "tokens": 343,
+      "tokens": 736,
       "correct": true
     },
     {
@@ -436,7 +436,7 @@
       "lang": "id",
       "category": "curated",
       "calls": 1,
-      "tokens": 996,
+      "tokens": 936,
       "correct": true
     },
     {
@@ -444,7 +444,7 @@
       "lang": "id",
       "category": "curated",
       "calls": 1,
-      "tokens": 700,
+      "tokens": 97,
       "correct": true
     },
     {
@@ -452,7 +452,7 @@
       "lang": "id",
       "category": "curated",
       "calls": 1,
-      "tokens": 327,
+      "tokens": 493,
       "correct": true
     },
     {
@@ -460,7 +460,7 @@
       "lang": "en",
       "category": "uncurated",
       "calls": 1,
-      "tokens": 374,
+      "tokens": 97,
       "correct": true
     },
     {
@@ -468,7 +468,7 @@
       "lang": "en",
       "category": "uncurated",
       "calls": 1,
-      "tokens": 1371,
+      "tokens": 97,
       "correct": true
     },
     {
@@ -476,7 +476,7 @@
       "lang": "en",
       "category": "uncurated",
       "calls": 1,
-      "tokens": 371,
+      "tokens": 97,
       "correct": true
     },
     {
@@ -484,7 +484,7 @@
       "lang": "en",
       "category": "uncurated",
       "calls": 1,
-      "tokens": 831,
+      "tokens": 97,
       "correct": true
     },
     {
@@ -492,7 +492,7 @@
       "lang": "en",
       "category": "uncurated",
       "calls": 1,
-      "tokens": 93,
+      "tokens": 97,
       "correct": true
     },
     {
@@ -500,7 +500,7 @@
       "lang": "en",
       "category": "uncurated",
       "calls": 1,
-      "tokens": 93,
+      "tokens": 97,
       "correct": true
     },
     {
@@ -508,7 +508,7 @@
       "lang": "en",
       "category": "uncurated",
       "calls": 1,
-      "tokens": 93,
+      "tokens": 97,
       "correct": true
     },
     {
@@ -516,7 +516,7 @@
       "lang": "id",
       "category": "uncurated",
       "calls": 1,
-      "tokens": 93,
+      "tokens": 97,
       "correct": true
     },
     {
@@ -524,7 +524,7 @@
       "lang": "id",
       "category": "uncurated",
       "calls": 1,
-      "tokens": 93,
+      "tokens": 97,
       "correct": true
     },
     {
@@ -532,7 +532,7 @@
       "lang": "id",
       "category": "uncurated",
       "calls": 1,
-      "tokens": 93,
+      "tokens": 97,
       "correct": true
     },
     {
@@ -540,7 +540,7 @@
       "lang": "id",
       "category": "uncurated",
       "calls": 1,
-      "tokens": 93,
+      "tokens": 97,
       "correct": true
     },
     {
@@ -548,7 +548,7 @@
       "lang": "id",
       "category": "uncurated",
       "calls": 1,
-      "tokens": 93,
+      "tokens": 97,
       "correct": true
     },
     {
@@ -556,7 +556,7 @@
       "lang": "id",
       "category": "uncurated",
       "calls": 1,
-      "tokens": 93,
+      "tokens": 97,
       "correct": true
     },
     {
@@ -564,7 +564,7 @@
       "lang": "id",
       "category": "uncurated",
       "calls": 1,
-      "tokens": 93,
+      "tokens": 97,
       "correct": true
     },
     {
@@ -572,7 +572,7 @@
       "lang": "id",
       "category": "uncurated",
       "calls": 1,
-      "tokens": 93,
+      "tokens": 97,
       "correct": true
     }
   ]

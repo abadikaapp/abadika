@@ -504,6 +504,8 @@ async fn real_http_deny_rebinding_origin_and_locked_epoch() {
         [
             "memory_search",
             "memory_fetch",
+            "context_start",
+            "context_query",
             "context_build",
             "curation_plan",
             "topic_index",

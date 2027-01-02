@@ -3,12 +3,16 @@
 //! tables already maintained by `IndexStore`.
 use crate::{assert_projection_current, IndexError, IndexStore, Result, SourceVisibility};
 use abadika_state::SourceScope;
-use rusqlite::params;
+use rusqlite::{params, Connection};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
 pub const DEFAULT_RECENT_CHATS_LIMIT: usize = 18;
 pub const MAX_RECENT_CHATS_LIMIT: usize = 20;
+/// Cap when reassembling a multi-chunk owner message so a huge pasted log
+/// cannot allocate unbounded memory while still keeping secrets spanning the
+/// 4,096-byte chunk boundary whole before masking.
+const MAX_REASSEMBLED_MESSAGE_BYTES: usize = 256 * 1024;
 
 /// Whether a message role represents the owner's own words.
 ///
@@ -27,8 +31,9 @@ pub struct RecentChatSummary {
     pub provider: String,
     pub title: String,
     pub captured_at: String,
-    /// Full unmasked text of the latest owner message in this snapshot.
-    /// Callers disclosing to a remote tier MUST mask secrets before truncating.
+    /// Whole reassembled (unmasked) text of the latest owner message in this
+    /// snapshot, capped at `MAX_REASSEMBLED_MESSAGE_BYTES`. Callers disclosing
+    /// to a remote tier MUST mask secrets before truncating.
     pub last_owner_text: Option<String>,
 }
 
@@ -37,6 +42,64 @@ pub struct RecentChatsResponse {
     pub chats: Vec<RecentChatSummary>,
     /// True only when another visible, in-scope chat exists beyond `limit`.
     pub has_more: bool,
+}
+
+/// Finds the latest owner `message_id` in `(source_id, snapshot_id)` and
+/// reassembles ALL of its `part` chunks in ascending order so masking never
+/// sees a secret cut across a 4,096-byte chunk boundary, and shortening starts
+/// from the beginning of the message rather than the tail chunk.
+fn load_latest_owner_message(
+    db: &Connection,
+    source_id: &str,
+    snapshot_id: &str,
+) -> Result<Option<String>> {
+    let mut find_stmt = db.prepare_cached(
+        "SELECT message_id, role
+         FROM chunks
+         WHERE source_id = ?1
+           AND snapshot_id = ?2
+           AND kind = 'message'
+         ORDER BY id DESC",
+    )?;
+    let mut owner_message_id: Option<String> = None;
+    let mut rows = find_stmt.query(params![source_id, snapshot_id])?;
+    while let Some(row) = rows.next()? {
+        let role: String = row.get(1)?;
+        if is_owner_speaker(&role) {
+            owner_message_id = Some(row.get(0)?);
+            break;
+        }
+    }
+    drop(rows);
+    let Some(message_id) = owner_message_id else {
+        return Ok(None);
+    };
+
+    let mut parts_stmt = db.prepare_cached(
+        "SELECT body
+         FROM chunks
+         WHERE source_id = ?1
+           AND snapshot_id = ?2
+           AND kind = 'message'
+           AND message_id = ?3
+         ORDER BY part ASC",
+    )?;
+    let mut full = String::new();
+    let mut parts = parts_stmt.query(params![source_id, snapshot_id, message_id])?;
+    while let Some(row) = parts.next()? {
+        let piece: String = row.get(0)?;
+        if full.len() + piece.len() > MAX_REASSEMBLED_MESSAGE_BYTES {
+            let remaining = MAX_REASSEMBLED_MESSAGE_BYTES.saturating_sub(full.len());
+            let mut cut = remaining;
+            while cut > 0 && !piece.is_char_boundary(cut) {
+                cut -= 1;
+            }
+            full.push_str(&piece[..cut]);
+            break;
+        }
+        full.push_str(&piece);
+    }
+    Ok(Some(full))
 }
 
 impl IndexStore {
@@ -112,34 +175,17 @@ impl IndexStore {
         let has_more = rows.len() > limit;
         let mut chats: Vec<RecentChatSummary> = rows.into_iter().take(limit).collect();
 
-        // Populate the latest owner message for each visible chat.
-        // We walk message chunks newest-first and pick the first speaker
-        // accepted by `is_owner_speaker`.
-        let mut msg_stmt = db.prepare(
-            "SELECT role, body
-             FROM chunks
-             WHERE source_id = ?1
-               AND snapshot_id = ?2
-               AND kind = 'message'
-             ORDER BY id DESC",
-        )?;
         for chat in &mut chats {
-            let mut msg_rows = msg_stmt.query(params![&chat.source_id, &chat.snapshot_id])?;
-            while let Some(row) = msg_rows.next()? {
-                let role: String = row.get(0)?;
-                if is_owner_speaker(&role) {
-                    chat.last_owner_text = Some(row.get(1)?);
-                    break;
-                }
-            }
+            chat.last_owner_text =
+                load_latest_owner_message(&db, &chat.source_id, &chat.snapshot_id)?;
         }
 
         Ok(RecentChatsResponse { chats, has_more })
     }
 
-    /// Returns the latest owner message text (unmasked) for each given
-    /// `(source_id, snapshot_id)` pair. Callers disclosing remotely MUST mask
-    /// secrets before truncating.
+    /// Returns the whole reassembled latest owner message text (unmasked) for
+    /// each given `(source_id, snapshot_id)` pair. Callers disclosing remotely
+    /// MUST mask secrets before truncating.
     pub fn latest_owner_texts(
         &self,
         revisions: &[(String, String)],
@@ -149,22 +195,9 @@ impl IndexStore {
             return Ok(out);
         }
         let db = self.connection()?;
-        let mut msg_stmt = db.prepare(
-            "SELECT role, body
-             FROM chunks
-             WHERE source_id = ?1
-               AND snapshot_id = ?2
-               AND kind = 'message'
-             ORDER BY id DESC",
-        )?;
         for (source_id, snapshot_id) in revisions {
-            let mut msg_rows = msg_stmt.query(params![source_id, snapshot_id])?;
-            while let Some(row) = msg_rows.next()? {
-                let role: String = row.get(0)?;
-                if is_owner_speaker(&role) {
-                    out.insert((source_id.clone(), snapshot_id.clone()), row.get(1)?);
-                    break;
-                }
+            if let Some(text) = load_latest_owner_message(&db, source_id, snapshot_id)? {
+                out.insert((source_id.clone(), snapshot_id.clone()), text);
             }
         }
         Ok(out)
