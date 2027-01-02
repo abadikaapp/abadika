@@ -40,12 +40,14 @@ use bytes::Bytes;
 use http_body_util::{BodyExt, Full};
 use hyper::body::Incoming;
 use hyper::header::{
-    ACCEPT, AUTHORIZATION, CONTENT_LENGTH, CONTENT_TYPE, HOST, LOCATION, ORIGIN, WWW_AUTHENTICATE,
+    HeaderName, ACCEPT, AUTHORIZATION, CONTENT_LENGTH, CONTENT_TYPE, HOST, LOCATION, ORIGIN,
+    WWW_AUTHENTICATE,
 };
 use hyper::service::service_fn;
 use hyper::{Method, Request, Response, StatusCode};
 use hyper_util::rt::{TokioIo, TokioTimer};
 use serde_json::{json, Value};
+use sha2::{Digest, Sha256};
 use std::collections::HashMap;
 use std::net::{Ipv4Addr, SocketAddr, SocketAddrV4};
 use std::path::PathBuf;
@@ -102,12 +104,19 @@ pub struct CloudGatewayConfig {
     pub port: u16,
     #[doc(hidden)]
     pub before_mcp_reply: Option<ReplyHook>,
+    /// MP-ADR-018 Amendment 3: the built-in tunnel helper's per-start secret.
+    /// When set, a request without it in [`HELPER_HEADER`] is refused, so no
+    /// other local program can pose as the helper.
+    pub helper_secret: Option<Zeroizing<String>>,
 }
+/// The helper strips this header from outside requests before adding its own.
+pub const HELPER_HEADER: &str = "x-abadika-helper";
 impl Default for CloudGatewayConfig {
     fn default() -> Self {
         Self {
             port: CLOUD_GATEWAY_PORT,
             before_mcp_reply: None,
+            helper_secret: None,
         }
     }
 }
@@ -125,6 +134,8 @@ struct Ctx {
     host: String,
     resource_metadata_url: String,
     hook: Option<ReplyHook>,
+    /// SHA-256 of the helper secret, so comparing it leaks no prefix.
+    helper: Option<[u8; 32]>,
 }
 
 impl Ctx {
@@ -410,6 +421,20 @@ async fn route(request: Request<Incoming>, ctx: Ctx) -> Wire {
     if !ctx.live() {
         ctx.close();
         return empty(503);
+    }
+    if let Some(expected) = &ctx.helper {
+        let presented = exactly_one(request.headers(), HeaderName::from_static(HELPER_HEADER))
+            .map(|value| <[u8; 32]>::from(Sha256::digest(value.as_bytes())));
+        let matches = presented.is_some_and(|presented| {
+            presented
+                .iter()
+                .zip(expected)
+                .fold(0u8, |acc, (a, b)| acc | (a ^ b))
+                == 0
+        });
+        if !matches {
+            return empty(403);
+        }
     }
     // The runtime Funnel name is the only accepted Host. Forwarding headers
     // (X-Forwarded-Host, Forwarded, ...) are never consulted.
@@ -914,6 +939,9 @@ impl CloudGatewayServer {
             ),
             host,
             hook: config.before_mcp_reply,
+            helper: config
+                .helper_secret
+                .map(|secret| Sha256::digest(secret.as_bytes()).into()),
         };
         let accept_ctx = ctx.clone();
         let accept = tokio::spawn(async move {

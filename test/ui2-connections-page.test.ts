@@ -21,7 +21,7 @@ interface Client {
 
 const HOSTED_TUNNEL_NAME = "Abadika hosted tunnel (ephemeral read-only)";
 
-function rig(options: { running?: boolean; failShare?: boolean; failIssue?: boolean; failRegister?: boolean | string; failFolder?: string; otherInstalls?: Array<{ browser: string; token: string }>; failReplace?: string; registered?: string[]; tunnelError?: string; packaged?: boolean; clipboard?: "ok" | "missing" | "reject"; clientReload?: Promise<void>; grantCount?: Promise<void>; includeTunnelClient?: boolean; tunnelSources?: string[] } = {}) {
+function rig(options: { failSave?: boolean; wanted?: boolean; running?: boolean; failShare?: boolean; failIssue?: boolean; failRegister?: boolean | string; failFolder?: string; otherInstalls?: Array<{ browser: string; token: string }>; failReplace?: string; registered?: string[]; tunnelError?: string; packaged?: boolean; clipboard?: "ok" | "missing" | "reject"; clientReload?: Promise<void>; grantCount?: Promise<void>; includeTunnelClient?: boolean; tunnelSources?: string[] } = {}) {
   const dom = new JSDOM('<!doctype html><body><div id="root"></div></body>', { pretendToBeVisual: true });
   const doc = dom.window.document;
   Object.assign(globalThis, { document: doc, window: dom.window });
@@ -47,10 +47,11 @@ function rig(options: { running?: boolean; failShare?: boolean; failIssue?: bool
     calls.push({ command, args });
     switch (command) {
       case "get_local_mcp_status":
-        return { running, endpoint: "x" } as T;
+        return { running, endpoint: "x", wanted: options.wanted ?? running } as T;
       case "start_local_mcp":
       case "stop_local_mcp":
         if (options.failShare) throw new Error("MP_X");
+        if (options.failSave && command === "stop_local_mcp") throw new Error("MP_SHARING_SAVE_FAILED");
         running = command === "start_local_mcp";
         return { running, endpoint: "x" } as T;
       case "list_local_mcp_clients":
@@ -167,6 +168,29 @@ test("sharing switch starts and stops the listener, and a failure leaves it unch
   await bad.settle();
   assert.match(bad.page.element.textContent ?? "", /Could not change sharing\. Nothing was changed\. Try again\./);
   assert.equal(bad.page.element.querySelector<HTMLButtonElement>("[role=switch]")!.getAttribute("aria-checked"), "false");
+});
+
+test("sharing left on that could not start after unlock says so, until it starts", async () => {
+  const r = rig({ wanted: true, running: false });
+  await r.settle();
+  assert.match(r.page.element.textContent ?? "", /Sharing could not start/);
+  r.page.element.querySelector<HTMLButtonElement>("[role=switch]")!.click();
+  await r.settle();
+  assert.doesNotMatch(r.page.element.textContent ?? "", /Sharing could not start/);
+});
+
+test("a failed start can be kept off, and an unsaved choice is said plainly", async () => {
+  const off = rig({ wanted: true, running: false });
+  await off.settle();
+  off.button("Keep sharing off")!.click();
+  await off.settle();
+  assert.ok(off.calls.some((call) => call.command === "stop_local_mcp"));
+  assert.doesNotMatch(off.page.element.textContent ?? "", /Sharing could not start/);
+  const unsaved = rig({ wanted: true, running: false, failSave: true });
+  await unsaved.settle();
+  unsaved.button("Keep sharing off")!.click();
+  await unsaved.settle();
+  assert.match(unsaved.page.element.textContent ?? "", /that choice was not saved/);
 });
 
 test("create access shows the key once, copies it, survives a language switch, and is cleared on destroy", async () => {

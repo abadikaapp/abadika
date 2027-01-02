@@ -3,11 +3,16 @@
 //! listener (step 2c) parses HTTP and calls into this module.
 //!
 //! Storage: client registrations are persistent state client records (see
-//! `registry`). Pending consent requests, authorization codes, access tokens
-//! and refresh tokens live **in memory only**, keyed by SHA-256 hashes, and
-//! are bound to the unlock epoch: lock, stop or helper exit calls
-//! [`OAuthCore::revoke_all`], and an epoch change alone already invalidates
-//! every one of them. After a lock the owner reconnects each client (T11).
+//! `registry`). Pending consent requests, authorization codes and access tokens
+//! live **in memory only**, keyed by SHA-256 hashes, and are bound to the
+//! unlock epoch: lock, stop or helper exit calls [`OAuthCore::revoke_all`], and
+//! an epoch change alone already invalidates every one of them.
+//!
+//! Refresh tokens (MP-ADR-018 Amendment 3): on an encrypted profile their
+//! hashes are kept in the state database, so web apps renew after Lock and
+//! consent without a new sign-in, for [`SIGN_IN_IDLE_MS`] unused and at most
+//! [`SIGN_IN_MAX_MS`] after approval. An unencrypted profile keeps them in
+//! memory only, bound to the unlock epoch.
 //!
 //! Time comes from an injectable [`Clock`], so every expiry and rate-limit
 //! test is deterministic.
@@ -24,7 +29,7 @@ pub use registry::{
 use crate::mcp::{CloudAuthenticator, CloudPrincipal};
 use crate::{IntegrationError, Result};
 use abadika_security::SecurityGate;
-use abadika_state::{ClientCapability, StateStore};
+use abadika_state::{ClientCapability, RemoteRefresh, StateStore};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 use std::collections::HashMap;
@@ -41,8 +46,12 @@ pub const ACCESS_TOKEN_TTL_MS: u64 = 15 * 60_000;
 pub const AUTH_CODE_TTL_MS: u64 = 60_000;
 /// How long a consent request waits for the owner.
 pub const PENDING_TTL_MS: u64 = 5 * 60_000;
-/// Refresh-token idle lifetime (also bounded by the unlock epoch).
+/// Refresh-token idle lifetime when held in memory (unencrypted profile).
 pub const REFRESH_TOKEN_TTL_MS: u64 = 24 * 3_600_000;
+/// A kept sign-in ends after this long unused...
+pub const SIGN_IN_IDLE_MS: u64 = 7 * 24 * 3_600_000;
+/// ...and in any case this long after the owner approved it.
+pub const SIGN_IN_MAX_MS: u64 = 30 * 24 * 3_600_000;
 
 pub const ACCESS_TOKEN_PREFIX: &str = "mpg_at_v1_";
 pub const REFRESH_TOKEN_PREFIX: &str = "mpg_rt_v1_";
@@ -81,9 +90,13 @@ pub enum ClientMode {
 
 // ---------------------------------------------------------------- clock
 
-/// Milliseconds from an arbitrary, monotonic origin.
+/// `now_ms` counts from an arbitrary, monotonic origin. `wall_ms` is Unix time,
+/// only for what must outlive this process.
 pub trait Clock: Send + Sync {
     fn now_ms(&self) -> u64;
+    fn wall_ms(&self) -> u64 {
+        self.now_ms()
+    }
 }
 
 pub struct SystemClock {
@@ -99,6 +112,13 @@ impl Default for SystemClock {
 impl Clock for SystemClock {
     fn now_ms(&self) -> u64 {
         u64::try_from(self.origin.elapsed().as_millis()).unwrap_or(u64::MAX)
+    }
+    fn wall_ms(&self) -> u64 {
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .ok()
+            .and_then(|since| u64::try_from(since.as_millis()).ok())
+            .unwrap_or(u64::MAX)
     }
 }
 
@@ -527,7 +547,6 @@ struct Inner {
     codes: HashMap<String, Code>,
     access: HashMap<String, Access>,
     refresh: HashMap<String, Refresh>,
-    next_family: u64,
 }
 
 impl Inner {
@@ -585,6 +604,35 @@ struct AuthedClient {
     class: ClientClass,
     mode: ClientMode,
     credential_hash: String,
+}
+
+/// T8: Claude class and every public-mode client rotate; a confidential Gemini
+/// client keeps its token (expiry extended).
+fn rotates(client: &AuthedClient) -> bool {
+    client.class == ClientClass::Claude || client.mode == ClientMode::Public
+}
+
+fn class_name(class: ClientClass) -> &'static str {
+    match class {
+        ClientClass::Claude => "claude",
+        ClientClass::GeminiApp => "gemini_app",
+    }
+}
+
+fn family_name(family: u64) -> String {
+    format!("{family:016x}")
+}
+
+fn random_family() -> Result<u64> {
+    let mut bytes = [0u8; 8];
+    getrandom::fill(&mut bytes).map_err(|_| IntegrationError::CredentialGeneration)?;
+    Ok(u64::from_le_bytes(bytes))
+}
+
+fn expiry(approved_at: u64, used_at: u64) -> u64 {
+    used_at
+        .saturating_add(SIGN_IN_IDLE_MS)
+        .min(approved_at.saturating_add(SIGN_IN_MAX_MS))
 }
 
 // ---------------------------------------------------------------- registry API
@@ -1247,15 +1295,14 @@ impl OAuthCore {
         })
     }
 
-    fn mint(
+    fn mint_access(
         &self,
         inner: &mut Inner,
         client: &AuthedClient,
         family: u64,
         epoch: u64,
         now: u64,
-        refresh: Option<Zeroizing<String>>,
-    ) -> std::result::Result<TokenResponse, TokenError> {
+    ) -> std::result::Result<Zeroizing<String>, TokenError> {
         if inner.access.len() >= MAX_TOKENS || inner.refresh.len() >= MAX_TOKENS {
             return Err(TokenError::ServerError);
         }
@@ -1270,33 +1317,135 @@ impl OAuthCore {
                 expires_ms: now + ACCESS_TOKEN_TTL_MS,
             },
         );
-        let (refresh_token, rotated) = match refresh {
-            Some(kept) => (kept, false),
-            None => {
-                let fresh =
-                    random_token(REFRESH_TOKEN_PREFIX).map_err(|_| TokenError::ServerError)?;
-                inner.refresh.insert(
-                    random_token_hash(REFRESH_TOKEN_PREFIX, &fresh)
-                        .ok_or(TokenError::ServerError)?,
-                    Refresh {
-                        client_state_id: client.state_id.clone(),
-                        class: client.class,
-                        resource: self.host.resource(),
-                        family,
-                        epoch,
-                        expires_ms: now + REFRESH_TOKEN_TTL_MS,
-                        rotated: false,
-                    },
-                );
-                (fresh, true)
-            }
-        };
-        Ok(TokenResponse {
+        Ok(access)
+    }
+
+    fn response(
+        access: Zeroizing<String>,
+        refresh_token: Zeroizing<String>,
+        rotated: bool,
+    ) -> TokenResponse {
+        TokenResponse {
             access_token: access,
             refresh_token,
             expires_in_secs: ACCESS_TOKEN_TTL_MS / 1000,
             rotated,
-        })
+        }
+    }
+
+    /// A new refresh token of `family`. `approved_at` starts the 30 days;
+    /// `spent` is the rotated token, written in the same transaction.
+    #[allow(clippy::too_many_arguments)]
+    fn new_refresh(
+        &self,
+        inner: &mut Inner,
+        state: &StateStore,
+        client: &AuthedClient,
+        family: u64,
+        epoch: u64,
+        now: u64,
+        approved_at: u64,
+        spent: Option<(String, RemoteRefresh)>,
+    ) -> std::result::Result<Zeroizing<String>, TokenError> {
+        let fresh = random_token(REFRESH_TOKEN_PREFIX).map_err(|_| TokenError::ServerError)?;
+        let hash =
+            random_token_hash(REFRESH_TOKEN_PREFIX, &fresh).ok_or(TokenError::ServerError)?;
+        if state.keeps_remote_sign_ins() {
+            let wall = self.clock.wall_ms();
+            let row = RemoteRefresh {
+                client_id: client.state_id.clone(),
+                class: class_name(client.class).into(),
+                resource: self.host.resource(),
+                family: family_name(family),
+                used: false,
+                approved_at,
+                last_used_at: wall,
+                expires_at: expiry(approved_at, wall),
+            };
+            let mut put = vec![(hash, row)];
+            put.extend(spent);
+            state
+                .put_remote_refresh(wall, &put)
+                .map_err(|_| TokenError::ServerError)?;
+        } else {
+            inner.refresh.insert(
+                hash,
+                Refresh {
+                    client_state_id: client.state_id.clone(),
+                    class: client.class,
+                    resource: self.host.resource(),
+                    family,
+                    epoch,
+                    expires_ms: now + REFRESH_TOKEN_TTL_MS,
+                    rotated: false,
+                },
+            );
+        }
+        Ok(fresh)
+    }
+
+    /// The refresh grant against the sign-ins kept in the state database.
+    #[allow(clippy::too_many_arguments)]
+    fn refresh_kept(
+        &self,
+        inner: &mut Inner,
+        state: &StateStore,
+        client: &AuthedClient,
+        presented: &str,
+        hash: String,
+        epoch: u64,
+        now: u64,
+    ) -> std::result::Result<TokenResponse, TokenError> {
+        let mut row = state
+            .remote_refresh(&hash)
+            .map_err(|_| TokenError::ServerError)?
+            .ok_or(TokenError::InvalidGrant)?;
+        if row.client_id != client.state_id
+            || row.class != class_name(client.class)
+            || row.resource != self.host.resource()
+        {
+            return Err(TokenError::InvalidGrant);
+        }
+        let wall = self.clock.wall_ms();
+        // A clock set back before the approval must not stretch the sign-in.
+        if wall >= row.expires_at || wall < row.approved_at {
+            return Err(TokenError::InvalidGrant);
+        }
+        let family = u64::from_str_radix(&row.family, 16).map_err(|_| TokenError::ServerError)?;
+        if row.used {
+            inner.revoke_family(family);
+            state
+                .forget_remote_family(&row.family)
+                .map_err(|_| TokenError::ServerError)?;
+            return Err(TokenError::InvalidGrant);
+        }
+        let access = self.mint_access(inner, client, family, epoch, now)?;
+        if rotates(client) {
+            let approved_at = row.approved_at;
+            row.used = true;
+            let fresh = self.new_refresh(
+                inner,
+                state,
+                client,
+                family,
+                epoch,
+                now,
+                approved_at,
+                Some((hash, row)),
+            )?;
+            Ok(Self::response(access, fresh, true))
+        } else {
+            row.last_used_at = wall;
+            row.expires_at = expiry(row.approved_at, wall);
+            state
+                .put_remote_refresh(wall, &[(hash, row)])
+                .map_err(|_| TokenError::ServerError)?;
+            Ok(Self::response(
+                access,
+                Zeroizing::new(presented.to_owned()),
+                false,
+            ))
+        }
     }
 
     /// `/token` (T3, T4, T5, T8, T9).
@@ -1391,6 +1540,11 @@ impl OAuthCore {
                     // C4: replay. Revoke what the first use issued.
                     inner.codes.remove(&key);
                     inner.revoke_family(family);
+                    if state.keeps_remote_sign_ins() {
+                        state
+                            .forget_remote_family(&family_name(family))
+                            .map_err(|_| TokenError::ServerError)?;
+                    }
                     return Err(TokenError::InvalidGrant);
                 }
                 let challenge_ok = pkce_s256(verifier)
@@ -1403,12 +1557,24 @@ impl OAuthCore {
                     inner.codes.remove(&key);
                     return Err(TokenError::InvalidGrant);
                 }
-                let family = inner.next_family;
-                inner.next_family += 1;
+                // Random, so a family stays unique across restarts.
+                let family = random_family().map_err(|_| TokenError::ServerError)?;
                 if let Some(record) = inner.codes.get_mut(&key) {
                     record.redeemed_family = Some(family);
                 }
-                self.mint(&mut inner, &client, family, epoch, now, None)?
+                let access = self.mint_access(&mut inner, &client, family, epoch, now)?;
+                let approved_at = self.clock.wall_ms();
+                let fresh = self.new_refresh(
+                    &mut inner,
+                    state,
+                    &client,
+                    family,
+                    epoch,
+                    now,
+                    approved_at,
+                    None,
+                )?;
+                Self::response(access, fresh, true)
             }
             Some("refresh_token") => {
                 let Some(presented) = request.refresh_token.as_ref() else {
@@ -1417,44 +1583,40 @@ impl OAuthCore {
                 let Some(key) = random_token_hash(REFRESH_TOKEN_PREFIX, presented) else {
                     return Err(TokenError::InvalidGrant);
                 };
-                let Some(record) = inner.refresh.get(&key) else {
-                    return Err(TokenError::InvalidGrant);
-                };
-                if record.client_state_id != client.state_id
-                    || record.class != client.class
-                    || record.resource != self.host.resource()
-                {
-                    return Err(TokenError::InvalidGrant);
-                }
-                let family = record.family;
-                if record.rotated {
-                    // Reuse of an invalidated token: revoke the whole family.
-                    inner.revoke_family(family);
-                    return Err(TokenError::InvalidGrant);
-                }
-                // T8: Claude class and every public-mode client rotate; a
-                // confidential Gemini client keeps its token (expiry extended).
-                let rotate =
-                    client.class == ClientClass::Claude || client.mode == ClientMode::Public;
-                if rotate {
-                    if let Some(record) = inner.refresh.get_mut(&key) {
-                        record.rotated = true;
-                    }
-                    // Old access tokens of the family stay valid until expiry;
-                    // the family is revoked only on reuse.
-                    self.mint(&mut inner, &client, family, epoch, now, None)?
+                if state.keeps_remote_sign_ins() {
+                    self.refresh_kept(&mut inner, state, &client, presented, key, epoch, now)?
                 } else {
-                    if let Some(record) = inner.refresh.get_mut(&key) {
-                        record.expires_ms = now + REFRESH_TOKEN_TTL_MS;
+                    let Some(record) = inner.refresh.get(&key) else {
+                        return Err(TokenError::InvalidGrant);
+                    };
+                    if record.client_state_id != client.state_id
+                        || record.class != client.class
+                        || record.resource != self.host.resource()
+                    {
+                        return Err(TokenError::InvalidGrant);
                     }
-                    self.mint(
-                        &mut inner,
-                        &client,
-                        family,
-                        epoch,
-                        now,
-                        Some(Zeroizing::new(presented.as_str().to_owned())),
-                    )?
+                    let family = record.family;
+                    if record.rotated {
+                        // Reuse of an invalidated token: revoke the whole family.
+                        inner.revoke_family(family);
+                        return Err(TokenError::InvalidGrant);
+                    }
+                    let access = self.mint_access(&mut inner, &client, family, epoch, now)?;
+                    if rotates(&client) {
+                        if let Some(record) = inner.refresh.get_mut(&key) {
+                            record.rotated = true;
+                        }
+                        // Old access tokens of the family stay valid until expiry;
+                        // the family is revoked only on reuse.
+                        let fresh = self
+                            .new_refresh(&mut inner, state, &client, family, epoch, now, 0, None)?;
+                        Self::response(access, fresh, true)
+                    } else {
+                        if let Some(record) = inner.refresh.get_mut(&key) {
+                            record.expires_ms = now + REFRESH_TOKEN_TTL_MS;
+                        }
+                        Self::response(access, Zeroizing::new(presented.as_str().to_owned()), false)
+                    }
                 }
             }
             Some(_) => return Err(TokenError::UnsupportedGrantType),

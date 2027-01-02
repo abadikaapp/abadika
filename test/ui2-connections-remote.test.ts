@@ -133,7 +133,7 @@ function rig(options: RigOptions = {}) {
   const buttons = () => [...doc.querySelectorAll<HTMLButtonElement>("button")];
   const button = (label: string) => buttons().find((b) => b.textContent === label && !b.closest("[hidden]"));
   const consentSwitch = () =>
-    doc.querySelector<HTMLButtonElement>('[role=switch][aria-label="I understand my computer has a public web address while this is on."]');
+    doc.querySelector<HTMLButtonElement>('[role=switch][aria-label="I understand my computer has a public web address whenever Abadika is unlocked, until I press Stop."]');
   return { dom, doc, section, calls, settle, button, buttons, consentSwitch, written, apps, i18n, counter };
 }
 
@@ -518,4 +518,122 @@ test("the standing line and the private-chat step are in Indonesian too", async 
   assert.match(text, /teksnya dikirim ke penyedianya/);
   assert.match(text, /Koneksi ChatGPT diatur terpisah, per obrolan\./);
   r.section.destroy();
+});
+
+// MP-WP40: the built-in connection.
+function builtInRig(options: { installed?: boolean; apps?: App[]; status?: Record<string, unknown>; startError?: string; warp?: boolean; locale?: "en" | "id" } = {}) {
+  const dom = openDom();
+  const doc = dom.window.document;
+  Object.assign(globalThis, { document: doc, window: dom.window });
+  const calls: Array<{ command: string; args: Record<string, unknown> }> = [];
+  const invoke: Invoke = async <T>(command: string, args: Record<string, unknown> = {}) => {
+    calls.push({ command, args });
+    switch (command) {
+      case "check_web_access_warp":
+        return (options.warp ?? false) as T;
+      case "get_web_access_download":
+        return { received: 0, total: 22_728_704, source: "github.com/abadikaapp/abadika", installed: options.installed ?? false } as T;
+      case "get_cloud_gateway_status":
+        return (options.status ?? { running: false, address: null, waiting: 0 }) as T;
+      case "list_cloud_clients":
+        return (options.apps ?? []) as T;
+      case "start_cloud_gateway":
+        if (options.startError) throw new Error(options.startError);
+        return { running: true, address: null, waiting: 0, path: "builtin", stage: "starting" } as T;
+      case "check_cloud_gateway_setup":
+        return { ready: false, problem: "MP_FUNNEL_NOT_INSTALLED", address: null } as T;
+      case "get_web_sharing":
+        return { confirmed: [], private: 0 } as T;
+      case "list_mcp_client_sources":
+        return [] as T;
+      default:
+        return null as T;
+    }
+  };
+  const i18n = createI18nController({ initialLocale: options.locale ?? "en" });
+  const section = createRemoteSection({ doc, i18n, invoke });
+  doc.getElementById("root")!.append(section.element);
+  return { doc, calls, section };
+}
+
+const tick = async () => {
+  for (let i = 0; i < 8; i++) await new Promise((resolve) => setImmediate(resolve));
+};
+const button = (doc: Document, name: string) =>
+  [...doc.querySelectorAll("button")].find((b) => b.textContent === name);
+
+test("a new owner gets the built-in steps and starts without installing anything", async () => {
+  const { doc, calls, section } = builtInRig();
+  await tick();
+  assert.match(doc.body.textContent!, /Download the connection helper/);
+  assert.ok(doc.body.textContent!.includes("23 MB, once, from github.com/abadikaapp/abadika"));
+  const start = button(doc, "Start remote access")!;
+  assert.equal(start.disabled, true, "consent comes first");
+  doc.querySelector<HTMLButtonElement>('[role="switch"]')!.click();
+  assert.equal(start.disabled, false);
+  start.click();
+  await tick();
+  const call = calls.find((c) => c.command === "start_cloud_gateway")!;
+  assert.deepEqual(call.args, { acknowledgedPublicAccess: true, builtIn: true });
+  section.destroy();
+});
+
+test("waiting for the sign-in shows one button that opens it, without the link", async () => {
+  const { doc, calls, section } = builtInRig({
+    installed: true,
+    status: { running: true, address: null, waiting: 0, path: "builtin", stage: "sign_in" },
+  });
+  await tick();
+  button(doc, "Sign in with Tailscale")!.click();
+  await tick();
+  assert.equal(calls.some((c) => c.command === "open_web_access_page"), true);
+  assert.equal(doc.body.textContent!.indexOf("login.tail"), -1);
+  section.destroy();
+});
+
+test("WARP is mentioned before the setup starts", async () => {
+  const { doc, section } = builtInRig({ warp: true });
+  await tick();
+  assert.match(doc.body.textContent!, /Before you set this up, switch WARP/);
+  section.destroy();
+});
+
+test("the WARP warning stays on the page with no way to close it", async () => {
+  for (const locale of ["en", "id"] as const) {
+    const { doc, section } = builtInRig({
+      installed: true,
+      locale,
+      status: { running: true, address: HOST, waiting: 0, path: "builtin", stage: "ready", warp_warning: true },
+    });
+    await tick();
+    const banner = doc.querySelector(".ui2-banner-warn")!;
+    assert.match(banner.textContent!, /1\.1\.1\.1/);
+    assert.equal(banner.querySelector("button"), null);
+    assert.equal(banner.closest("details"), null, "visible while the section is closed");
+    section.destroy();
+  }
+});
+
+test("a failed built-in start says what to do in plain words", async () => {
+  const { doc, section } = builtInRig({ startError: "MP_WEB_HELPER_CONTENT:Download failed" });
+  await tick();
+  doc.querySelector<HTMLButtonElement>('[role="switch"]')!.click();
+  button(doc, "Start remote access")!.click();
+  await tick();
+  assert.match(doc.body.textContent!, /did not match, so it was deleted/);
+  assert.doesNotMatch(doc.body.textContent!, /MP_WEB/);
+  section.destroy();
+});
+
+test("people with connected apps keep the Tailscale app and are warned before switching", async () => {
+  const app: App = { id: "client:v1:cloud:aaaa", display_name: "Claude", class: "claude", mode: "confidential", state: "enabled", paused: false, facts: null };
+  const { doc, section } = builtInRig({ apps: [app] });
+  await tick();
+  assert.doesNotMatch(doc.body.textContent!, /Download the connection helper/);
+  assert.doesNotMatch(doc.body.textContent!, /address will change/);
+  button(doc, "Built in")!.click();
+  await tick();
+  assert.match(doc.body.textContent!, /The web address will change/);
+  assert.match(doc.body.textContent!, /Download the connection helper/);
+  section.destroy();
 });

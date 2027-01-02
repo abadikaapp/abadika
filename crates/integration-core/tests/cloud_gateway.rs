@@ -136,6 +136,7 @@ impl Fixture {
             OwnerConsent::given(&self.security).unwrap(),
             StoreTurn::default(),
             CloudGatewayConfig {
+                helper_secret: None,
                 port: 0,
                 before_mcp_reply: hook,
             },
@@ -699,6 +700,7 @@ async fn c10_no_admin_or_write_surface_and_no_cross_tier_credentials() {
         OwnerConsent::given(&f.security).unwrap(),
         StoreTurn::default(),
         CloudGatewayConfig {
+            helper_secret: None,
             port: mcp::MCP_PORT,
             before_mcp_reply: None,
         },
@@ -1056,5 +1058,53 @@ async fn silent_clients_cannot_hold_the_gateway_past_the_header_deadline() {
     assert_eq!(served.status, 200);
     assert!(refused > 0, "the silent clients did fill every slot");
     drop(silent);
+    server.stop();
+}
+
+#[tokio::test]
+async fn with_a_helper_secret_only_the_helper_gets_through() {
+    let f = Fixture::new();
+    let secret = "synthetic-per-start-helper-secret";
+    let server = CloudGatewayServer::start_legacy(
+        f.archive.clone(),
+        f.state.path().to_owned(),
+        f.temp.path().join("index.sqlite3"),
+        f.security.clone(),
+        f.oauth.clone(),
+        OwnerConsent::given(&f.security).unwrap(),
+        StoreTurn::default(),
+        CloudGatewayConfig {
+            helper_secret: Some(zeroize::Zeroizing::new(secret.into())),
+            port: 0,
+            before_mcp_reply: None,
+        },
+    )
+    .await
+    .unwrap();
+    let addr = server.local_addr();
+    let path = "/.well-known/oauth-protected-resource/mcp";
+    let with = |headers: &[(&str, &str)]| request("GET", path, HOST, headers, "");
+    assert_eq!(call(addr, with(&[])).await.status, 403);
+    assert_eq!(
+        call(addr, with(&[("x-abadika-helper", "wrong")]))
+            .await
+            .status,
+        403
+    );
+    assert_eq!(
+        call(
+            addr,
+            with(&[("x-abadika-helper", secret), ("x-abadika-helper", secret)])
+        )
+        .await
+        .status,
+        403
+    );
+    assert_eq!(
+        call(addr, with(&[("x-abadika-helper", secret)]))
+            .await
+            .status,
+        200
+    );
     server.stop();
 }

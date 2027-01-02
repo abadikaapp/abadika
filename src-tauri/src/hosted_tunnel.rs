@@ -966,6 +966,8 @@ pub(crate) fn sweep_orphaned_helpers_at_startup(data_dir: &Path) -> StartupSweep
     let mut report = sweep_runtime_marker_at_startup(data_dir);
     report.terminated_processes += os::sweep_unmarked_abadika_tunnel_helpers();
     report.terminated_processes += sweep_funnel_marker_at_startup(data_dir);
+    report.terminated_processes +=
+        sweep_marker_file(data_dir, WEB_MARKER_FILE).terminated_processes;
     report
 }
 
@@ -1564,6 +1566,61 @@ impl Drop for ContainedFunnel {
             clear_funnel_marker_if_ours(&self.marker_dir, self.supervisor.id());
         }
     }
+}
+
+/// Marker of the built-in tunnel helper (MP-WP40), for the orphan sweep.
+const WEB_MARKER_FILE: &str = "web-access-runtime.json";
+
+/// The job that holds the helper: kill on close, no breakaway. The helper
+/// also ends by itself when its stdin closes or the heartbeat stops.
+pub(crate) struct HelperContainment {
+    job: os::WinJobObject,
+    marker_dir: PathBuf,
+    pid: u32,
+}
+
+impl HelperContainment {
+    pub(crate) fn end(self) {
+        self.job.terminate(1);
+        clear_web_marker_if_ours(&self.marker_dir, self.pid);
+    }
+}
+
+fn clear_web_marker_if_ours(marker_dir: &Path, pid: u32) {
+    let marker = marker_dir.join(WEB_MARKER_FILE);
+    if read_bounded_regular_json::<RuntimeMarker>(&marker).is_none_or(|m| m.supervisor_pid == pid) {
+        remove_regular_file_if_present(&marker);
+    }
+}
+
+/// Puts the just-started helper in its job and records it. The caller kills
+/// the child on `Err`.
+pub(crate) fn contain_web_helper(
+    data_dir: &Path,
+    child: &Child,
+    exe: &Path,
+) -> Result<HelperContainment, ()> {
+    let job = os::WinJobObject::create_kill_on_close().map_err(drop)?;
+    job.assign_process(child).map_err(drop)?;
+    let parent_pid = std::process::id();
+    let marker = RuntimeMarker {
+        version: 1,
+        parent_pid,
+        parent_create_time: os::process_create_time(parent_pid).unwrap_or(0),
+        supervisor_pid: child.id(),
+        supervisor_create_time: os::process_create_time(child.id()).unwrap_or(0),
+        supervisor_exe: exe.display().to_string(),
+        helper_pid: None,
+        helper_create_time: None,
+        helper_exe: String::new(),
+        client_id: String::new(),
+    };
+    write_atomic_json(data_dir, WEB_MARKER_FILE, &marker).map_err(drop)?;
+    Ok(HelperContainment {
+        job,
+        marker_dir: data_dir.to_path_buf(),
+        pid: child.id(),
+    })
 }
 
 /// Starts `tailscale funnel` (foreground) for `local_port` under the shared
@@ -3202,6 +3259,9 @@ mod tests {
 
         let orphan_token = orphan_hosted.credential().to_owned();
         let unrelated_token = unrelated_chatgpt.credential().to_owned();
+        let _port = crate::mcp_commands::TEST_PORT
+            .lock()
+            .unwrap_or_else(|error| error.into_inner());
         tauri::async_runtime::block_on(async move {
             let server = abadika_integration::transport::LocalMcpServer::start(
                 archive, security, state_path, index_path,

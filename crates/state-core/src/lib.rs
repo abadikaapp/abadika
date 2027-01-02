@@ -32,6 +32,7 @@ mod model_writes;
 mod ntfs;
 mod private_chats;
 mod private_scopes;
+mod remote_sessions;
 mod source_forget;
 mod source_redaction;
 mod source_scope;
@@ -103,6 +104,7 @@ pub use model_writes::{
 };
 pub use private_chats::{WebSharing, MAX_PRIVATE_SOURCES, WEB_CLIENT_ID_PREFIX};
 pub use private_scopes::PrivateScope;
+pub use remote_sessions::{RemoteRefresh, MAX_NODE_KEYS, MAX_REMOTE_REFRESH_ROWS};
 pub use source_forget::{
     CuratedForgetImpact, ImportForgetImpact, ImportImpactHook, SourceForgetPreview,
     SourceForgetProgress,
@@ -315,6 +317,9 @@ fn verify_source_record(source: &SourceRecord) -> Result<()> {
 }
 
 impl StateStore {
+    pub(crate) fn is_encrypted(&self) -> bool {
+        self.cipher_key.is_some()
+    }
     /// Call only after authorized unlock. Never wipe, recreate, or auto-repair
     /// an existing unknown/corrupt/future-schema database.
     pub fn open(path: impl AsRef<Path>) -> Result<Self> {

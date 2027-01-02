@@ -11,9 +11,11 @@ mod document_picker;
 mod document_refresh;
 mod forget_commands;
 mod hosted_tunnel;
+mod https;
 mod import_commands;
 mod mcp_commands;
 mod native_capture_ipc;
+mod public_check;
 mod rebuild_job;
 mod search_state;
 mod sign_in_notice;
@@ -22,6 +24,9 @@ mod state_migration_commands;
 mod storage_use;
 mod tray;
 mod vault_commands;
+mod warp_guard;
+mod web_access;
+mod web_tunnel;
 
 use document_refresh::DocumentRefreshRegistry;
 
@@ -1167,6 +1172,15 @@ async fn unlock_security(
     state: State<'_, AppState>,
     secret: String,
 ) -> Result<SecurityStatus, String> {
+    let status = open_owner_session(&state, secret).await?;
+    // MP-WP13: only after a successful unlock, and never failing it.
+    mcp_commands::restore_sharing(&state).await;
+    // Remote access left on comes back with it, without holding the unlock.
+    cloud_gateway::restore_remote(state.inner().clone());
+    Ok(status)
+}
+
+async fn open_owner_session(state: &AppState, secret: String) -> Result<SecurityStatus, String> {
     if state.store.is_none() {
         let security = state.security.clone();
         let request_epoch = security.status().epoch;
@@ -1176,7 +1190,7 @@ async fn unlock_security(
         let ready = state.authority_ready.clone();
         let native_capture = state.native_capture.clone();
         let archive_root = state.archive_root.clone();
-        let active_hosted_id = hosted_tunnel::active_client_id(&state);
+        let active_hosted_id = hosted_tunnel::active_client_id(state);
         let commit_gate = state.document_authority_gate.clone();
         let index_write_gate = state.archive_index_write_gate.clone();
         let shutdown_requested = state.shutdown_requested.clone();
@@ -1277,7 +1291,7 @@ async fn unlock_security(
     let request_epoch = security.status().epoch;
     let owner_unlock_gate = state.owner_unlock_gate.clone();
     let state_path = state.state_path.clone();
-    let active_hosted_id = hosted_tunnel::active_client_id(&state);
+    let active_hosted_id = hosted_tunnel::active_client_id(state);
     let data_dir = state
         .archive_root
         .parent()
@@ -2146,6 +2160,12 @@ fn main() {
             cloud_gateway::register_cloud_client,
             cloud_gateway::list_cloud_clients,
             cloud_gateway::revoke_cloud_client,
+            cloud_gateway::sign_out_web_apps,
+            cloud_gateway::get_web_access_download,
+            cloud_gateway::check_web_access_warp,
+            cloud_gateway::open_web_access_page,
+            cloud_gateway::disconnect_web_tailscale,
+            warp_guard::set_warp_notice_text,
             cloud_gateway::reset_cloud_client_pause,
             cloud_gateway::list_cloud_sign_ins,
             cloud_gateway::approve_cloud_sign_in,
@@ -2158,6 +2178,7 @@ fn main() {
             auto_lock::note_user_activity,
             auto_lock::get_auto_lock_settings,
             auto_lock::set_lock_with_windows,
+            auto_lock::set_idle_lock_minutes,
             autostart::get_autostart,
             autostart::set_autostart,
             tray::set_tray_text,
