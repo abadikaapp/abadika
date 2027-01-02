@@ -27,6 +27,10 @@ const CLICK_SLACK = 6;
 const HIT_PIXELS = 9;
 /** A small topic is not blown up past this. */
 const FOCUS_ZOOM_MAX = 4;
+/** How long a chat travels to its topic, and how much later the next one starts. */
+export const TRAVEL_SECONDS = 1.8;
+const TRAVEL_STAGGER = 0.03;
+const TRAVEL_STAGGER_MAX = 3;
 
 export interface LivingEngineOptions {
   host: HTMLElement;
@@ -51,6 +55,11 @@ export interface LivingEngine {
   fit(): void;
   select(node: number): void;
   selected(): number;
+  /**
+   * The map changed (notes were published). `previous[i]` is the old node of new
+   * node `i`, or -1. In Moving every point travels from where it was.
+   */
+  update(next: LivingScene, previous: Int32Array): void;
   /** The part under the card: titles stay out of it. */
   setCover(right: number, bottom: number): void;
   /** Brings a whole topic into the part of the map that is not covered. */
@@ -74,7 +83,8 @@ export interface LivingEngine {
 }
 
 export function createLivingEngine(options: LivingEngineOptions): LivingEngine {
-  const { host, scene, text } = options;
+  const { host, text } = options;
+  let scene = options.scene;
   const doc = host.ownerDocument;
   const win = doc.defaultView!;
   const now = (): number => win.performance.now();
@@ -116,6 +126,9 @@ export function createLivingEngine(options: LivingEngineOptions): LivingEngine {
   const active = new Map<number, [number, number]>();
   let pull: Pull | null = null;
   let pullOrigin: [number, number] = [0, 0];
+  /** Points on their way to a new place: how far each started from it. */
+  let travel: { start: number; ids: number[]; from: number[]; delay: number[]; until: number } | null = null;
+  let fade = 1;
 
   let handle = 0;
   let last = 0;
@@ -153,7 +166,7 @@ export function createLivingEngine(options: LivingEngineOptions): LivingEngine {
   }
 
   function current(): LivingFrame {
-    return { camera, width, height, dpr, phase, offsets };
+    return { camera, width, height, dpr, phase, offsets, fade };
   }
 
   function draw(): void {
@@ -164,6 +177,30 @@ export function createLivingEngine(options: LivingEngineOptions): LivingEngine {
     draws += 1;
   }
 
+  function stepTravel(time: number): void {
+    if (!travel) return;
+    const passed = (time - travel.start) / 1000;
+    travel.ids.forEach((node, k) => {
+      const done = Math.min(1, Math.max(0, (passed - travel!.delay[k]!) / TRAVEL_SECONDS));
+      const left = 1 - done * done * (3 - 2 * done);
+      offsets[node * 2] = travel!.from[k * 2]! * left;
+      offsets[node * 2 + 1] = travel!.from[k * 2 + 1]! * left;
+    });
+    renderer?.offsetsChanged(travel.ids, offsets);
+    fade = Math.min(1, Math.max(0, passed - 1));
+    dirty = true;
+    if (passed >= travel.until) endTravel();
+  }
+
+  /** Puts travelling points where they belong. */
+  function endTravel(): void {
+    if (!travel) return;
+    for (const node of travel.ids) offsets[node * 2] = offsets[node * 2 + 1] = 0;
+    renderer?.offsetsChanged(travel.ids, offsets);
+    travel = null;
+    fade = 1;
+  }
+
   function frame(time: number): void {
     handle = 0;
     if (!running()) return;
@@ -172,6 +209,7 @@ export function createLivingEngine(options: LivingEngineOptions): LivingEngine {
     last = time;
     const moving = mode === "full" && scene.count > 0;
     if (moving) phase += dt;
+    stepTravel(time);
     // Light has no springs: the held point follows the hand directly.
     if (active.size && mode === "full") {
       stepSprings(active, offsets, pull, dt || 0.016);
@@ -206,6 +244,8 @@ export function createLivingEngine(options: LivingEngineOptions): LivingEngine {
   function apply(next: LivingMode, why: LightReason): void {
     if (destroyed) return;
     pull = null;
+    travel = null;
+    fade = 1;
     active.clear();
     offsets.fill(0);
     renderer?.destroy();
@@ -375,6 +415,7 @@ export function createLivingEngine(options: LivingEngineOptions): LivingEngine {
     if (pressed >= 0) {
       // A press on a point becomes a pull only once it is clearly not a click.
       if (!pull && travelled >= CLICK_SLACK) {
+        endTravel();
         pull = grab(scene, pressed, phase);
         pullOrigin = toWorld(at[0] - dx, at[1] - dy);
         for (const node of pull.shares.keys()) if (!active.has(node)) active.set(node, [0, 0]);
@@ -457,6 +498,53 @@ export function createLivingEngine(options: LivingEngineOptions): LivingEngine {
     fit,
     select,
     selected: () => selected,
+    update(next, previous) {
+      if (destroyed) return;
+      release();
+      const was: (readonly [number, number] | null)[] = Array.from(previous, (old) => {
+        if (old < 0 || old >= scene.count) return null;
+        const at = nodePosition(scene, old, phase, [0, 0]);
+        return [at[0] + offsets[old * 2]!, at[1] + offsets[old * 2 + 1]!] as const;
+      });
+      const seen = new Set<string>();
+      for (let k = 0; k < scene.links.length; k += 3) {
+        seen.add(`${scene.links[k]},${scene.links[k + 1]},${scene.links[k + 2]}`);
+      }
+      let fresh = false;
+      for (let k = 0; k < next.links.length / 3; k += 1) {
+        const from = previous[next.links[k * 3]!]!;
+        const to = previous[next.links[k * 3 + 1]!]!;
+        next.fresh[k] = seen.has(`${from},${to},${next.links[k * 3 + 2]}`) ? 0 : 1;
+        fresh ||= next.fresh[k] === 1;
+      }
+      scene = next;
+      offsets = new Float32Array(next.count * 2);
+      selected = -1;
+      hover = -1;
+      apply(mode, reason);
+      if (!moved) fit();
+      if (mode !== "full") return;
+      const ids: number[] = [];
+      const from: number[] = [];
+      const delay: number[] = [];
+      // Chats pulled into a topic start one after another.
+      const order = new Map<number, number>();
+      for (const topic of next.topics) topic.members.forEach((node, j) => order.set(node, j));
+      was.forEach((at, node) => {
+        if (!at) return;
+        const now = nodePosition(next, node, phase, [0, 0]);
+        if (Math.hypot(at[0] - now[0], at[1] - now[1]) < 0.5) return;
+        ids.push(node);
+        from.push(at[0] - now[0], at[1] - now[1]);
+        delay.push(Math.min(TRAVEL_STAGGER_MAX, (order.get(node) ?? 0) * TRAVEL_STAGGER));
+      });
+      if (!ids.length && !fresh) return;
+      const until = Math.max(2, TRAVEL_SECONDS + delay.reduce((a, b) => Math.max(a, b), 0));
+      travel = { start: now(), ids, from, delay, until };
+      fade = 0;
+      stepTravel(travel.start);
+      request();
+    },
     setCover(right, bottom) {
       if (cover.right === right && cover.bottom === bottom) return;
       cover.right = right;
@@ -542,6 +630,7 @@ export function createLivingEngine(options: LivingEngineOptions): LivingEngine {
       renderer = null;
       active.clear();
       pull = null;
+      travel = null;
       scene.nodes.fill(0, 0, scene.count * NODE_STRIDE);
       scene.links.fill(0);
       for (const topic of scene.topics) (topic.members as number[]).length = 0;

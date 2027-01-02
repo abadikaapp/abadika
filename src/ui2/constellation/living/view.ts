@@ -17,6 +17,8 @@ export interface LivingFrame {
   readonly phase: number;
   /** Two floats per node: how far a pulled point is from its place. */
   readonly offsets: Float32Array;
+  /** How far new lines have faded in, 0 to 1. */
+  readonly fade: number;
 }
 
 /** The look's colours, read from the `--map-*` tokens. */

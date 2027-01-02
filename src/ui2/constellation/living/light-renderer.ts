@@ -3,7 +3,7 @@
  * glow and no motion, drawn only when something changes.
  */
 import { NODE_STRIDE, NODE_SUN, nearness, nodePosition, screenRadius, starRadius } from "./layout.js";
-import { LINE_BOW, lineInstances, lineShow } from "./lines.js";
+import { FRESH_LINE, LINE_BOW, lineInstances, lineShow } from "./lines.js";
 import type { LivingColors, LivingFrame, RendererFactory } from "./view.js";
 
 const SHADES = 12;
@@ -26,7 +26,8 @@ function drawLines(
   { camera, width, height }: LivingFrame,
 ): void {
   for (let k = 0; k < lines.length; k += 4) {
-    const kind = lines[k + 2]!;
+    // Light does not animate: a new line is simply there.
+    const kind = lines[k + 2]! % FRESH_LINE;
     const [ax, ay] = screen(lines[k]!);
     const [bx, by] = screen(lines[k + 1]!);
     if (Math.max(ax, bx) < -40 || Math.min(ax, bx) > width + 40 ||

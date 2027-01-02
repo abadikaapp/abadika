@@ -139,3 +139,48 @@
   left: var(--s3);
   width: auto;
 }
+
+.ui2-living-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.ui2-living-note-title,
+.ui2-living-old,
+.ui2-living-why,
+.ui2-living-quote {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.ui2-living-old {
+  color: var(--fg-2);
+  text-decoration: line-through;
+}
+
+.ui2-living-quote {
+  margin-top: var(--s1);
+  padding-left: var(--s3);
+  border-left: var(--ring-w) solid var(--line);
+  font-size: var(--t-sm);
+}
+
+.ui2-living-quotes summary {
+  cursor: pointer;
+}
+
+.ui2-living-card .ui2-living-link {
+  align-self: flex-start;
+  height: auto;
+  text-align: left;
+  white-space: normal;
+}
+
+/* The card scrolls as one; its parts keep their height. */
+.ui2-living-card > * {
+  flex-shrink: 0;
+}

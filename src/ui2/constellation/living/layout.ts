@@ -51,6 +51,8 @@ export interface LivingScene {
   readonly topics: readonly LivingTopicPlace[];
   /** Lines as node pairs, three numbers each: from, to, kind. */
   readonly links: Uint32Array;
+  /** One per line: 1 when it was not there before the last change, so it fades in. */
+  readonly fresh: Uint8Array;
 }
 
 /** A stable number in [0, 1) from an id, so a place survives a restart. */
@@ -164,7 +166,7 @@ export function buildLivingScene(chats: LivingChats): LivingScene {
     }
   }
   const reach = topics.reduce((far, topic, t) => Math.max(far, suns[t]![0] + topic.extent), rmax);
-  return { count, chats: chatCount, nodes, rmax, reach, rings, topics, links };
+  return { count, chats: chatCount, nodes, rmax, reach, rings, topics, links, fresh: new Uint8Array(links.length / 3) };
 }
 
 /** Writes the place of node `i` at `phase` seconds of motion into `out`. */

@@ -10,6 +10,7 @@ export const LINE_FULL_PX = 75;
 /** A topic's own lines appear while its radius on screen grows through these. */
 export const INNER_FROM_PX = 55;
 export const INNER_FULL_PX = 100;
+export const FRESH_LINE = 8;
 /** A line bows by this share of its length. */
 export const LINE_BOW = 0.13;
 
@@ -24,8 +25,9 @@ function topicOfNodes(scene: LivingScene): Int32Array {
 }
 
 /**
- * Four numbers per line: from, to, kind, and the reach of the topic both ends
- * are in (-1 for a line between topics, which shows from far away).
+ * Four numbers per line: from, to, kind (plus `FRESH_LINE` while it fades in),
+ * and the reach of the topic both ends are in (-1 for a line between topics,
+ * which shows from far away).
  */
 export function lineInstances(scene: LivingScene): Float32Array {
   const topic = topicOfNodes(scene);
@@ -35,7 +37,7 @@ export function lineInstances(scene: LivingScene): Float32Array {
     const from = scene.links[k * 3]!;
     const to = scene.links[k * 3 + 1]!;
     const inside = topic[from]! >= 0 && topic[from] === topic[to];
-    out.set([from, to, scene.links[k * 3 + 2]!, inside ? scene.topics[topic[from]!]!.extent : -1], k * 4);
+    out.set([from, to, scene.links[k * 3 + 2]! + (scene.fresh[k] ? FRESH_LINE : 0), inside ? scene.topics[topic[from]!]!.extent : -1], k * 4);
   }
   return out;
 }

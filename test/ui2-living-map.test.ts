@@ -499,6 +499,95 @@ test("WP43: card, then the existing reader, then back to the same view", async (
   view.handle.destroy();
 });
 
+const CHAT_CARD = {
+  total: 3,
+  not_curated: 0,
+  notes: [
+    { kind: "decision", title: "Water at dawn", summary: "Beds get water at six.", why: "Less is lost to heat.",
+      superseded: false, replaced_by: null, quotes: ["let us water at six"] },
+    { kind: "question", title: "Which hose?", summary: "", why: null, superseded: false, replaced_by: null, quotes: [] },
+    { kind: "decision", title: "Water at noon", summary: "", why: null, superseded: true,
+      replaced_by: "Water at dawn", quotes: ["noon is fine"] },
+  ],
+};
+
+test("WP44: a chat's card says what applies, why, what is open and its links; its topic's card counts", async (t) => {
+  const columns = livingMapColumns(livingMapFixture(600));
+  const calls: [string, unknown][] = [];
+  const view = page(t, (async (command: string, args: unknown) => {
+    calls.push([command, args]);
+    if (command === "read_living_card") return CHAT_CARD;
+    if (command === "read_living_topic") return { total: 1, not_curated: 2, notes: [CHAT_CARD.notes[0]] };
+    return columns;
+  }) as Invoke);
+  await settle();
+  // The first curated chat that has a line, reached with the keyboard.
+  const node = columns.state.findIndex((state, i) => state > 0 && columns.link_from.includes(i));
+  view.key("Home");
+  for (let i = 0; i < node; i += 1) view.key("PageDown");
+  view.key("Enter");
+  await settle();
+  const card = () => view.handle.element.querySelector<HTMLElement>(".ui2-living-card")!;
+  assert.equal(view.doc.activeElement, card().querySelector("h2"), "the keyboard is on the card");
+  const text = card().textContent!;
+  for (const part of ["What applies now", "Water at dawn", "Why", "Less is lost to heat.", "Open questions",
+    "Which hose?", "Replaced by “Water at dawn”", "let us water at six", "Connected", "Show full chat"]) {
+    assert.ok(text.includes(part), part);
+  }
+  assert.equal(card().querySelector("details")!.open, false, "a quote is one click away");
+  const topic = columns.topic[node]!;
+  assert.ok(text.includes(`Topic: ${columns.topic_names[topic]}`));
+  assert.ok(!text.includes(columns.ids[node]!) && !/supersedes|depends_on|supported_in/.test(text));
+  assert.deepEqual(calls.find(([name]) => name === "read_living_card")![1], { id: columns.ids[node] });
+
+  view.button(`Topic: ${columns.topic_names[topic]}`).click();
+  await settle();
+  const members = columns.topic.filter((entry) => entry === topic).length;
+  assert.equal(card().querySelector("h2")!.textContent, columns.topic_names[topic]);
+  assert.ok(card().textContent!.includes(`In this topic: ${members} chats`));
+  assert.ok(card().textContent!.includes("Not curated yet: 2 chats"));
+  assert.deepEqual(calls.find(([name]) => name === "read_living_topic")![1], { topic: columns.topic_keys[topic] });
+
+  view.i18n.setLocale("id");
+  assert.ok(card().textContent!.includes("Yang berlaku sekarang"));
+  view.handle.destroy();
+  assert.equal(view.doc.body.textContent, "");
+});
+
+test("WP44: published notes move their chats to the topic without a reload", async (t) => {
+  const columns = livingMapColumns(livingMapFixture(600));
+  // The same map before one of its curated chats had notes.
+  const moved = columns.state.findIndex((state) => state > 0);
+  const before = {
+    ...columns,
+    topic: columns.topic.map((topic, i) => (i === moved ? -1 : topic)),
+    state: columns.state.map((state, i) => (i === moved ? 0 : state)),
+  };
+  let answer = before;
+  // A fresh copy each time, as an answer over IPC is.
+  const view = page(t, (async () => structuredClone(answer)) as Invoke);
+  await settle();
+  const engine = view.handle.engine()!;
+  engine.setMode("full");
+  view.key("Home");
+  for (let i = 0; i < moved; i += 1) view.key("PageDown");
+  view.key("Enter");
+  assert.match(view.handle.element.textContent!, /Not curated yet/);
+  engine.pause();
+  const camera = engine.camera();
+  answer = columns;
+  await view.handle.refresh();
+  assert.equal(view.handle.engine(), engine, "the same map, not a new one");
+  assert.deepEqual(engine.camera().z > 0 && camera.z > 0, true);
+  assert.equal(engine.selected(), moved, "the chosen chat stays chosen");
+  assert.ok(!/Not curated yet/.test(view.handle.element.querySelector(".ui2-living-card")!.textContent!));
+  const start = engine.screenOf(moved);
+  engine.resume();
+  await new Promise((resolve) => setTimeout(resolve, 2_600));
+  const end = engine.screenOf(moved);
+  assert.ok(Math.hypot(end[0] - start[0], end[1] - start[1]) > 5, "it travelled");
+});
+
 test("WP43: Lock clears every title from the page, and a late answer does nothing", async (t) => {
   const columns = livingMapColumns(livingMapFixture(600));
   const view = page(t, (async () => columns) as Invoke);

@@ -5,7 +5,7 @@
  * drawn first, then the lines, then curated chats and suns.
  */
 import { NODE_STRIDE, TILT } from "./layout.js";
-import { INNER_FROM_PX, INNER_FULL_PX, LINE_BOW, LINE_FROM_PX, LINE_FULL_PX, lineInstances } from "./lines.js";
+import { FRESH_LINE, INNER_FROM_PX, INNER_FULL_PX, LINE_BOW, LINE_FROM_PX, LINE_FULL_PX, lineInstances } from "./lines.js";
 import type { RendererFactory } from "./view.js";
 
 const ROW = 256; // nodes per texture row, two texels each
@@ -54,10 +54,10 @@ void main(){
 }`;
 
 const LINE_VERTEX = `${COMMON}
-layout(location=0) in vec4 aLine;
+layout(location=0) in vec4 aLine;uniform float uFade;
 flat out int vKind;flat out float vLength,vShow;out float vX,vSide;
 void main(){
-  int from=int(aLine.x),to=int(aLine.y);vKind=int(aLine.z);
+  int from=int(aLine.x),to=int(aLine.y);vKind=int(aLine.z)%${FRESH_LINE};
   float s=float(gl_VertexID>>1)/${SEGMENTS}.,side=float(gl_VertexID&1)*2.-1.;
   vec2 A=place(from),B=place(to),D=B-A;float len=length(D)+.001;
   vec2 C=(A+B)*.5+vec2(-D.y,D.x)*${/* @__PURE__ */ f(LINE_BOW)};
@@ -65,6 +65,7 @@ void main(){
   vX=s;vSide=side;vLength=len*uZ;
   vShow=smoothstep(${/* @__PURE__ */ f(LINE_FROM_PX)},${/* @__PURE__ */ f(LINE_FULL_PX)},vLength);
   if(aLine.w>=0.)vShow*=smoothstep(${/* @__PURE__ */ f(INNER_FROM_PX)},${/* @__PURE__ */ f(INNER_FULL_PX)},aLine.w*uZ);
+  if(int(aLine.z)>=${FRESH_LINE})vShow*=uFade;
   if(vKind==4)p+=n*(mod(float(gl_VertexID>>1),2.)*2.-1.)*2.2*smoothstep(0.,.15,s)*smoothstep(1.,.85,s);
   float w=(vKind==0?.6:vKind==2?1.25:.9)*uDpr;
   vec2 offset=n*side*(w+.7)*2./uView;
@@ -121,7 +122,7 @@ export const createGlRenderer: RendererFactory = (canvas, scene, colors, onLost)
 
   const names = [
     "uNodes", "uOffsets", "uPhase", "uZ", "uDpr", "uCamera", "uView", "uRmax", "uPass", "uRaw", "uLive", "uDead",
-    "uHues", "uGlow", "uTime", "uMove", "uHot", "uContinues", "uSupports", "uConflicts",
+    "uHues", "uGlow", "uTime", "uMove", "uHot", "uContinues", "uSupports", "uConflicts", "uFade",
   ] as const;
   const uniformsOf = (program: WebGLProgram) => Object.fromEntries(
     names.map((name) => [name, context.getUniformLocation(program, name)]),
@@ -205,6 +206,7 @@ export const createGlRenderer: RendererFactory = (canvas, scene, colors, onLost)
         use(lineProgram, lineUniforms);
         context.uniform1f(lineUniforms.uTime, frame.phase);
         context.uniform1f(lineUniforms.uMove, 1);
+        context.uniform1f(lineUniforms.uFade, frame.fade);
         context.uniform3fv(lineUniforms.uHot, rgb(colors.hot));
         context.uniform3fv(lineUniforms.uContinues, rgb(colors.continues));
         context.uniform3fv(lineUniforms.uSupports, rgb(colors.supports));

@@ -118,6 +118,45 @@ export function asLivingChats(value: unknown): LivingChats {
   };
 }
 
+export interface LivingNote {
+  kind: string;
+  title: string;
+  summary: string;
+  why: string | null;
+  superseded: boolean;
+  replacedBy: string | null;
+  quotes: string[];
+}
+
+/** What a card shows from the curated notes (`read_living_card`, `read_living_topic`). */
+export interface LivingCardData {
+  notes: LivingNote[];
+  /** Notes before the limit. */
+  total: number;
+  notCurated: number;
+}
+
+export function asLivingCard(value: unknown): LivingCardData {
+  const raw = (value ?? {}) as Record<string, unknown>;
+  const text = (entry: unknown): string | null => (typeof entry === "string" && entry ? entry : null);
+  const count = (entry: unknown): number => (Number.isInteger(entry) && (entry as number) > 0 ? (entry as number) : 0);
+  if (!Array.isArray(raw.notes)) throw new Error("living map: bad card");
+  const notes = raw.notes.map((entry): LivingNote => {
+    const note = (entry ?? {}) as Record<string, unknown>;
+    if (typeof note.title !== "string") throw new Error("living map: bad card");
+    return {
+      kind: String(note.kind),
+      title: note.title,
+      summary: text(note.summary) ?? "",
+      why: text(note.why),
+      superseded: note.superseded === true,
+      replacedBy: text(note.replaced_by),
+      quotes: Array.isArray(note.quotes) ? note.quotes.filter((q): q is string => typeof q === "string") : [],
+    };
+  });
+  return { notes, total: Math.max(notes.length, count(raw.total)), notCurated: count(raw.not_curated) };
+}
+
 /** Takes every title and id out of memory (Lock, leaving the page). */
 export function wipeLivingChats(chats: LivingChats): void {
   chats.titles.fill("");
