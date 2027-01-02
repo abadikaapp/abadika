@@ -8,9 +8,9 @@
 //! See `antigravity-contract.md` in this directory for the full record-type,
 //! classification contract, and explicit assumptions.
 use super::{
-    clamp_record_type, iter_complete_lines, raw_sha256, trim_cr, within_nesting_limit, AgentApp,
-    LineParseError, ParseCounts, ParsedBatch, ParsedLine, RecordClass, SessionSourceContext,
-    ToolUseRef, MAX_JSON_NESTING, MAX_LINE_BYTES,
+    clamp_record_type, contains_program_tag, is_program_text, iter_complete_lines, raw_sha256,
+    trim_cr, within_nesting_limit, AgentApp, LineParseError, ParseCounts, ParsedBatch, ParsedLine,
+    RecordClass, SessionSourceContext, ToolUseRef, MAX_JSON_NESTING, MAX_LINE_BYTES,
 };
 use serde_json::Value;
 
@@ -23,16 +23,10 @@ pub fn is_supported_transcript_file_name(name: &str) -> bool {
     name == SUPPORTED_TRANSCRIPT_FILE
 }
 
-/// Wrapper markers injected by the harness/runtime into step content.
-/// If any appears in a `USER_INPUT` step — even mixed with owner text —
-/// the line is NOT classified as `RecordClass::Owner`.
-const SUMMARY_WRAPPER_TAGS: &[&str] = &["<CONTEXT_SUMMARY>"];
-const SYSTEM_WRAPPER_TAGS: &[&str] = &[
-    "<system-reminder>",
-    "<SYSTEM_MESSAGE>",
-    "<SUBAGENT_NOTIFICATION>",
-    "<task-notification>",
-];
+/// Extra harness tag names (without `<`/`>`) specific to Antigravity steps.
+/// Matched with or without attributes anywhere in step content via `mod.rs`.
+const SUMMARY_WRAPPER_TAG_NAMES: &[&str] = &["CONTEXT_SUMMARY"];
+const EXTRA_SYSTEM_WRAPPER_TAG_NAMES: &[&str] = &["SYSTEM_MESSAGE", "SUBAGENT_NOTIFICATION"];
 
 fn opt_str(obj: &serde_json::Map<String, Value>, key: &str) -> Option<String> {
     obj.get(key)
@@ -49,8 +43,15 @@ fn opt_u64(obj: &serde_json::Map<String, Value>, key: &str) -> Option<u64> {
     obj.get(key).and_then(Value::as_u64)
 }
 
-fn has_any_tag(text: &str, tags: &[&str]) -> bool {
-    tags.iter().any(|tag| text.contains(tag))
+/// When a `USER_INPUT` step starts with `<USER_REQUEST>`, returns the trimmed
+/// text inside `<USER_REQUEST>...</USER_REQUEST>` (excluding anything outside).
+/// If there is no closing `</USER_REQUEST>`, returns `None` so the caller treats
+/// the line as program text (fail-safe: never `owner`).
+fn unwrap_user_request(text: &str) -> Option<&str> {
+    let trimmed = text.trim_start();
+    let after_open = trimmed.strip_prefix("<USER_REQUEST>")?;
+    let end = after_open.find("</USER_REQUEST>")?;
+    Some(after_open[..end].trim())
 }
 
 fn extract_tool_calls(obj: &serde_json::Map<String, Value>) -> Vec<ToolUseRef> {
@@ -206,7 +207,7 @@ pub fn parse_line(
         );
     };
 
-    let record_type = obj
+    let mut record_type = obj
         .get("type")
         .and_then(Value::as_str)
         .map(clamp_record_type)
@@ -232,7 +233,14 @@ pub fn parse_line(
         "CHECKPOINT" | "CONTEXT_SUMMARY" | "SUMMARY"
     );
 
-    let text = extract_content_text(obj);
+    let mut text = extract_content_text(obj);
+    if record_type == "USER_INPUT" {
+        if let Some(raw_text) = text.as_deref() {
+            if let Some(inner) = unwrap_user_request(raw_text) {
+                text = (!inner.is_empty()).then(|| inner.to_owned());
+            }
+        }
+    }
     let tool_uses = extract_tool_calls(obj);
     let tool_result_ids = extract_tool_result_ids(obj);
     let has_tool_result = !tool_result_ids.is_empty()
@@ -243,8 +251,13 @@ pub fn parse_line(
         || source.as_deref() == Some("TOOL");
 
     let text_ref = text.as_deref();
-    let has_summary_tag = text_ref.is_some_and(|t| has_any_tag(t, SUMMARY_WRAPPER_TAGS));
-    let has_system_tag = text_ref.is_some_and(|t| has_any_tag(t, SYSTEM_WRAPPER_TAGS));
+    let has_summary_tag = text_ref.is_some_and(|t| {
+        SUMMARY_WRAPPER_TAG_NAMES
+            .iter()
+            .any(|tag| contains_program_tag(t, tag))
+    });
+    let has_system_tag =
+        text_ref.is_some_and(|t| is_program_text(t, EXTRA_SYSTEM_WRAPPER_TAG_NAMES, &[]));
     let is_helper = ctx.is_subagent || is_sidechain || agent_id.is_some();
 
     let class = match record_type.as_str() {
@@ -257,7 +270,7 @@ pub fn parse_line(
         "PLANNER_RESPONSE" => {
             if is_meta {
                 RecordClass::System
-            } else if source.as_deref() == Some("USER") {
+            } else if matches!(source.as_deref(), Some("USER") | Some("USER_EXPLICIT")) {
                 // Fail-safe: conflicting source and type never classify as owner.
                 RecordClass::System
             } else if text.is_some() {
@@ -269,22 +282,33 @@ pub fn parse_line(
             }
         }
         "USER_INPUT" => {
-            if is_meta || has_system_tag {
+            if is_meta {
                 RecordClass::System
             } else if has_summary_tag {
                 RecordClass::Summary
+            } else if has_system_tag {
+                RecordClass::System
             } else if has_tool_result {
                 RecordClass::Tool
             } else if is_helper {
                 RecordClass::AgentBrief
-            } else if matches!(source.as_deref(), None | Some("USER")) && text.is_some() {
-                RecordClass::Owner
+            } else if matches!(
+                source.as_deref(),
+                None | Some("USER") | Some("USER_EXPLICIT")
+            ) {
+                if text.is_some() {
+                    RecordClass::Owner
+                } else {
+                    RecordClass::Technical
+                }
             } else if source.as_deref() == Some("SYSTEM") {
                 RecordClass::System
             } else if matches!(source.as_deref(), Some("SUBAGENT") | Some("AGENT")) {
                 RecordClass::AgentBrief
             } else {
-                RecordClass::Technical
+                let unknown_src = source.as_deref().unwrap_or("missing");
+                record_type = clamp_record_type(&format!("USER_INPUT:{unknown_src}"));
+                RecordClass::Unknown
             }
         }
         _ => match source.as_deref() {

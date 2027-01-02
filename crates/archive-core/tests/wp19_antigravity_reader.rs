@@ -163,3 +163,78 @@ fn handles_malformed_incomplete_utf8_oversized_and_deep_nesting_without_crash() 
     );
     assert_eq!(huge_batch.counts.oversized, 1);
 }
+
+#[test]
+fn rejects_unlisted_program_tags_attributes_and_interrupt_markers_as_owner() {
+    let program_texts = [
+        "<bash-stdout>ok</bash-stdout>",
+        "<bash-input>ls</bash-input>",
+        "<local-command-stderr>boom</local-command-stderr>",
+        "<command-message>help</command-message>",
+        "<ci-monitor-event>green</ci-monitor-event>",
+        r#"<teammate-message id="a">hi</teammate-message>"#,
+        r#"<system-reminder kind="x">note</system-reminder>"#,
+        "[Request interrupted by user for tool use]",
+        r#"mixed with <system-reminder kind="x">note</system-reminder> text"#,
+        "  <future-wrapper>generated</future-wrapper>",
+        "<div>html starting message fails safe</div>",
+        r#"<USER_REQUEST>only open tag without closing"#,
+    ];
+    let mut input = Vec::new();
+    for (i, text) in program_texts.iter().enumerate() {
+        let line = serde_json::json!({
+            "step_index": i,
+            "source": "USER",
+            "type": "USER_INPUT",
+            "content": text
+        });
+        input.extend_from_slice(serde_json::to_string(&line).unwrap().as_bytes());
+        input.push(b'\n');
+    }
+    let batch = parse_batch(&input, 1, SessionSourceContext::default());
+    for (i, text) in program_texts.iter().enumerate() {
+        assert!(
+            !batch.records[i].class.is_owner(),
+            "program text must not be owner: {text:?}, got {:?}",
+            batch.records[i].class
+        );
+        assert_eq!(batch.records[i].class, RecordClass::System);
+    }
+}
+
+#[test]
+fn handles_user_explicit_unknown_source_and_user_request_wrapper() {
+    let lines = [
+        // 1. USER_EXPLICIT -> Owner
+        r#"{"step_index":0,"source":"USER_EXPLICIT","type":"USER_INPUT","content":"Ship the backup check."}"#,
+        // 2. Unknown source on USER_INPUT -> Unknown and counted (never silently technical or owner)
+        r#"{"step_index":1,"source":"USER_MYSTERY_V9","type":"USER_INPUT","content":"Mystery input."}"#,
+        // 3. <USER_REQUEST>...</USER_REQUEST> wrapper extracts inner owner text, excludes outside
+        r#"{"step_index":2,"source":"USER_EXPLICIT","type":"USER_INPUT","content":"<USER_REQUEST>\nRead the docs and fix bug 42.\n</USER_REQUEST>\n<ADDITIONAL_METADATA>ignored time</ADDITIONAL_METADATA>"}"#,
+        // 4. <USER_REQUEST> wrapping a program tag still fails safe to System (not Owner)
+        r#"{"step_index":3,"source":"USER_EXPLICIT","type":"USER_INPUT","content":"<USER_REQUEST><system-reminder kind=\"x\">internal</system-reminder></USER_REQUEST>"}"#,
+        // 5. <USER_REQUEST> with empty inner text -> Technical (not Owner)
+        r#"{"step_index":4,"source":"USER","type":"USER_INPUT","content":"<USER_REQUEST>   </USER_REQUEST>"}"#,
+    ];
+    let mut input = lines.join("\n").into_bytes();
+    input.push(b'\n');
+
+    let batch = parse_batch(&input, 1, SessionSourceContext::default());
+    assert_eq!(batch.records[0].class, RecordClass::Owner);
+    assert_eq!(
+        batch.records[0].text.as_deref(),
+        Some("Ship the backup check.")
+    );
+    assert_eq!(batch.records[1].class, RecordClass::Unknown);
+    assert_eq!(
+        batch.counts.unknown_types.get("USER_INPUT:USER_MYSTERY_V9"),
+        Some(&1)
+    );
+    assert_eq!(batch.records[2].class, RecordClass::Owner);
+    assert_eq!(
+        batch.records[2].text.as_deref(),
+        Some("Read the docs and fix bug 42.")
+    );
+    assert_eq!(batch.records[3].class, RecordClass::System);
+    assert_eq!(batch.records[4].class, RecordClass::Technical);
+}
