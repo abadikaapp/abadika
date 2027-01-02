@@ -1,35 +1,52 @@
-//! WP19 P8: pure Codex `.jsonl` session reader.
+//! WP19 P8: pure Codex `.jsonl` and `.zst` session reader.
 //!
-//! No filesystem, database, network, or clock access; zero new dependencies.
-//! `.zst` decompression is NOT implemented here — a dependency comparison is
-//! waiting in `.task-work/QUESTION.md`. Every field is treated as optional;
-//! raw lines are preserved byte-for-byte via `raw_start..raw_end` and `raw_sha256`.
+//! No filesystem, database, network, or clock access. Every field is treated as
+//! optional; raw lines are preserved byte-for-byte via `raw_start..raw_end` and
+//! `raw_sha256`. `.zst` decoding streams through `ruzstd` (>=0.9.1, <0.10; MIT)
+//! with strict unpacked-byte and window-size limits and never trusts header sizes.
 //!
 //! See `codex-contract.md` in this directory for the full record-type,
 //! classification contract, and explicit assumptions.
 use super::{
-    clamp_record_type, iter_complete_lines, raw_sha256, trim_cr, within_nesting_limit, AgentApp,
-    LineParseError, ParseCounts, ParsedBatch, ParsedLine, RecordClass, SessionSourceContext,
-    ToolUseRef, MAX_JSON_NESTING, MAX_LINE_BYTES,
+    clamp_record_type, is_program_text, iter_complete_lines, raw_sha256, trim_cr,
+    within_nesting_limit, AgentApp, LineParseError, ParseCounts, ParsedBatch, ParsedLine,
+    RecordClass, SessionSourceContext, ToolUseRef, MAX_JSON_NESTING, MAX_LINE_BYTES,
 };
+use ruzstd::decoding::errors::FrameDecoderError;
+use ruzstd::decoding::{BlockDecodingStrategy, FrameDecoder};
 use serde_json::Value;
+use std::io::{Cursor, Read};
 
-/// Maximum unpacked byte limit to enforce once a `.zst` decoder is approved.
+/// Maximum unpacked byte limit enforced while streaming `.zst` input.
 pub const MAX_DECOMPRESSED_BYTES: u64 = 256 * 1024 * 1024;
+/// Maximum zstd window size accepted per frame before allocation.
+pub const MAX_ZST_WINDOW_BYTES: u64 = 16 * 1024 * 1024;
+/// Read buffer size used when draining decoded zstd blocks.
+const ZST_READ_CHUNK_BYTES: usize = 64 * 1024;
 
-/// Program-injected wrapper markers that appear inside Codex `user` message text.
-/// If any appears anywhere in the text — even mixed with owner text —
-/// the line is NOT classified as `RecordClass::Owner`.
-const SYSTEM_WRAPPER_TAGS: &[&str] = &[
-    "<environment_context>",
-    "<user_instructions>",
-    "<system-reminder>",
-    "<INSTRUCTIONS>",
-    "<permissions instructions>",
-    "<collaboration_mode>",
-    "<task-notification>",
-    "<turn_aborted>",
+/// Errors returned by the bounded pure `.zst` decoder.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ZstDecodeError {
+    /// Unpacked stream exceeded `max_bytes`.
+    LimitExceeded,
+    /// Frame declared a window larger than `max_window_bytes`.
+    WindowTooLarge,
+    /// Corrupt, truncated, empty, or trailing non-frame garbage input.
+    InvalidData(String),
+}
+
+/// Extra Codex-specific program tag names (without `<`/`>`), matched anywhere
+/// in text with or without attributes via `mod.rs::is_program_text`.
+const CODEX_EXTRA_SYSTEM_TAG_NAMES: &[&str] = &[
+    "environment_context",
+    "user_instructions",
+    "INSTRUCTIONS",
+    "permissions instructions",
+    "collaboration_mode",
+    "turn_aborted",
 ];
+/// Extra Codex-specific leading prefixes that mark program-injected user text.
+const CODEX_SYSTEM_PREFIXES: &[&str] = &["# AGENTS.md instructions"];
 
 /// Returns `true` for plain `.jsonl` or archived `.zst` / `.jsonl.zst` Codex filenames.
 pub fn is_codex_session_file_name(name: &str) -> bool {
@@ -57,7 +74,7 @@ fn opt_bool(obj: &serde_json::Map<String, Value>, key: &str) -> bool {
 }
 
 fn has_system_wrapper(text: &str) -> bool {
-    SYSTEM_WRAPPER_TAGS.iter().any(|tag| text.contains(tag))
+    is_program_text(text, CODEX_EXTRA_SYSTEM_TAG_NAMES, CODEX_SYSTEM_PREFIXES)
 }
 
 fn extract_content_text(obj: &serde_json::Map<String, Value>, keys: &[&str]) -> Option<String> {
@@ -386,4 +403,86 @@ pub fn parse_batch(input: &[u8], first_line_number: u64, ctx: SessionSourceConte
         has_incomplete_tail,
         counts,
     }
+}
+
+/// Decodes one or more concatenated Zstandard frames from `input` while
+/// strictly bounding both the per-frame window size (before allocation) and
+/// the total unpacked byte count (while streaming; header sizes are ignored).
+/// Rejects empty input, truncated frames, and trailing non-frame garbage.
+pub fn decode_zst_bounded(
+    input: &[u8],
+    max_bytes: u64,
+    max_window_bytes: u64,
+) -> Result<Vec<u8>, ZstDecodeError> {
+    if input.is_empty() {
+        return Err(ZstDecodeError::InvalidData("empty zst input".to_owned()));
+    }
+    let mut decoder = FrameDecoder::new();
+    decoder.set_max_window_size(max_window_bytes);
+    let mut out = Vec::new();
+    let mut chunk = vec![0u8; ZST_READ_CHUNK_BYTES];
+    let mut offset = 0usize;
+
+    while offset < input.len() {
+        let mut cursor = Cursor::new(&input[offset..]);
+        if let Err(err) = decoder.reset(&mut cursor) {
+            return Err(match err {
+                FrameDecoderError::WindowSizeTooBig { .. } => ZstDecodeError::WindowTooLarge,
+                other => ZstDecodeError::InvalidData(other.to_string()),
+            });
+        }
+        while !decoder.is_finished() || decoder.can_collect() > 0 {
+            if !decoder.is_finished() && decoder.can_collect() == 0 {
+                let before = cursor.position();
+                if let Err(err) =
+                    decoder.decode_blocks(&mut cursor, BlockDecodingStrategy::UptoBlocks(1))
+                {
+                    return Err(ZstDecodeError::InvalidData(err.to_string()));
+                }
+                if cursor.position() == before
+                    && !decoder.is_finished()
+                    && decoder.can_collect() == 0
+                {
+                    return Err(ZstDecodeError::InvalidData(
+                        "truncated zst frame".to_owned(),
+                    ));
+                }
+            }
+            while decoder.can_collect() > 0 {
+                let n = decoder
+                    .read(&mut chunk)
+                    .map_err(|err| ZstDecodeError::InvalidData(err.to_string()))?;
+                if n == 0 {
+                    break;
+                }
+                let next_len = (out.len() as u64)
+                    .checked_add(n as u64)
+                    .ok_or(ZstDecodeError::LimitExceeded)?;
+                if next_len > max_bytes {
+                    return Err(ZstDecodeError::LimitExceeded);
+                }
+                out.extend_from_slice(&chunk[..n]);
+            }
+        }
+        let consumed = cursor.position() as usize;
+        if consumed == 0 {
+            return Err(ZstDecodeError::InvalidData(
+                "zst frame consumed zero bytes".to_owned(),
+            ));
+        }
+        offset += consumed;
+    }
+
+    Ok(out)
+}
+
+/// Decodes a `.zst` Codex rollout stream with `MAX_DECOMPRESSED_BYTES` and
+/// `MAX_ZST_WINDOW_BYTES`, then parses it identically to `parse_batch`.
+pub fn parse_zst_batch(
+    input: &[u8],
+    first_line_number: u64,
+    ctx: SessionSourceContext,
+) -> Result<ParsedBatch, ZstDecodeError> {
+    let decoded = decode_zst_bounded(input, MAX_DECOMPRESSED_BYTES, MAX_ZST_WINDOW_BYTES)?;
+    Ok(parse_batch(&decoded, first_line_number, ctx))
 }
