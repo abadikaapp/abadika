@@ -497,7 +497,9 @@ impl EvalHarness {
         let state = StateStore::open(dir.path().join("state.sqlite3")).unwrap();
         let index = IndexStore::open(dir.path().join("index.sqlite3")).unwrap();
         let security = SecurityGate::open(dir.path().join("security.json")).unwrap();
-        security.initialize(b"synthetic-wp45-eval-passphrase").unwrap();
+        security
+            .initialize(b"synthetic-wp45-eval-passphrase")
+            .unwrap();
 
         let mut sources_by_id = std::collections::BTreeMap::new();
         for chat in CHATS {
@@ -588,7 +590,9 @@ impl EvalHarness {
         let core = IntegrationCore::new(&archive, &index, &security);
         let seed_topic = |slug: &str,
                           gen_id: &str,
-                          records_fn: &dyn Fn(&dyn Fn(&str) -> (String, &'static str)) -> Vec<(String, String)>| {
+                          records_fn: &dyn Fn(
+            &dyn Fn(&str) -> (String, &'static str),
+        ) -> Vec<(String, String)>| {
             let plan = build_curation_plan(
                 &core,
                 &state,
@@ -675,8 +679,26 @@ impl EvalHarness {
             let (s6, m6) = get("10000000-0000-4000-8000-000000000006");
             let (s8, m8) = get("10000000-0000-4000-8000-000000000008");
             vec![
-                (s6.clone(), upsert_rec("garden/decision/planter-initial", CuratedNodeKind::Decision, "Initial planters: terracotta pots", "Terracotta pots on the east rail for basil and thyme.", span_for(&s6, m6, "terracotta pots on the east rail"))),
-                (s8.clone(), upsert_rec("garden/fact/compost", CuratedNodeKind::Fact, "Compost bin", "18-liter bokashi bucket under the kitchen sink.", span_for(&s8, m8, "18-liter bokashi bucket"))),
+                (
+                    s6.clone(),
+                    upsert_rec(
+                        "garden/decision/planter-initial",
+                        CuratedNodeKind::Decision,
+                        "Initial planters: terracotta pots",
+                        "Terracotta pots on the east rail for basil and thyme.",
+                        span_for(&s6, m6, "terracotta pots on the east rail"),
+                    ),
+                ),
+                (
+                    s8.clone(),
+                    upsert_rec(
+                        "garden/fact/compost",
+                        CuratedNodeKind::Fact,
+                        "Compost bin",
+                        "18-liter bokashi bucket under the kitchen sink.",
+                        span_for(&s8, m8, "18-liter bokashi bucket"),
+                    ),
+                ),
             ]
         });
         seed_topic("garden", "gen:v1:wp45-garden-2", &|get| {
@@ -692,16 +714,51 @@ impl EvalHarness {
             let (s11, m11) = get("10000000-0000-4000-8000-000000000011");
             let (s12, m12) = get("10000000-0000-4000-8000-000000000012");
             vec![
-                (s9.clone(), upsert_rec("finance/decision/dana-awal", CuratedNodeKind::Decision, "Dana darurat awal 6 bulan", "Target awal 6 bulan pengeluaran di rekening tabungan biasa.", span_for(&s9, m9, "6 bulan pengeluaran"))),
-                (s11.clone(), upsert_rec("finance/fact/belanja", CuratedNodeKind::Fact, "Batas belanja makanan", "Batas belanja bahan makanan Rp4.500.000 per bulan, evaluasi tanggal 28.", span_for(&s11, m11, "Rp4.500.000"))),
-                (s12.clone(), upsert_rec("finance/question/asuransi", CuratedNodeKind::Question, "Perlindungan banjir asuransi rumah", "Apakah polis asuransi rumah perlu tambahan perlindungan banjir?", span_for(&s12, m12, "perlindungan banjir tambahan"))),
+                (
+                    s9.clone(),
+                    upsert_rec(
+                        "finance/decision/dana-awal",
+                        CuratedNodeKind::Decision,
+                        "Dana darurat awal 6 bulan",
+                        "Target awal 6 bulan pengeluaran di rekening tabungan biasa.",
+                        span_for(&s9, m9, "6 bulan pengeluaran"),
+                    ),
+                ),
+                (
+                    s11.clone(),
+                    upsert_rec(
+                        "finance/fact/belanja",
+                        CuratedNodeKind::Fact,
+                        "Batas belanja makanan",
+                        "Batas belanja bahan makanan Rp4.500.000 per bulan, evaluasi tanggal 28.",
+                        span_for(&s11, m11, "Rp4.500.000"),
+                    ),
+                ),
+                (
+                    s12.clone(),
+                    upsert_rec(
+                        "finance/question/asuransi",
+                        CuratedNodeKind::Question,
+                        "Perlindungan banjir asuransi rumah",
+                        "Apakah polis asuransi rumah perlu tambahan perlindungan banjir?",
+                        span_for(&s12, m12, "perlindungan banjir tambahan"),
+                    ),
+                ),
             ]
         });
         seed_topic("finance", "gen:v1:wp45-finance-2", &|get| {
             let (s10, m10) = get("10000000-0000-4000-8000-000000000010");
-            vec![
-                (s10.clone(), supersede_rec("finance/decision/dana-revisi", CuratedNodeKind::Decision, "finance/decision/dana-awal", "Dana darurat 12 bulan", "Naik menjadi 12 bulan pengeluaran di reksa dana pasar uang.", span_for(&s10, m10, "12 bulan pengeluaran di reksa dana pasar uang"))),
-            ]
+            vec![(
+                s10.clone(),
+                supersede_rec(
+                    "finance/decision/dana-revisi",
+                    CuratedNodeKind::Decision,
+                    "finance/decision/dana-awal",
+                    "Dana darurat 12 bulan",
+                    "Naik menjadi 12 bulan pengeluaran di reksa dana pasar uang.",
+                    span_for(&s10, m10, "12 bulan pengeluaran di reksa dana pasar uang"),
+                ),
+            )]
         });
 
         // Travel (ID + EN; supersede station hotel -> Higashiyama machiya)
@@ -709,15 +766,41 @@ impl EvalHarness {
             let (s13, m13) = get("10000000-0000-4000-8000-000000000013");
             let (s15, m15) = get("10000000-0000-4000-8000-000000000015");
             vec![
-                (s13.clone(), upsert_rec("travel/decision/hotel-awal", CuratedNodeKind::Decision, "Hotel dekat Stasiun Kyoto", "Menginap dekat Stasiun Kyoto untuk transit.", span_for(&s13, m13, "hotel dekat Stasiun Kyoto"))),
-                (s15.clone(), upsert_rec("travel/fact/nishiki", CuratedNodeKind::Fact, "Kyoto food: Nishiki Market", "Visit Nishiki Market for yuba sashimi and roasted green tea.", span_for(&s15, m15, "Nishiki Market for yuba sashimi"))),
+                (
+                    s13.clone(),
+                    upsert_rec(
+                        "travel/decision/hotel-awal",
+                        CuratedNodeKind::Decision,
+                        "Hotel dekat Stasiun Kyoto",
+                        "Menginap dekat Stasiun Kyoto untuk transit.",
+                        span_for(&s13, m13, "hotel dekat Stasiun Kyoto"),
+                    ),
+                ),
+                (
+                    s15.clone(),
+                    upsert_rec(
+                        "travel/fact/nishiki",
+                        CuratedNodeKind::Fact,
+                        "Kyoto food: Nishiki Market",
+                        "Visit Nishiki Market for yuba sashimi and roasted green tea.",
+                        span_for(&s15, m15, "Nishiki Market for yuba sashimi"),
+                    ),
+                ),
             ]
         });
         seed_topic("travel", "gen:v1:wp45-travel-2", &|get| {
             let (s14, m14) = get("10000000-0000-4000-8000-000000000014");
-            vec![
-                (s14.clone(), supersede_rec("travel/decision/machiya", CuratedNodeKind::Decision, "travel/decision/hotel-awal", "Machiya di Higashiyama", "Pindah ke machiya tradisional di Higashiyama dekat Kiyomizu-dera.", span_for(&s14, m14, "machiya tradisional di Higashiyama"))),
-            ]
+            vec![(
+                s14.clone(),
+                supersede_rec(
+                    "travel/decision/machiya",
+                    CuratedNodeKind::Decision,
+                    "travel/decision/hotel-awal",
+                    "Machiya di Higashiyama",
+                    "Pindah ke machiya tradisional di Higashiyama dekat Kiyomizu-dera.",
+                    span_for(&s14, m14, "machiya tradisional di Higashiyama"),
+                ),
+            )]
         });
 
         let local_client = ClientAuthority::new(&state, &security)
@@ -774,49 +857,449 @@ struct QuestionCase {
 
 const QUESTIONS: &[QuestionCase] = &[
     // 10 EN curated
-    QuestionCase { id: "q01", lang: "en", category: "curated_superseded", question: "Which oven are we buying for the bakery now?", search_terms: "bakery oven", topic_hint: Some("bakery"), node_key_hint: Some("bakery/decision/oven-stratos"), expected_any: &["Polin Stratos 2"], superseded_old: Some("Rofco B40") },
-    QuestionCase { id: "q02", lang: "en", category: "curated_current", question: "What is our house sourdough loaf hydration percentage?", search_terms: "sourdough hydration", topic_hint: Some("bakery"), node_key_hint: Some("bakery/fact/hydration"), expected_any: &["78 percent"], superseded_old: None },
-    QuestionCase { id: "q03", lang: "en", category: "curated_current", question: "Who supplies our organic bread flour?", search_terms: "bread flour supplier", topic_hint: Some("bakery"), node_key_hint: Some("bakery/fact/flour-mill"), expected_any: &["Heartland Stone Mill"], superseded_old: None },
-    QuestionCase { id: "q04", lang: "en", category: "curated_current", question: "When is the bakery open during the week?", search_terms: "bakery opening hours", topic_hint: Some("bakery"), node_key_hint: Some("bakery/decision/hours"), expected_any: &["Wednesday through Sunday"], superseded_old: None },
-    QuestionCase { id: "q05", lang: "en", category: "curated_superseded", question: "What planter containers are we using on the balcony?", search_terms: "balcony planter", topic_hint: Some("garden"), node_key_hint: Some("garden/decision/planter-cedar"), expected_any: &["cedar troughs"], superseded_old: Some("terracotta") },
-    QuestionCase { id: "q06", lang: "en", category: "curated_current", question: "How do we compost kitchen scraps and coffee grounds?", search_terms: "compost bokashi", topic_hint: Some("garden"), node_key_hint: Some("garden/fact/compost"), expected_any: &["bokashi"], superseded_old: None },
-    QuestionCase { id: "q07", lang: "en", category: "curated_current", question: "Which food market should we visit in Kyoto?", search_terms: "Kyoto food market", topic_hint: Some("travel"), node_key_hint: Some("travel/fact/nishiki"), expected_any: &["Nishiki Market"], superseded_old: None },
-    QuestionCase { id: "q08", lang: "en", category: "curated_current", question: "What day does Heartland deliver flour?", search_terms: "Heartland flour deliver", topic_hint: Some("bakery"), node_key_hint: Some("bakery/fact/flour-mill"), expected_any: &["Tuesday"], superseded_old: None },
-    QuestionCase { id: "q09", lang: "en", category: "curated_current", question: "How big is our bokashi compost bucket?", search_terms: "bokashi bucket liter", topic_hint: Some("garden"), node_key_hint: Some("garden/fact/compost"), expected_any: &["18-liter"], superseded_old: None },
-    QuestionCase { id: "q10", lang: "en", category: "curated_current", question: "What snack should we try at Nishiki Market?", search_terms: "Nishiki Market", topic_hint: Some("travel"), node_key_hint: Some("travel/fact/nishiki"), expected_any: &["yuba sashimi"], superseded_old: None },
+    QuestionCase {
+        id: "q01",
+        lang: "en",
+        category: "curated_superseded",
+        question: "Which oven are we buying for the bakery now?",
+        search_terms: "bakery oven",
+        topic_hint: Some("bakery"),
+        node_key_hint: Some("bakery/decision/oven-stratos"),
+        expected_any: &["Polin Stratos 2"],
+        superseded_old: Some("Rofco B40"),
+    },
+    QuestionCase {
+        id: "q02",
+        lang: "en",
+        category: "curated_current",
+        question: "What is our house sourdough loaf hydration percentage?",
+        search_terms: "sourdough hydration",
+        topic_hint: Some("bakery"),
+        node_key_hint: Some("bakery/fact/hydration"),
+        expected_any: &["78 percent"],
+        superseded_old: None,
+    },
+    QuestionCase {
+        id: "q03",
+        lang: "en",
+        category: "curated_current",
+        question: "Who supplies our organic bread flour?",
+        search_terms: "bread flour supplier",
+        topic_hint: Some("bakery"),
+        node_key_hint: Some("bakery/fact/flour-mill"),
+        expected_any: &["Heartland Stone Mill"],
+        superseded_old: None,
+    },
+    QuestionCase {
+        id: "q04",
+        lang: "en",
+        category: "curated_current",
+        question: "When is the bakery open during the week?",
+        search_terms: "bakery opening hours",
+        topic_hint: Some("bakery"),
+        node_key_hint: Some("bakery/decision/hours"),
+        expected_any: &["Wednesday through Sunday"],
+        superseded_old: None,
+    },
+    QuestionCase {
+        id: "q05",
+        lang: "en",
+        category: "curated_superseded",
+        question: "What planter containers are we using on the balcony?",
+        search_terms: "balcony planter",
+        topic_hint: Some("garden"),
+        node_key_hint: Some("garden/decision/planter-cedar"),
+        expected_any: &["cedar troughs"],
+        superseded_old: Some("terracotta"),
+    },
+    QuestionCase {
+        id: "q06",
+        lang: "en",
+        category: "curated_current",
+        question: "How do we compost kitchen scraps and coffee grounds?",
+        search_terms: "compost bokashi",
+        topic_hint: Some("garden"),
+        node_key_hint: Some("garden/fact/compost"),
+        expected_any: &["bokashi"],
+        superseded_old: None,
+    },
+    QuestionCase {
+        id: "q07",
+        lang: "en",
+        category: "curated_current",
+        question: "Which food market should we visit in Kyoto?",
+        search_terms: "Kyoto food market",
+        topic_hint: Some("travel"),
+        node_key_hint: Some("travel/fact/nishiki"),
+        expected_any: &["Nishiki Market"],
+        superseded_old: None,
+    },
+    QuestionCase {
+        id: "q08",
+        lang: "en",
+        category: "curated_current",
+        question: "What day does Heartland deliver flour?",
+        search_terms: "Heartland flour deliver",
+        topic_hint: Some("bakery"),
+        node_key_hint: Some("bakery/fact/flour-mill"),
+        expected_any: &["Tuesday"],
+        superseded_old: None,
+    },
+    QuestionCase {
+        id: "q09",
+        lang: "en",
+        category: "curated_current",
+        question: "How big is our bokashi compost bucket?",
+        search_terms: "bokashi bucket liter",
+        topic_hint: Some("garden"),
+        node_key_hint: Some("garden/fact/compost"),
+        expected_any: &["18-liter"],
+        superseded_old: None,
+    },
+    QuestionCase {
+        id: "q10",
+        lang: "en",
+        category: "curated_current",
+        question: "What snack should we try at Nishiki Market?",
+        search_terms: "Nishiki Market",
+        topic_hint: Some("travel"),
+        node_key_hint: Some("travel/fact/nishiki"),
+        expected_any: &["yuba sashimi"],
+        superseded_old: None,
+    },
     // 10 EN raw-only
-    QuestionCase { id: "q11", lang: "en", category: "raw_only", question: "What grind setting worked on the Niche Zero for Ethiopian beans?", search_terms: "Niche Zero Ethiopian", topic_hint: None, node_key_hint: None, expected_any: &["15.5"], superseded_old: None },
-    QuestionCase { id: "q12", lang: "en", category: "raw_only", question: "Which silent keyboard switch am I leaning toward?", search_terms: "keyboard switch tactile", topic_hint: None, node_key_hint: None, expected_any: &["Gazzew U4"], superseded_old: None },
-    QuestionCase { id: "q13", lang: "en", category: "raw_only", question: "At what temperature do I melt paraffin chain wax?", search_terms: "paraffin chain wax", topic_hint: None, node_key_hint: None, expected_any: &["88 degrees"], superseded_old: None },
-    QuestionCase { id: "q14", lang: "en", category: "raw_only", question: "How thick is my desk edge for the microphone boom arm?", search_terms: "microphone boom arm desk", topic_hint: None, node_key_hint: None, expected_any: &["6 cm"], superseded_old: None },
-    QuestionCase { id: "q15", lang: "en", category: "raw_only", question: "What beeswax to mineral oil ratio do I use for the maple board?", search_terms: "beeswax maple board", topic_hint: None, node_key_hint: None, expected_any: &["4 to 1"], superseded_old: None },
-    QuestionCase { id: "q16", lang: "en", category: "raw_only", question: "What color temperature should the bedside reading lamp be?", search_terms: "bedside reading lamp", topic_hint: None, node_key_hint: None, expected_any: &["2700K"], superseded_old: None },
-    QuestionCase { id: "q17", lang: "en", category: "raw_only", question: "What shoe size felt best for Sunday running shoes?", search_terms: "running shoes size", topic_hint: None, node_key_hint: None, expected_any: &["EU 42.5"], superseded_old: None },
-    QuestionCase { id: "q18", lang: "en", category: "raw_only", question: "How often should I re-wax the gravel bike chain?", search_terms: "gravel bike chain wax", topic_hint: None, node_key_hint: None, expected_any: &["300 kilometers"], superseded_old: None },
-    QuestionCase { id: "q19", lang: "en", category: "raw_only", question: "What color finish for the low-profile microphone arm?", search_terms: "low-profile boom arm", topic_hint: None, node_key_hint: None, expected_any: &["matte black"], superseded_old: None },
-    QuestionCase { id: "q20", lang: "en", category: "raw_only", question: "What flour minimum order quantity applies?", search_terms: "minimum order flour", topic_hint: None, node_key_hint: None, expected_any: &["250 kilograms"], superseded_old: None },
+    QuestionCase {
+        id: "q11",
+        lang: "en",
+        category: "raw_only",
+        question: "What grind setting worked on the Niche Zero for Ethiopian beans?",
+        search_terms: "Niche Zero Ethiopian",
+        topic_hint: None,
+        node_key_hint: None,
+        expected_any: &["15.5"],
+        superseded_old: None,
+    },
+    QuestionCase {
+        id: "q12",
+        lang: "en",
+        category: "raw_only",
+        question: "Which silent keyboard switch am I leaning toward?",
+        search_terms: "keyboard switch tactile",
+        topic_hint: None,
+        node_key_hint: None,
+        expected_any: &["Gazzew U4"],
+        superseded_old: None,
+    },
+    QuestionCase {
+        id: "q13",
+        lang: "en",
+        category: "raw_only",
+        question: "At what temperature do I melt paraffin chain wax?",
+        search_terms: "paraffin chain wax",
+        topic_hint: None,
+        node_key_hint: None,
+        expected_any: &["88 degrees"],
+        superseded_old: None,
+    },
+    QuestionCase {
+        id: "q14",
+        lang: "en",
+        category: "raw_only",
+        question: "How thick is my desk edge for the microphone boom arm?",
+        search_terms: "microphone boom arm desk",
+        topic_hint: None,
+        node_key_hint: None,
+        expected_any: &["6 cm"],
+        superseded_old: None,
+    },
+    QuestionCase {
+        id: "q15",
+        lang: "en",
+        category: "raw_only",
+        question: "What beeswax to mineral oil ratio do I use for the maple board?",
+        search_terms: "beeswax maple board",
+        topic_hint: None,
+        node_key_hint: None,
+        expected_any: &["4 to 1"],
+        superseded_old: None,
+    },
+    QuestionCase {
+        id: "q16",
+        lang: "en",
+        category: "raw_only",
+        question: "What color temperature should the bedside reading lamp be?",
+        search_terms: "bedside reading lamp",
+        topic_hint: None,
+        node_key_hint: None,
+        expected_any: &["2700K"],
+        superseded_old: None,
+    },
+    QuestionCase {
+        id: "q17",
+        lang: "en",
+        category: "raw_only",
+        question: "What shoe size felt best for Sunday running shoes?",
+        search_terms: "running shoes size",
+        topic_hint: None,
+        node_key_hint: None,
+        expected_any: &["EU 42.5"],
+        superseded_old: None,
+    },
+    QuestionCase {
+        id: "q18",
+        lang: "en",
+        category: "raw_only",
+        question: "How often should I re-wax the gravel bike chain?",
+        search_terms: "gravel bike chain wax",
+        topic_hint: None,
+        node_key_hint: None,
+        expected_any: &["300 kilometers"],
+        superseded_old: None,
+    },
+    QuestionCase {
+        id: "q19",
+        lang: "en",
+        category: "raw_only",
+        question: "What color finish for the low-profile microphone arm?",
+        search_terms: "low-profile boom arm",
+        topic_hint: None,
+        node_key_hint: None,
+        expected_any: &["matte black"],
+        superseded_old: None,
+    },
+    QuestionCase {
+        id: "q20",
+        lang: "en",
+        category: "raw_only",
+        question: "What flour minimum order quantity applies?",
+        search_terms: "minimum order flour",
+        topic_hint: None,
+        node_key_hint: None,
+        expected_any: &["250 kilograms"],
+        superseded_old: None,
+    },
     // 10 ID curated
-    QuestionCase { id: "q21", lang: "id", category: "curated_superseded", question: "Berapa target dana darurat keluarga sekarang?", search_terms: "dana darurat keluarga", topic_hint: Some("finance"), node_key_hint: Some("finance/decision/dana-revisi"), expected_any: &["12 bulan"], superseded_old: Some("6 bulan") },
-    QuestionCase { id: "q22", lang: "id", category: "curated_current", question: "Di mana dana darurat disimpan sekarang?", search_terms: "dana darurat reksa dana", topic_hint: Some("finance"), node_key_hint: Some("finance/decision/dana-revisi"), expected_any: &["reksa dana pasar uang"], superseded_old: None },
-    QuestionCase { id: "q23", lang: "id", category: "curated_current", question: "Berapa batas belanja bahan makanan bulanan?", search_terms: "batas belanja makanan", topic_hint: Some("finance"), node_key_hint: Some("finance/fact/belanja"), expected_any: &["Rp4.500.000"], superseded_old: None },
-    QuestionCase { id: "q24", lang: "id", category: "curated_current", question: "Tanggal berapa evaluasi belanja bulanan dilakukan?", search_terms: "evaluasi belanja tanggal", topic_hint: Some("finance"), node_key_hint: Some("finance/fact/belanja"), expected_any: &["tanggal 28"], superseded_old: None },
-    QuestionCase { id: "q25", lang: "id", category: "curated_current", question: "Apa pertanyaan terbuka soal asuransi rumah?", search_terms: "asuransi rumah banjir", topic_hint: Some("finance"), node_key_hint: Some("finance/question/asuransi"), expected_any: &["perlindungan banjir"], superseded_old: None },
-    QuestionCase { id: "q26", lang: "id", category: "curated_superseded", question: "Di area mana kita menginap di Kyoto?", search_terms: "menginap Kyoto hotel", topic_hint: Some("travel"), node_key_hint: Some("travel/decision/machiya"), expected_any: &["Higashiyama"], superseded_old: Some("Stasiun Kyoto") },
-    QuestionCase { id: "q27", lang: "id", category: "curated_current", question: "Jenis penginapan apa yang dipilih di Kyoto?", search_terms: "penginapan Kyoto machiya", topic_hint: Some("travel"), node_key_hint: Some("travel/decision/machiya"), expected_any: &["machiya"], superseded_old: None },
-    QuestionCase { id: "q28", lang: "id", category: "curated_current", question: "Dekat tempat wisata apa machiya di Kyoto itu?", search_terms: "machiya Higashiyama dekat", topic_hint: Some("travel"), node_key_hint: Some("travel/decision/machiya"), expected_any: &["Kiyomizu-dera"], superseded_old: None },
-    QuestionCase { id: "q29", lang: "id", category: "curated_current", question: "Berapa persen hidrasi roti sourdough rumah?", search_terms: "hydration sourdough loaf", topic_hint: Some("bakery"), node_key_hint: Some("bakery/fact/hydration"), expected_any: &["78"], superseded_old: None },
-    QuestionCase { id: "q30", lang: "id", category: "curated_current", question: "Kapan toko roti buka setiap minggu?", search_terms: "bakery opening hours", topic_hint: Some("bakery"), node_key_hint: Some("bakery/decision/hours"), expected_any: &["Wednesday through Sunday"], superseded_old: None },
+    QuestionCase {
+        id: "q21",
+        lang: "id",
+        category: "curated_superseded",
+        question: "Berapa target dana darurat keluarga sekarang?",
+        search_terms: "dana darurat keluarga",
+        topic_hint: Some("finance"),
+        node_key_hint: Some("finance/decision/dana-revisi"),
+        expected_any: &["12 bulan"],
+        superseded_old: Some("6 bulan"),
+    },
+    QuestionCase {
+        id: "q22",
+        lang: "id",
+        category: "curated_current",
+        question: "Di mana dana darurat disimpan sekarang?",
+        search_terms: "dana darurat reksa dana",
+        topic_hint: Some("finance"),
+        node_key_hint: Some("finance/decision/dana-revisi"),
+        expected_any: &["reksa dana pasar uang"],
+        superseded_old: None,
+    },
+    QuestionCase {
+        id: "q23",
+        lang: "id",
+        category: "curated_current",
+        question: "Berapa batas belanja bahan makanan bulanan?",
+        search_terms: "batas belanja makanan",
+        topic_hint: Some("finance"),
+        node_key_hint: Some("finance/fact/belanja"),
+        expected_any: &["Rp4.500.000"],
+        superseded_old: None,
+    },
+    QuestionCase {
+        id: "q24",
+        lang: "id",
+        category: "curated_current",
+        question: "Tanggal berapa evaluasi belanja bulanan dilakukan?",
+        search_terms: "evaluasi belanja tanggal",
+        topic_hint: Some("finance"),
+        node_key_hint: Some("finance/fact/belanja"),
+        expected_any: &["tanggal 28"],
+        superseded_old: None,
+    },
+    QuestionCase {
+        id: "q25",
+        lang: "id",
+        category: "curated_current",
+        question: "Apa pertanyaan terbuka soal asuransi rumah?",
+        search_terms: "asuransi rumah banjir",
+        topic_hint: Some("finance"),
+        node_key_hint: Some("finance/question/asuransi"),
+        expected_any: &["perlindungan banjir"],
+        superseded_old: None,
+    },
+    QuestionCase {
+        id: "q26",
+        lang: "id",
+        category: "curated_superseded",
+        question: "Di area mana kita menginap di Kyoto?",
+        search_terms: "menginap Kyoto hotel",
+        topic_hint: Some("travel"),
+        node_key_hint: Some("travel/decision/machiya"),
+        expected_any: &["Higashiyama"],
+        superseded_old: Some("Stasiun Kyoto"),
+    },
+    QuestionCase {
+        id: "q27",
+        lang: "id",
+        category: "curated_current",
+        question: "Jenis penginapan apa yang dipilih di Kyoto?",
+        search_terms: "penginapan Kyoto machiya",
+        topic_hint: Some("travel"),
+        node_key_hint: Some("travel/decision/machiya"),
+        expected_any: &["machiya"],
+        superseded_old: None,
+    },
+    QuestionCase {
+        id: "q28",
+        lang: "id",
+        category: "curated_current",
+        question: "Dekat tempat wisata apa machiya di Kyoto itu?",
+        search_terms: "machiya Higashiyama dekat",
+        topic_hint: Some("travel"),
+        node_key_hint: Some("travel/decision/machiya"),
+        expected_any: &["Kiyomizu-dera"],
+        superseded_old: None,
+    },
+    QuestionCase {
+        id: "q29",
+        lang: "id",
+        category: "curated_current",
+        question: "Berapa persen hidrasi roti sourdough rumah?",
+        search_terms: "hydration sourdough loaf",
+        topic_hint: Some("bakery"),
+        node_key_hint: Some("bakery/fact/hydration"),
+        expected_any: &["78"],
+        superseded_old: None,
+    },
+    QuestionCase {
+        id: "q30",
+        lang: "id",
+        category: "curated_current",
+        question: "Kapan toko roti buka setiap minggu?",
+        search_terms: "bakery opening hours",
+        topic_hint: Some("bakery"),
+        node_key_hint: Some("bakery/decision/hours"),
+        expected_any: &["Wednesday through Sunday"],
+        superseded_old: None,
+    },
     // 10 ID raw-only
-    QuestionCase { id: "q31", lang: "id", category: "raw_only", question: "Bagian daging sapi apa untuk rendang supaya tidak hancur?", search_terms: "daging sapi rendang", topic_hint: None, node_key_hint: None, expected_any: &["sengkel"], superseded_old: None },
-    QuestionCase { id: "q32", lang: "id", category: "raw_only", question: "Apa yang dijadwalkan diganti saat servis motor matic Sabtu?", search_terms: "servis motor matic", topic_hint: None, node_key_hint: None, expected_any: &["V-belt"], superseded_old: None },
-    QuestionCase { id: "q33", lang: "id", category: "raw_only", question: "Hari apa dan jam berapa jadwal kursus berenang?", search_terms: "kursus berenang jadwal", topic_hint: None, node_key_hint: None, expected_any: &["Senayan"], superseded_old: None },
-    QuestionCase { id: "q34", lang: "id", category: "raw_only", question: "Jam berapa timer lampu akuarium tanam disetel?", search_terms: "timer lampu akuarium", topic_hint: None, node_key_hint: None, expected_any: &["16:00 sampai 22:00"], superseded_old: None },
-    QuestionCase { id: "q35", lang: "id", category: "raw_only", question: "Buku fiksi sejarah apa yang mau dimulai akhir pekan?", search_terms: "buku fiksi sejarah", topic_hint: None, node_key_hint: None, expected_any: &["Laut Bercerita"], superseded_old: None },
-    QuestionCase { id: "q36", lang: "id", category: "raw_only", question: "Di mana biji kopi sangrai disimpan supaya tahan lama?", search_terms: "menyimpan biji kopi", topic_hint: None, node_key_hint: None, expected_any: &["kaleng vakum"], superseded_old: None },
-    QuestionCase { id: "q37", lang: "id", category: "raw_only", question: "Berapa suhu nyaman sleeping bag untuk kemah di Lembang?", search_terms: "sleeping bag Lembang", topic_hint: None, node_key_hint: None, expected_any: &["5 derajat"], superseded_old: None },
-    QuestionCase { id: "q38", lang: "id", category: "raw_only", question: "Bagaimana cara mengeringkan sepatu kulit kehujanan?", search_terms: "sepatu kulit kehujanan", topic_hint: None, node_key_hint: None, expected_any: &["kertas koran"], superseded_old: None },
-    QuestionCase { id: "q39", lang: "id", category: "raw_only", question: "Apa yang disarankan ditambah saat kuah rendang mengering?", search_terms: "kuah rendang mengering", topic_hint: None, node_key_hint: None, expected_any: &["kelapa sangrai"], superseded_old: None },
-    QuestionCase { id: "q40", lang: "id", category: "raw_only", question: "Minimal berapa mm PU rating tenda keluarga?", search_terms: "tenda rating tahan air", topic_hint: None, node_key_hint: None, expected_any: &["3000 mm"], superseded_old: None },
+    QuestionCase {
+        id: "q31",
+        lang: "id",
+        category: "raw_only",
+        question: "Bagian daging sapi apa untuk rendang supaya tidak hancur?",
+        search_terms: "daging sapi rendang",
+        topic_hint: None,
+        node_key_hint: None,
+        expected_any: &["sengkel"],
+        superseded_old: None,
+    },
+    QuestionCase {
+        id: "q32",
+        lang: "id",
+        category: "raw_only",
+        question: "Apa yang dijadwalkan diganti saat servis motor matic Sabtu?",
+        search_terms: "servis motor matic",
+        topic_hint: None,
+        node_key_hint: None,
+        expected_any: &["V-belt"],
+        superseded_old: None,
+    },
+    QuestionCase {
+        id: "q33",
+        lang: "id",
+        category: "raw_only",
+        question: "Hari apa dan jam berapa jadwal kursus berenang?",
+        search_terms: "kursus berenang jadwal",
+        topic_hint: None,
+        node_key_hint: None,
+        expected_any: &["Senayan"],
+        superseded_old: None,
+    },
+    QuestionCase {
+        id: "q34",
+        lang: "id",
+        category: "raw_only",
+        question: "Jam berapa timer lampu akuarium tanam disetel?",
+        search_terms: "timer lampu akuarium",
+        topic_hint: None,
+        node_key_hint: None,
+        expected_any: &["16:00 sampai 22:00"],
+        superseded_old: None,
+    },
+    QuestionCase {
+        id: "q35",
+        lang: "id",
+        category: "raw_only",
+        question: "Buku fiksi sejarah apa yang mau dimulai akhir pekan?",
+        search_terms: "buku fiksi sejarah",
+        topic_hint: None,
+        node_key_hint: None,
+        expected_any: &["Laut Bercerita"],
+        superseded_old: None,
+    },
+    QuestionCase {
+        id: "q36",
+        lang: "id",
+        category: "raw_only",
+        question: "Di mana biji kopi sangrai disimpan supaya tahan lama?",
+        search_terms: "menyimpan biji kopi",
+        topic_hint: None,
+        node_key_hint: None,
+        expected_any: &["kaleng vakum"],
+        superseded_old: None,
+    },
+    QuestionCase {
+        id: "q37",
+        lang: "id",
+        category: "raw_only",
+        question: "Berapa suhu nyaman sleeping bag untuk kemah di Lembang?",
+        search_terms: "sleeping bag Lembang",
+        topic_hint: None,
+        node_key_hint: None,
+        expected_any: &["5 derajat"],
+        superseded_old: None,
+    },
+    QuestionCase {
+        id: "q38",
+        lang: "id",
+        category: "raw_only",
+        question: "Bagaimana cara mengeringkan sepatu kulit kehujanan?",
+        search_terms: "sepatu kulit kehujanan",
+        topic_hint: None,
+        node_key_hint: None,
+        expected_any: &["kertas koran"],
+        superseded_old: None,
+    },
+    QuestionCase {
+        id: "q39",
+        lang: "id",
+        category: "raw_only",
+        question: "Apa yang disarankan ditambah saat kuah rendang mengering?",
+        search_terms: "kuah rendang mengering",
+        topic_hint: None,
+        node_key_hint: None,
+        expected_any: &["kelapa sangrai"],
+        superseded_old: None,
+    },
+    QuestionCase {
+        id: "q40",
+        lang: "id",
+        category: "raw_only",
+        question: "Minimal berapa mm PU rating tenda keluarga?",
+        search_terms: "tenda rating tahan air",
+        topic_hint: None,
+        node_key_hint: None,
+        expected_any: &["3000 mm"],
+        superseded_old: None,
+    },
 ];
 
 struct FollowUpCase {
@@ -831,37 +1314,277 @@ struct FollowUpCase {
 
 const FOLLOWUPS: &[FollowUpCase] = &[
     // 15 curated follow-ups (8 EN, 7 ID)
-    FollowUpCase { id: "f01", lang: "en", curated: true, prompt: "Continue what we discussed about the bakery oven upgrade", search_terms: "bakery oven", expected_chat_id: "10000000-0000-4000-8000-000000000002", expected_title: "Bakery Oven Upgrade" },
-    FollowUpCase { id: "f02", lang: "en", curated: true, prompt: "Pick up the initial bakery oven choice", search_terms: "Rofco B40", expected_chat_id: "10000000-0000-4000-8000-000000000001", expected_title: "Bakery Oven Choice" },
-    FollowUpCase { id: "f03", lang: "en", curated: true, prompt: "Go on with the sourdough hydration target", search_terms: "hydration sourdough", expected_chat_id: "10000000-0000-4000-8000-000000000003", expected_title: "Sourdough Hydration Target" },
-    FollowUpCase { id: "f04", lang: "en", curated: true, prompt: "Continue with the flour supplier mill notes", search_terms: "Heartland Stone Mill", expected_chat_id: "10000000-0000-4000-8000-000000000004", expected_title: "Flour Supplier Mill" },
-    FollowUpCase { id: "f05", lang: "en", curated: true, prompt: "Continue the bakery opening hours discussion", search_terms: "Wednesday Sunday focaccia", expected_chat_id: "10000000-0000-4000-8000-000000000005", expected_title: "Bakery Opening Hours" },
-    FollowUpCase { id: "f06", lang: "en", curated: true, prompt: "Continue the balcony planter layout chat", search_terms: "terracotta moisture meter", expected_chat_id: "10000000-0000-4000-8000-000000000006", expected_title: "Balcony Planter Layout" },
-    FollowUpCase { id: "f07", lang: "en", curated: true, prompt: "Continue the planter material switch", search_terms: "cedar troughs", expected_chat_id: "10000000-0000-4000-8000-000000000007", expected_title: "Planter Material Switch" },
-    FollowUpCase { id: "f08", lang: "en", curated: true, prompt: "Continue our Kyoto food list chat", search_terms: "Nishiki Market kaiseki", expected_chat_id: "10000000-0000-4000-8000-000000000015", expected_title: "Kyoto Food List" },
-    FollowUpCase { id: "f09", lang: "id", curated: true, prompt: "Lanjutkan obrolan dana darurat keluarga awal", search_terms: "tabungan biasa", expected_chat_id: "10000000-0000-4000-8000-000000000009", expected_title: "Dana Darurat Keluarga" },
-    FollowUpCase { id: "f10", lang: "id", curated: true, prompt: "Lanjutkan revisi target dana darurat", search_terms: "reksa dana pasar uang", expected_chat_id: "10000000-0000-4000-8000-000000000010", expected_title: "Revisi Target Dana Darurat" },
-    FollowUpCase { id: "f11", lang: "id", curated: true, prompt: "Lanjutkan anggaran belanja bulanan", search_terms: "Rp4.500.000 autodebet", expected_chat_id: "10000000-0000-4000-8000-000000000011", expected_title: "Anggaran Belanja Bulanan" },
-    FollowUpCase { id: "f12", lang: "id", curated: true, prompt: "Lanjutkan pertanyaan asuransi rumah", search_terms: "asuransi rumah banjir", expected_chat_id: "10000000-0000-4000-8000-000000000012", expected_title: "Pertanyaan Asuransi Rumah" },
-    FollowUpCase { id: "f13", lang: "id", curated: true, prompt: "Lanjutkan pembahasan penginapan Kyoto awal", search_terms: "Stasiun Kyoto 5 malam", expected_chat_id: "10000000-0000-4000-8000-000000000013", expected_title: "Penginapan Kyoto" },
-    FollowUpCase { id: "f14", lang: "id", curated: true, prompt: "Lanjutkan ganti area hotel Kyoto ke Higashiyama", search_terms: "Higashiyama Shinkansen", expected_chat_id: "10000000-0000-4000-8000-000000000014", expected_title: "Ganti Area Hotel Kyoto" },
-    FollowUpCase { id: "f15", lang: "id", curated: true, prompt: "Lanjutkan setup compost bin bokashi", search_terms: "bokashi coffee grounds", expected_chat_id: "10000000-0000-4000-8000-000000000008", expected_title: "Compost Bin Setup" },
+    FollowUpCase {
+        id: "f01",
+        lang: "en",
+        curated: true,
+        prompt: "Continue what we discussed about the bakery oven upgrade",
+        search_terms: "bakery oven",
+        expected_chat_id: "10000000-0000-4000-8000-000000000002",
+        expected_title: "Bakery Oven Upgrade",
+    },
+    FollowUpCase {
+        id: "f02",
+        lang: "en",
+        curated: true,
+        prompt: "Pick up the initial bakery oven choice",
+        search_terms: "Rofco B40",
+        expected_chat_id: "10000000-0000-4000-8000-000000000001",
+        expected_title: "Bakery Oven Choice",
+    },
+    FollowUpCase {
+        id: "f03",
+        lang: "en",
+        curated: true,
+        prompt: "Go on with the sourdough hydration target",
+        search_terms: "hydration sourdough",
+        expected_chat_id: "10000000-0000-4000-8000-000000000003",
+        expected_title: "Sourdough Hydration Target",
+    },
+    FollowUpCase {
+        id: "f04",
+        lang: "en",
+        curated: true,
+        prompt: "Continue with the flour supplier mill notes",
+        search_terms: "Heartland Stone Mill",
+        expected_chat_id: "10000000-0000-4000-8000-000000000004",
+        expected_title: "Flour Supplier Mill",
+    },
+    FollowUpCase {
+        id: "f05",
+        lang: "en",
+        curated: true,
+        prompt: "Continue the bakery opening hours discussion",
+        search_terms: "Wednesday Sunday focaccia",
+        expected_chat_id: "10000000-0000-4000-8000-000000000005",
+        expected_title: "Bakery Opening Hours",
+    },
+    FollowUpCase {
+        id: "f06",
+        lang: "en",
+        curated: true,
+        prompt: "Continue the balcony planter layout chat",
+        search_terms: "terracotta moisture meter",
+        expected_chat_id: "10000000-0000-4000-8000-000000000006",
+        expected_title: "Balcony Planter Layout",
+    },
+    FollowUpCase {
+        id: "f07",
+        lang: "en",
+        curated: true,
+        prompt: "Continue the planter material switch",
+        search_terms: "cedar troughs",
+        expected_chat_id: "10000000-0000-4000-8000-000000000007",
+        expected_title: "Planter Material Switch",
+    },
+    FollowUpCase {
+        id: "f08",
+        lang: "en",
+        curated: true,
+        prompt: "Continue our Kyoto food list chat",
+        search_terms: "Nishiki Market kaiseki",
+        expected_chat_id: "10000000-0000-4000-8000-000000000015",
+        expected_title: "Kyoto Food List",
+    },
+    FollowUpCase {
+        id: "f09",
+        lang: "id",
+        curated: true,
+        prompt: "Lanjutkan obrolan dana darurat keluarga awal",
+        search_terms: "tabungan biasa",
+        expected_chat_id: "10000000-0000-4000-8000-000000000009",
+        expected_title: "Dana Darurat Keluarga",
+    },
+    FollowUpCase {
+        id: "f10",
+        lang: "id",
+        curated: true,
+        prompt: "Lanjutkan revisi target dana darurat",
+        search_terms: "reksa dana pasar uang",
+        expected_chat_id: "10000000-0000-4000-8000-000000000010",
+        expected_title: "Revisi Target Dana Darurat",
+    },
+    FollowUpCase {
+        id: "f11",
+        lang: "id",
+        curated: true,
+        prompt: "Lanjutkan anggaran belanja bulanan",
+        search_terms: "Rp4.500.000 autodebet",
+        expected_chat_id: "10000000-0000-4000-8000-000000000011",
+        expected_title: "Anggaran Belanja Bulanan",
+    },
+    FollowUpCase {
+        id: "f12",
+        lang: "id",
+        curated: true,
+        prompt: "Lanjutkan pertanyaan asuransi rumah",
+        search_terms: "asuransi rumah banjir",
+        expected_chat_id: "10000000-0000-4000-8000-000000000012",
+        expected_title: "Pertanyaan Asuransi Rumah",
+    },
+    FollowUpCase {
+        id: "f13",
+        lang: "id",
+        curated: true,
+        prompt: "Lanjutkan pembahasan penginapan Kyoto awal",
+        search_terms: "Stasiun Kyoto 5 malam",
+        expected_chat_id: "10000000-0000-4000-8000-000000000013",
+        expected_title: "Penginapan Kyoto",
+    },
+    FollowUpCase {
+        id: "f14",
+        lang: "id",
+        curated: true,
+        prompt: "Lanjutkan ganti area hotel Kyoto ke Higashiyama",
+        search_terms: "Higashiyama Shinkansen",
+        expected_chat_id: "10000000-0000-4000-8000-000000000014",
+        expected_title: "Ganti Area Hotel Kyoto",
+    },
+    FollowUpCase {
+        id: "f15",
+        lang: "id",
+        curated: true,
+        prompt: "Lanjutkan setup compost bin bokashi",
+        search_terms: "bokashi coffee grounds",
+        expected_chat_id: "10000000-0000-4000-8000-000000000008",
+        expected_title: "Compost Bin Setup",
+    },
     // 15 NEVER-CURATED follow-ups (7 EN, 8 ID) — all are the 15 most recent chats!
-    FollowUpCase { id: "f16", lang: "en", curated: false, prompt: "Continue the espresso grinder calibration", search_terms: "espresso grinder", expected_chat_id: "20000000-0000-4000-8000-000000000001", expected_title: "Espresso Grinder Calibration" },
-    FollowUpCase { id: "f17", lang: "en", curated: false, prompt: "Go on with the keyboard switches discussion", search_terms: "keyboard switches", expected_chat_id: "20000000-0000-4000-8000-000000000002", expected_title: "Mechanical Keyboard Switches" },
-    FollowUpCase { id: "f18", lang: "en", curated: false, prompt: "Continue our chain waxing notes", search_terms: "chain waxing", expected_chat_id: "20000000-0000-4000-8000-000000000003", expected_title: "Bicycle Chain Waxing Notes" },
-    FollowUpCase { id: "f19", lang: "en", curated: false, prompt: "Continue picking a podcast microphone arm", search_terms: "microphone arm", expected_chat_id: "20000000-0000-4000-8000-000000000004", expected_title: "Podcast Microphone Arm" },
-    FollowUpCase { id: "f20", lang: "en", curated: false, prompt: "Continue the wooden cutting board care", search_terms: "cutting board", expected_chat_id: "20000000-0000-4000-8000-000000000005", expected_title: "Wooden Cutting Board Care" },
-    FollowUpCase { id: "f21", lang: "en", curated: false, prompt: "Continue the reading lamp color temp chat", search_terms: "reading lamp", expected_chat_id: "20000000-0000-4000-8000-000000000006", expected_title: "Reading Lamp Color Temp" },
-    FollowUpCase { id: "f22", lang: "en", curated: false, prompt: "Continue the weekend running shoes chat", search_terms: "running shoes", expected_chat_id: "20000000-0000-4000-8000-000000000007", expected_title: "Weekend Running Shoes" },
-    FollowUpCase { id: "f23", lang: "id", curated: false, prompt: "Lanjutkan resep rendang Padang", search_terms: "rendang Padang", expected_chat_id: "20000000-0000-4000-8000-000000000008", expected_title: "Resep Rendang Padang" },
-    FollowUpCase { id: "f24", lang: "id", curated: false, prompt: "Lanjutkan obrolan servis motor matic", search_terms: "servis motor matic", expected_chat_id: "20000000-0000-4000-8000-000000000009", expected_title: "Servis Motor Matic" },
-    FollowUpCase { id: "f25", lang: "id", curated: false, prompt: "Lanjutkan jadwal kursus berenang", search_terms: "kursus berenang", expected_chat_id: "20000000-0000-4000-8000-000000000010", expected_title: "Jadwal Kursus Berenang" },
-    FollowUpCase { id: "f26", lang: "id", curated: false, prompt: "Lanjutkan perawatan akuarium tanam", search_terms: "akuarium tanam", expected_chat_id: "20000000-0000-4000-8000-000000000011", expected_title: "Perawatan Akuarium Tanam" },
-    FollowUpCase { id: "f27", lang: "id", curated: false, prompt: "Lanjutkan rekomendasi buku fiksi sejarah", search_terms: "buku fiksi sejarah", expected_chat_id: "20000000-0000-4000-8000-000000000012", expected_title: "Rekomendasi Buku Fiksi Sejarah" },
-    FollowUpCase { id: "f28", lang: "id", curated: false, prompt: "Lanjutkan cara menyimpan biji kopi", search_terms: "menyimpan biji kopi", expected_chat_id: "20000000-0000-4000-8000-000000000013", expected_title: "Cara Menyimpan Biji Kopi" },
-    FollowUpCase { id: "f29", lang: "id", curated: false, prompt: "Lanjutkan peralatan kemah keluarga", search_terms: "peralatan kemah", expected_chat_id: "20000000-0000-4000-8000-000000000014", expected_title: "Peralatan Kemah Keluarga" },
-    FollowUpCase { id: "f30", lang: "id", curated: false, prompt: "Lanjutkan tips merawat sepatu kulit", search_terms: "sepatu kulit", expected_chat_id: "20000000-0000-4000-8000-000000000015", expected_title: "Tips Merawat Sepatu Kulit" },
+    FollowUpCase {
+        id: "f16",
+        lang: "en",
+        curated: false,
+        prompt: "Continue the espresso grinder calibration",
+        search_terms: "espresso grinder",
+        expected_chat_id: "20000000-0000-4000-8000-000000000001",
+        expected_title: "Espresso Grinder Calibration",
+    },
+    FollowUpCase {
+        id: "f17",
+        lang: "en",
+        curated: false,
+        prompt: "Go on with the keyboard switches discussion",
+        search_terms: "keyboard switches",
+        expected_chat_id: "20000000-0000-4000-8000-000000000002",
+        expected_title: "Mechanical Keyboard Switches",
+    },
+    FollowUpCase {
+        id: "f18",
+        lang: "en",
+        curated: false,
+        prompt: "Continue our chain waxing notes",
+        search_terms: "chain waxing",
+        expected_chat_id: "20000000-0000-4000-8000-000000000003",
+        expected_title: "Bicycle Chain Waxing Notes",
+    },
+    FollowUpCase {
+        id: "f19",
+        lang: "en",
+        curated: false,
+        prompt: "Continue picking a podcast microphone arm",
+        search_terms: "microphone arm",
+        expected_chat_id: "20000000-0000-4000-8000-000000000004",
+        expected_title: "Podcast Microphone Arm",
+    },
+    FollowUpCase {
+        id: "f20",
+        lang: "en",
+        curated: false,
+        prompt: "Continue the wooden cutting board care",
+        search_terms: "cutting board",
+        expected_chat_id: "20000000-0000-4000-8000-000000000005",
+        expected_title: "Wooden Cutting Board Care",
+    },
+    FollowUpCase {
+        id: "f21",
+        lang: "en",
+        curated: false,
+        prompt: "Continue the reading lamp color temp chat",
+        search_terms: "reading lamp",
+        expected_chat_id: "20000000-0000-4000-8000-000000000006",
+        expected_title: "Reading Lamp Color Temp",
+    },
+    FollowUpCase {
+        id: "f22",
+        lang: "en",
+        curated: false,
+        prompt: "Continue the weekend running shoes chat",
+        search_terms: "running shoes",
+        expected_chat_id: "20000000-0000-4000-8000-000000000007",
+        expected_title: "Weekend Running Shoes",
+    },
+    FollowUpCase {
+        id: "f23",
+        lang: "id",
+        curated: false,
+        prompt: "Lanjutkan resep rendang Padang",
+        search_terms: "rendang Padang",
+        expected_chat_id: "20000000-0000-4000-8000-000000000008",
+        expected_title: "Resep Rendang Padang",
+    },
+    FollowUpCase {
+        id: "f24",
+        lang: "id",
+        curated: false,
+        prompt: "Lanjutkan obrolan servis motor matic",
+        search_terms: "servis motor matic",
+        expected_chat_id: "20000000-0000-4000-8000-000000000009",
+        expected_title: "Servis Motor Matic",
+    },
+    FollowUpCase {
+        id: "f25",
+        lang: "id",
+        curated: false,
+        prompt: "Lanjutkan jadwal kursus berenang",
+        search_terms: "kursus berenang",
+        expected_chat_id: "20000000-0000-4000-8000-000000000010",
+        expected_title: "Jadwal Kursus Berenang",
+    },
+    FollowUpCase {
+        id: "f26",
+        lang: "id",
+        curated: false,
+        prompt: "Lanjutkan perawatan akuarium tanam",
+        search_terms: "akuarium tanam",
+        expected_chat_id: "20000000-0000-4000-8000-000000000011",
+        expected_title: "Perawatan Akuarium Tanam",
+    },
+    FollowUpCase {
+        id: "f27",
+        lang: "id",
+        curated: false,
+        prompt: "Lanjutkan rekomendasi buku fiksi sejarah",
+        search_terms: "buku fiksi sejarah",
+        expected_chat_id: "20000000-0000-4000-8000-000000000012",
+        expected_title: "Rekomendasi Buku Fiksi Sejarah",
+    },
+    FollowUpCase {
+        id: "f28",
+        lang: "id",
+        curated: false,
+        prompt: "Lanjutkan cara menyimpan biji kopi",
+        search_terms: "menyimpan biji kopi",
+        expected_chat_id: "20000000-0000-4000-8000-000000000013",
+        expected_title: "Cara Menyimpan Biji Kopi",
+    },
+    FollowUpCase {
+        id: "f29",
+        lang: "id",
+        curated: false,
+        prompt: "Lanjutkan peralatan kemah keluarga",
+        search_terms: "peralatan kemah",
+        expected_chat_id: "20000000-0000-4000-8000-000000000014",
+        expected_title: "Peralatan Kemah Keluarga",
+    },
+    FollowUpCase {
+        id: "f30",
+        lang: "id",
+        curated: false,
+        prompt: "Lanjutkan tips merawat sepatu kulit",
+        search_terms: "sepatu kulit",
+        expected_chat_id: "20000000-0000-4000-8000-000000000015",
+        expected_title: "Tips Merawat Sepatu Kulit",
+    },
 ];
 
 #[derive(Serialize)]
@@ -934,7 +1657,10 @@ fn wp45_baseline_today_tools() {
         texts.push(t);
 
         if let (Some(topic), Some(key)) = (q.topic_hint, q.node_key_hint) {
-            let (t, _) = h.call_local("topic_index", json!({"topic": topic, "include_summaries": true}));
+            let (t, _) = h.call_local(
+                "topic_index",
+                json!({"topic": topic, "include_summaries": true}),
+            );
             calls += 1;
             tokens += est_tokens(&t);
             texts.push(t);
@@ -945,7 +1671,10 @@ fn wp45_baseline_today_tools() {
             texts.push(t);
         } else {
             // Raw fallback: memory_search + memory_fetch (top hit revision/window).
-            let (t, s) = h.call_local("memory_search", json!({"queries": [q.search_terms], "limit": 5}));
+            let (t, s) = h.call_local(
+                "memory_search",
+                json!({"queries": [q.search_terms], "limit": 5}),
+            );
             calls += 1;
             tokens += est_tokens(&t);
             texts.push(t);
@@ -989,7 +1718,10 @@ fn wp45_baseline_today_tools() {
         tokens += est_tokens(&t);
         texts.push(t);
 
-        let (t, s) = h.call_local("memory_search", json!({"queries": [f.search_terms], "limit": 5}));
+        let (t, s) = h.call_local(
+            "memory_search",
+            json!({"queries": [f.search_terms], "limit": 5}),
+        );
         calls += 1;
         tokens += est_tokens(&t);
         texts.push(t);
@@ -1064,7 +1796,742 @@ fn wp45_baseline_today_tools() {
     assert_eq!(summary.questions_total, 40);
     assert_eq!(summary.followups_total, 30);
     assert_eq!(
-        summary.followups.iter().filter(|f| f.category == "uncurated").count(),
+        summary
+            .followups
+            .iter()
+            .filter(|f| f.category == "uncurated")
+            .count(),
         15
     );
+}
+
+#[test]
+fn wp45_after_one_call_eval() {
+    let h = EvalHarness::new();
+    let mut q_scores = Vec::new();
+    let mut f_scores = Vec::new();
+
+    // 40 questions: ONE call each (`context_query`, default 1500-token budget).
+    for q in QUESTIONS {
+        let (t, s) = h.call_local("context_query", json!({"question": q.question}));
+        let tokens = est_tokens(&t);
+        let correct = score_question(q, &t);
+        if !correct {
+            eprintln!(
+                "MISS {} ({}): used_raw={} notes={} raw_hits={} expected={:?} superseded_old={:?} reply_snippet={}",
+                q.id,
+                q.category,
+                s["used_raw_fallback"],
+                s["counts"]["notes"],
+                s["counts"]["raw_hits"],
+                q.expected_any,
+                q.superseded_old,
+                &t[..t.len().min(300)]
+            );
+        }
+        q_scores.push(CaseScore {
+            id: q.id,
+            lang: q.lang,
+            category: q.category,
+            calls: 1,
+            tokens,
+            correct,
+        });
+    }
+
+    // 30 follow-ups: 15 recent never-curated chats should be found directly by
+    // ONE `context_start` call; older curated chats use ONE `context_query` call.
+    // We count the starting snapshot once per conversation turn (1 call per follow-up).
+    let (start_text, start_json) = h.call_local(
+        "context_start",
+        json!({"budget_tokens": 1500, "recent_limit": 20}),
+    );
+    let start_tokens = est_tokens(&start_text);
+    // Check how many recent chats fit inside the 1,500-token envelope.
+    let start_chats = start_json["recent_chats"].as_array().unwrap().len();
+    println!(
+        "WP45_START_SINGLE_CALL_TOKENS={start_tokens} RECENT_CHATS={start_chats} TOPICS={}",
+        start_json["topics"].as_array().unwrap().len()
+    );
+    assert!(
+        start_tokens <= 1500,
+        "context_start exceeded 1500 tokens: {start_tokens} (bytes={})",
+        start_text.len()
+    );
+    assert!(
+        start_json["notice"]
+            .as_str()
+            .unwrap()
+            .to_ascii_lowercase()
+            .contains("not complete"),
+        "context_start must not claim completeness"
+    );
+
+    for f in FOLLOWUPS {
+        let expected_sid = &h.sources_by_id[f.expected_chat_id];
+        let in_start = start_text.contains(expected_sid.as_str())
+            || start_text
+                .to_ascii_lowercase()
+                .contains(&f.expected_title.to_ascii_lowercase());
+        let (calls, tokens, hit) = if in_start {
+            // Amortized 1 call; attribute start_tokens to measure honest per-turn cost.
+            (1, start_tokens / 15, true)
+        } else {
+            let (t, _) = h.call_local("context_query", json!({"question": f.prompt}));
+            let found = t.contains(expected_sid.as_str())
+                || t.to_ascii_lowercase()
+                    .contains(&f.expected_title.to_ascii_lowercase());
+            if !found {
+                eprintln!(
+                    "FOLLOWUP MISS {} ({}): prompt={:?} expected_title={:?}",
+                    f.id,
+                    if f.curated { "curated" } else { "uncurated" },
+                    f.prompt,
+                    f.expected_title
+                );
+            }
+            (1, est_tokens(&t), found)
+        };
+        f_scores.push(CaseScore {
+            id: f.id,
+            lang: f.lang,
+            category: if f.curated { "curated" } else { "uncurated" },
+            calls,
+            tokens,
+            correct: hit,
+        });
+    }
+
+    let q_correct = q_scores.iter().filter(|s| s.correct).count();
+    let q_calls: usize = q_scores.iter().map(|s| s.calls).sum();
+    let q_tokens: usize = q_scores.iter().map(|s| s.tokens).sum();
+    let f_hit = f_scores.iter().filter(|s| s.correct).count();
+    let f_uncurated_hit = f_scores
+        .iter()
+        .filter(|s| s.category == "uncurated" && s.correct)
+        .count();
+    let f_calls: usize = f_scores.iter().map(|s| s.calls).sum();
+    let f_tokens: usize = f_scores.iter().map(|s| s.tokens).sum();
+
+    let summary = EvalSummary {
+        phase: "after_wp45",
+        token_counter: "ceil(utf8_bytes / 4) over full MCP content[0].text",
+        questions_total: q_scores.len(),
+        questions_correct: q_correct,
+        questions_calls: q_calls,
+        questions_tokens: q_tokens,
+        followups_total: f_scores.len(),
+        followups_hit: f_hit,
+        followups_uncurated_hit: f_uncurated_hit,
+        followups_calls: f_calls,
+        followups_tokens: f_tokens,
+        total_calls: q_calls + f_calls,
+        total_tokens: q_tokens + f_tokens,
+        questions: q_scores,
+        followups: f_scores,
+    };
+
+    println!(
+        "WP45_AFTER_JSON={}",
+        serde_json::to_string_pretty(&summary).unwrap()
+    );
+    println!("WP45_START_SINGLE_CALL_TOKENS={start_tokens}");
+    assert!(
+        q_correct >= 31,
+        "questions_correct dropped below baseline 31: {q_correct}"
+    );
+    assert!(f_hit >= 27, "followups_hit below target 27/30: {f_hit}");
+}
+
+#[test]
+fn wp45_instructions_catalog_parity_and_privacy_and_masking() {
+    use abadika_integration::oauth::{
+        pkce_s256, AuthorizeRequest, ClientClass, ClientMode, ConsentOutcome, GatewayHost, Limits,
+        ManualClock, OAuthCore, TokenRequest,
+    };
+    use std::sync::Arc;
+    use zeroize::Zeroizing;
+
+    let h = EvalHarness::new();
+
+    // Add a newest PRIVATE chat and a chat with synthetic secrets.
+    // (Forgotten-chat redaction requires an encrypted vault and is tested
+    // end-to-end below under `#[cfg(feature = "vault-mcp")]`.)
+    let priv_id = "30000000-0000-4000-8000-000000000001";
+    let sec_id = "30000000-0000-4000-8000-000000000003";
+    let fake_key = format!("{}{}", "sk-proj-", "AbCdEfGhIjKlMnOpQrStUvWxYz012345");
+    for (id, title, ts, text) in [
+        (priv_id, "Private Medical Checkup", "2026-12-30T10:00:00Z", "SENTINEL_PRIVATE_9921 blood test results."),
+        (sec_id, "Router Setup Notes", "2026-12-28T23:00:00Z", &format!("Key {fake_key} and kata sandi wifi adalah Kopi#Susu99 at http://192.168.1.99/admin ok.")),
+    ] {
+        h.archive
+            .save(Capture {
+                schema_version: 1,
+                provider: "claude".into(),
+                conversation_id: id.into(),
+                source_url: format!("https://claude.ai/chat/{id}"),
+                title: title.into(),
+                conversation_created_at: Some(ts.into()),
+                conversation_updated_at: Some(ts.into()),
+                captured_at: ts.into(),
+                capture_method: "manual-dom".into(),
+                completeness: "partial".into(),
+                warnings: vec![],
+                messages: vec![Message {
+                    id: format!("msg-{id}-0"),
+                    role: "user".into(),
+                    text: text.to_owned(),
+                    format: "plain".into(),
+                    authored_at: Some(ts.into()),
+                    model: None,
+                    attachments: vec![],
+                }],
+            })
+            .unwrap();
+    }
+    let priv_sid = conversation_source_id("claude", priv_id).unwrap();
+    let sec_sid = conversation_source_id("claude", sec_id).unwrap();
+    h.index.sync(&h.archive, &h.state).unwrap();
+
+    // Also add private chat to bakery topic to verify coverage counts exclude it on cloud.
+    h.state
+        .add_topic_membership(&NewTopicMembership {
+            id: "tm:v1:wp45:priv",
+            topic_id: "topic:v1:bakery",
+            member_kind: TopicMemberKind::Source,
+            member_id: &priv_sid,
+            role: TopicMemberRole::Member,
+            asserted_by: AssertionSource::User,
+            epistemic_origin: "explicit",
+            evidence_source_ref: Some(&priv_sid),
+            evidence_locator: None,
+            confidence: None,
+        })
+        .unwrap();
+
+    // Mark private chat as private.
+    let owner = ClientAuthority::new(&h.state, &h.security);
+    owner.set_private_sources(&[priv_sid.clone()], &[]).unwrap();
+
+    // Set up a confirmed cloud client (reads AllExceptPrivate).
+    let oauth = OAuthCore::new(
+        GatewayHost::parse("machine.example-tailnet.ts.net").unwrap(),
+        Arc::new(ManualClock::default()),
+        Limits::default(),
+    );
+    let reg = oauth
+        .register_client(
+            &h.state,
+            &h.security,
+            "Claude Web",
+            ClientClass::Claude,
+            ClientMode::Confidential,
+        )
+        .unwrap();
+    owner.confirm_web_sharing(&reg.record.id, &[], &[]).unwrap();
+    let verifier = "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk";
+    let cb = "https://claude.ai/api/mcp/auth_callback";
+    let handle = oauth
+        .authorize(
+            &h.state,
+            &h.security,
+            &AuthorizeRequest {
+                response_type: Some("code".into()),
+                client_id: Some(reg.client_id().into()),
+                redirect_uri: Some(cb.into()),
+                code_challenge: pkce_s256(verifier),
+                code_challenge_method: Some("S256".into()),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+    oauth.approve(&h.state, &h.security, &handle.id).unwrap();
+    let ConsentOutcome::Redirect(url) = handle.outcome.borrow().clone() else {
+        panic!("expected redirect");
+    };
+    let code = url
+        .split("code=")
+        .nth(1)
+        .unwrap()
+        .split('&')
+        .next()
+        .unwrap();
+    let tokens = oauth
+        .token(
+            &h.state,
+            &h.security,
+            &TokenRequest {
+                grant_type: Some("authorization_code".into()),
+                code: Some(Zeroizing::new(code.into())),
+                redirect_uri: Some(cb.into()),
+                code_verifier: Some(Zeroizing::new(verifier.into())),
+                refresh_token: None,
+                resource: None,
+                client_id: Some(reg.client_id().into()),
+                client_secret: reg.client_secret().map(|s| Zeroizing::new(s.into())),
+                basic: None,
+            },
+        )
+        .unwrap();
+    let access = tokens.access_token().to_owned();
+    let auth = oauth.authenticator(&h.security);
+    let core = IntegrationCore::new(&h.archive, &h.index, &h.security);
+
+    // 1. Server instructions identical on local & cloud, legacy & modern.
+    let init_local = mcp::dispatch(
+        &core,
+        &h.state,
+        Tier::Local,
+        h.local_client.credential(),
+        json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":mcp::CLAUDE_LEGACY,"capabilities":{}}}),
+        mcp::CLAUDE_LEGACY,
+        None,
+        None,
+    );
+    let init_cloud = mcp::dispatch(
+        &core,
+        &h.state,
+        Tier::Cloud(&auth),
+        &access,
+        json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":mcp::CLAUDE_LEGACY,"capabilities":{}}}),
+        mcp::CLAUDE_LEGACY,
+        None,
+        None,
+    );
+    let disc_cloud = mcp::dispatch(
+        &core,
+        &h.state,
+        Tier::Cloud(&auth),
+        &access,
+        json!({"jsonrpc":"2.0","id":1,"method":"server/discover","params":{"_meta":{"io.modelcontextprotocol/protocolVersion":mcp::MODERN,"io.modelcontextprotocol/clientCapabilities":{}}}}),
+        mcp::MODERN,
+        Some("server/discover"),
+        None,
+    );
+    let local_instr = init_local.body.unwrap()["result"]["instructions"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let cloud_instr = init_cloud.body.unwrap()["result"]["instructions"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let disc_instr = disc_cloud.body.unwrap()["result"]["instructions"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    assert_eq!(local_instr, mcp::SERVER_INSTRUCTIONS);
+    assert_eq!(cloud_instr, mcp::SERVER_INSTRUCTIONS);
+    assert_eq!(disc_instr, mcp::SERVER_INSTRUCTIONS);
+
+    // 2. Cloud context_start excludes private & forgotten, masks secrets BEFORE truncation.
+    let start_cloud = mcp::dispatch(
+        &core,
+        &h.state,
+        Tier::Cloud(&auth),
+        &access,
+        json!({"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"context_start","arguments":{"budget_tokens":1500,"recent_limit":20}}}),
+        mcp::CLAUDE_LEGACY,
+        None,
+        None,
+    );
+    assert_eq!(start_cloud.status, 200, "{:?}", start_cloud.body);
+    let start_body = start_cloud.body.unwrap()["result"].clone();
+    let start_text = start_body["content"][0]["text"].as_str().unwrap();
+    for forbidden in [
+        "SENTINEL_PRIVATE_9921",
+        "Private Medical Checkup",
+        "2026-12-30",
+        priv_sid.as_str(),
+        "AbCdEfGh",
+        "Kopi#Susu99",
+        "192.168.1.99",
+    ] {
+        assert!(
+            !start_text.contains(forbidden),
+            "cloud context_start leaked {forbidden:?}: {start_text}"
+        );
+    }
+    assert!(start_text.contains("Router Setup Notes") || start_text.contains(sec_sid.as_str()));
+    assert!(
+        start_body["structuredContent"]["secret_shield"]["masked"]
+            .as_u64()
+            .unwrap()
+            >= 3
+    );
+    // Bakery total_sources must be 5 on cloud (private chat NOT counted!).
+    let bakery_topic = start_body["structuredContent"]["topics"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|t| t["topic_slug"] == "bakery")
+        .unwrap();
+    assert_eq!(
+        bakery_topic["total_sources"], 5,
+        "private chat leaked into topic count: {bakery_topic}"
+    );
+
+    // 3. Local context_start sees the private chat (cloud-only filter).
+    let (start_local_text, _) = h.call_local("context_start", json!({"recent_limit": 20}));
+    assert!(start_local_text.contains("Private Medical Checkup"));
+
+    // 4. Cloud context_query excludes private/forgotten and masks secrets + strips scores.
+    let sentinel_q = "unique_question_never_stored_7741";
+    let q_cloud = mcp::dispatch(
+        &core,
+        &h.state,
+        Tier::Cloud(&auth),
+        &access,
+        json!({"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"context_query","arguments":{"question":"Router Setup Notes wifi"}}}),
+        mcp::CLAUDE_LEGACY,
+        None,
+        None,
+    );
+    assert_eq!(q_cloud.status, 200);
+    let q_body = q_cloud.body.unwrap()["result"].clone();
+    let q_text = q_body["content"][0]["text"].as_str().unwrap();
+    assert!(!q_text.contains("AbCdEfGh"));
+    assert!(!q_text.contains("Kopi#Susu99"));
+    assert!(!q_text.contains("192.168.1.99"));
+    assert!(!q_text.contains("\"score\":"));
+    assert_eq!(
+        q_body["structuredContent"]["raw_hits"][0]["origin"],
+        "raw_chat"
+    );
+    assert_eq!(q_body["structuredContent"]["raw_hits"][0]["curated"], false);
+
+    // Asking directly for the private/forgotten chat returns nothing about it.
+    let leak_q = mcp::dispatch(
+        &core,
+        &h.state,
+        Tier::Cloud(&auth),
+        &access,
+        json!({"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"context_query","arguments":{"question":format!("SENTINEL_PRIVATE_9921 SENTINEL_FORGOTTEN_8842 {sentinel_q}")}}}),
+        mcp::CLAUDE_LEGACY,
+        None,
+        None,
+    );
+    let leak_text = leak_q.body.unwrap()["result"]["content"][0]["text"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    for forbidden in [
+        "Private Medical Checkup",
+        "SENTINEL_PRIVATE_9921",
+        "Forgotten Tax Draft",
+        "SENTINEL_FORGOTTEN_8842",
+    ] {
+        assert!(
+            !leak_text.contains(forbidden),
+            "cloud context_query leaked {forbidden:?}"
+        );
+    }
+
+    // 5. Question text is never stored in state.sqlite3.
+    let raw_db = std::fs::read(h._dir.path().join("state.sqlite3")).unwrap();
+    assert!(
+        !raw_db
+            .windows(sentinel_q.len())
+            .any(|w| w == sentinel_q.as_bytes()),
+        "question was persisted in state.sqlite3!"
+    );
+}
+
+#[test]
+fn wp45_9000_chats_full_mcp_note() {
+    // Full 9,000-chat SQL/FTS latency is measured in
+    // `crates/index-core/tests/wp45_recent_bench.rs` (where `rusqlite` is
+    // already a dependency; no new dependency added to `integration-core`).
+    // Here we also record end-to-end `mcp::dispatch` latency over the eval corpus.
+    let h = EvalHarness::new();
+    let mut start_ms = Vec::with_capacity(20);
+    let mut query_ms = Vec::with_capacity(20);
+    for _ in 0..20 {
+        let t0 = std::time::Instant::now();
+        let (_, _) = h.call_local("context_start", json!({"recent_limit": 20}));
+        start_ms.push(t0.elapsed().as_secs_f64() * 1000.0);
+
+        let t1 = std::time::Instant::now();
+        let (_, _) = h.call_local(
+            "context_query",
+            json!({"question": "Which oven are we buying for the bakery now?"}),
+        );
+        query_ms.push(t1.elapsed().as_secs_f64() * 1000.0);
+    }
+    start_ms.sort_by(f64::total_cmp);
+    query_ms.sort_by(f64::total_cmp);
+    let p95 = |v: &[f64]| {
+        v[((v.len() as f64 * 0.95).ceil() as usize)
+            .saturating_sub(1)
+            .min(v.len() - 1)]
+    };
+    let t_s = std::time::Instant::now();
+    let _ = h
+        .state
+        .active_context_snapshot(abadika_state::SourceScope::All, 10, 10)
+        .unwrap();
+    let state_ms = t_s.elapsed().as_secs_f64() * 1000.0;
+    let t_i = std::time::Instant::now();
+    let _ = h
+        .index
+        .recent_conversations_scoped(20, &mut |_: &str| Ok(true), abadika_state::SourceScope::All)
+        .unwrap();
+    let index_ms = t_i.elapsed().as_secs_f64() * 1000.0;
+    println!(
+        "WP45_DISPATCH_OVERHEAD state_ms={state_ms:.2} index_ms={index_ms:.2} context_start_p95_ms={:.2} context_query_p95_ms={:.2}",
+        p95(&start_ms),
+        p95(&query_ms)
+    );
+}
+
+#[cfg(feature = "vault-mcp")]
+#[test]
+fn wp45_vault_forgotten_and_private_never_leak_on_either_tier() {
+    use abadika_index::vault_archive::VaultCaptureStore;
+    use abadika_integration::oauth::{
+        pkce_s256, AuthorizeRequest, ClientClass, ClientMode, ConsentOutcome, GatewayHost, Limits,
+        ManualClock, OAuthCore, TokenRequest,
+    };
+    use abadika_security::crypto_vault::CryptoVault;
+    use sha2::{Digest, Sha256};
+    use std::sync::Arc;
+    use zeroize::Zeroizing;
+
+    let temp = tempfile::tempdir().unwrap();
+    let security = SecurityGate::open(temp.path().join("security.json")).unwrap();
+    security
+        .initialize(b"synthetic-wp45-vault-passphrase")
+        .unwrap();
+    let lease = security.require_unlocked().unwrap();
+    let (vault, _recovery, manifest) = CryptoVault::provision(&security, lease).unwrap();
+    let root = temp.path().join("vault");
+    manifest.persist_new(&root).unwrap();
+    let archive = VaultCaptureStore::open(&root, vault, &security, lease).unwrap();
+
+    let cap = |id: &str, title: &str, ts: &str, text: &str| Capture {
+        schema_version: 1,
+        provider: "claude".into(),
+        conversation_id: id.into(),
+        source_url: format!("https://claude.ai/chat/{id}"),
+        title: title.into(),
+        conversation_created_at: Some(ts.into()),
+        conversation_updated_at: Some(ts.into()),
+        captured_at: ts.into(),
+        capture_method: "manual-dom".into(),
+        completeness: "partial".into(),
+        warnings: vec![],
+        messages: vec![Message {
+            id: format!("m-{id}-0"),
+            role: "user".into(),
+            text: text.into(),
+            format: "plain".into(),
+            authored_at: Some(ts.into()),
+            model: None,
+            attachments: vec![],
+        }],
+    };
+    let kept_id = "40000000-0000-4000-8000-000000000001";
+    let priv_id = "40000000-0000-4000-8000-000000000002";
+    let forg_id = "40000000-0000-4000-8000-000000000003";
+    archive
+        .save(cap(
+            kept_id,
+            "Kept Alpha Chat",
+            "2026-12-20T10:00:00Z",
+            "Visible note about sourdough loaves.",
+        ))
+        .unwrap();
+    archive
+        .save(cap(
+            priv_id,
+            "Private Medical Vault",
+            "2026-12-25T10:00:00Z",
+            "SENTINEL_VAULT_PRIVATE_5511 medical checkup.",
+        ))
+        .unwrap();
+    archive
+        .save(cap(
+            forg_id,
+            "Forgotten Tax Vault",
+            "2026-12-26T10:00:00Z",
+            "SENTINEL_VAULT_FORGOTTEN_6622 tax record.",
+        ))
+        .unwrap();
+
+    let state = archive.open_state_store().unwrap();
+    let index = archive.open_index_store().unwrap();
+    index
+        .sync_vault_with_check(&archive, &state, || Ok(()))
+        .unwrap();
+    let priv_sid = conversation_source_id("claude", priv_id).unwrap();
+    let forg_sid = conversation_source_id("claude", forg_id).unwrap();
+
+    let owner = ClientAuthority::new(&state, &security);
+    owner.set_private_sources(&[priv_sid.clone()], &[]).unwrap();
+    let admin = owner
+        .issue("Vault Admin", &[ClientCapability::Admin])
+        .unwrap();
+    let admin_hash = format!("{:x}", Sha256::digest(admin.credential().as_bytes()));
+    let local = owner
+        .issue("Vault Local", &[ClientCapability::Read])
+        .unwrap();
+    state
+        .redact_source(&admin_hash, &forg_sid, "Owner forget")
+        .unwrap();
+    // Deliberately DO NOT rebuild index first to prove StaleGeneration auto-prune works!
+
+    let oauth = OAuthCore::new(
+        GatewayHost::parse("machine.example-tailnet.ts.net").unwrap(),
+        Arc::new(ManualClock::default()),
+        Limits::default(),
+    );
+    let reg = oauth
+        .register_client(
+            &state,
+            &security,
+            "Claude Web",
+            ClientClass::Claude,
+            ClientMode::Confidential,
+        )
+        .unwrap();
+    owner.confirm_web_sharing(&reg.record.id, &[], &[]).unwrap();
+    let verifier = "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk";
+    let cb = "https://claude.ai/api/mcp/auth_callback";
+    let handle = oauth
+        .authorize(
+            &state,
+            &security,
+            &AuthorizeRequest {
+                response_type: Some("code".into()),
+                client_id: Some(reg.client_id().into()),
+                redirect_uri: Some(cb.into()),
+                code_challenge: pkce_s256(verifier),
+                code_challenge_method: Some("S256".into()),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+    oauth.approve(&state, &security, &handle.id).unwrap();
+    let ConsentOutcome::Redirect(url) = handle.outcome.borrow().clone() else {
+        panic!()
+    };
+    let code = url
+        .split("code=")
+        .nth(1)
+        .unwrap()
+        .split('&')
+        .next()
+        .unwrap();
+    let tokens = oauth
+        .token(
+            &state,
+            &security,
+            &TokenRequest {
+                grant_type: Some("authorization_code".into()),
+                code: Some(Zeroizing::new(code.into())),
+                redirect_uri: Some(cb.into()),
+                code_verifier: Some(Zeroizing::new(verifier.into())),
+                refresh_token: None,
+                resource: None,
+                client_id: Some(reg.client_id().into()),
+                client_secret: reg.client_secret().map(|s| Zeroizing::new(s.into())),
+                basic: None,
+            },
+        )
+        .unwrap();
+    let access = tokens.access_token().to_owned();
+    let auth = oauth.authenticator(&security);
+    let core = IntegrationCore::new_vault(&archive, &index, &security);
+
+    // Local tier: forgotten MUST be absent in context_start & context_query.
+    for (tool, args) in [
+        ("context_start", json!({"recent_limit": 2})),
+        (
+            "context_query",
+            json!({"question": "Forgotten Tax Vault SENTINEL_VAULT_FORGOTTEN_6622"}),
+        ),
+    ] {
+        let reply = mcp::dispatch(
+            &core,
+            &state,
+            Tier::Local,
+            local.credential(),
+            json!({"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":tool,"arguments":args}}),
+            mcp::CLAUDE_LEGACY,
+            None,
+            None,
+        );
+        assert_eq!(reply.status, 200, "{tool}: {:?}", reply.body);
+        let text = reply.body.unwrap()["result"]["content"][0]["text"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+        for forbidden in [
+            "Forgotten Tax Vault",
+            "SENTINEL_VAULT_FORGOTTEN_6622",
+            "2026-12-26",
+            forg_sid.as_str(),
+        ] {
+            assert!(
+                !text.contains(forbidden),
+                "local {tool} leaked {forbidden:?}"
+            );
+        }
+        if tool == "context_start" {
+            // Exactly 2 visible chats remain (Kept + Private), so truncated MUST be false!
+            let parsed: Value = serde_json::from_str(&text).unwrap();
+            assert_eq!(
+                parsed["truncated"], false,
+                "forgotten chat leaked via truncated flag: {text}"
+            );
+        }
+    }
+
+    // Cloud tier: BOTH forgotten and private MUST be absent; with limit=1 only Kept remains, so truncated MUST be false!
+    for (tool, args) in [
+        ("context_start", json!({"recent_limit": 1})),
+        (
+            "context_query",
+            json!({"question": "Private Medical Forgotten Tax SENTINEL_VAULT_PRIVATE_5511 SENTINEL_VAULT_FORGOTTEN_6622"}),
+        ),
+    ] {
+        let reply = mcp::dispatch(
+            &core,
+            &state,
+            Tier::Cloud(&auth),
+            &access,
+            json!({"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":tool,"arguments":args}}),
+            mcp::CLAUDE_LEGACY,
+            None,
+            None,
+        );
+        assert_eq!(reply.status, 200, "{tool}: {:?}", reply.body);
+        let text = reply.body.unwrap()["result"]["content"][0]["text"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+        for forbidden in [
+            "Forgotten Tax Vault",
+            "SENTINEL_VAULT_FORGOTTEN_6622",
+            "2026-12-26",
+            forg_sid.as_str(),
+            "Private Medical Vault",
+            "SENTINEL_VAULT_PRIVATE_5511",
+            "2026-12-25",
+            priv_sid.as_str(),
+        ] {
+            assert!(
+                !text.contains(forbidden),
+                "cloud {tool} leaked {forbidden:?}"
+            );
+        }
+        if tool == "context_start" {
+            let parsed: Value = serde_json::from_str(&text).unwrap();
+            assert_eq!(parsed["counts"]["recent_chats"], 1);
+            assert_eq!(
+                parsed["truncated"], false,
+                "private/forgotten chat leaked via truncated flag: {text}"
+            );
+        }
+    }
 }

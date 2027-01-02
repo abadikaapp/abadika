@@ -418,6 +418,8 @@ fn wp09_gate_l_rehearsal_local_proposal_owner_publish_and_masked_cloud_read() {
         "topic_index",
         "curated_node",
         "curated_edges",
+        "context_start",
+        "context_query",
         "memory_search",
         "memory_fetch",
     ]

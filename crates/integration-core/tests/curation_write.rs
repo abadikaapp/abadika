@@ -337,13 +337,13 @@ fn write_tool_schemas_are_flat_and_listing_is_gated_on_local_eligibility() {
     for modern in [true, false] {
         for credential in [writer.credential(), legacy.credential()] {
             let tools = h.list_tools(credential, modern);
-            assert_eq!(tools.len(), 11);
+            assert_eq!(tools.len(), 13);
             assert!(tools.contains(&"topic_propose".to_owned()));
             assert!(tools.contains(&"curation_submit".to_owned()));
             assert!(tools.contains(&"node_patch".to_owned()));
         }
         let tools = h.list_tools(tunnel.credential(), modern);
-        assert_eq!(tools.len(), 8, "read-only catalog must be unchanged");
+        assert_eq!(tools.len(), 10, "read-only catalog must be unchanged");
         assert!(!tools.contains(&"topic_propose".to_owned()));
         assert!(!tools.contains(&"curation_submit".to_owned()));
     }
@@ -840,7 +840,7 @@ fn rows_added_or_revoked_mid_run_change_nothing_for_a_local_key() {
             reply["staged_ops_total"].clone(),
             reply["status"].clone(),
         ));
-        assert_eq!(h.list_tools(client.credential(), true).len(), 11);
+        assert_eq!(h.list_tools(client.credential(), true).len(), 13);
     }
     assert_eq!(accepted[0], accepted[1]);
     assert_eq!(accepted[0].0, json!(1));
@@ -1114,7 +1114,7 @@ fn the_hosted_tunnel_stays_default_deny_and_planning_writes_no_state() {
     nothing("no grants");
     assert_eq!(fetch(&h.s1), unknown);
     assert_eq!(fetch(&h.s2), unknown);
-    assert_eq!(h.list_tools(cred, true).len(), 8);
+    assert_eq!(h.list_tools(cred, true).len(), 10);
 
     // Granted one chat: the other behaves like an unknown one.
     owner
@@ -1133,7 +1133,7 @@ fn the_hosted_tunnel_stays_default_deny_and_planning_writes_no_state() {
         .is_none());
     assert!(h.state.read_plan_mac_key().unwrap().is_none());
     for modern in [true, false] {
-        assert_eq!(h.list_tools(cred, modern).len(), 8);
+        assert_eq!(h.list_tools(cred, modern).len(), 10);
         let refused = h.rpc(
             cred,
             modern,

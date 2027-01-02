@@ -366,7 +366,7 @@ fn archived_instructions_cannot_cause_writes_grants_or_promotions() {
     // also sees the three staging tools (Amendment A); none can publish,
     // grant or promote.
     let catalog = mcp::catalog();
-    assert_eq!(catalog.len(), 8);
+    assert_eq!(catalog.len(), 10);
     for tool in &catalog {
         assert_eq!(tool["annotations"]["readOnlyHint"], true);
         assert_eq!(tool["annotations"]["destructiveHint"], false);

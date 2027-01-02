@@ -96,7 +96,7 @@ pub fn extract_provenance(content: &Map<String, Value>) -> (Vec<Provenance>, boo
     if content.contains_key("source_id") {
         push(archive_entry(content), &mut rows, &mut complete);
     }
-    for key in ["hits", "groups"] {
+    for key in ["hits", "groups", "recent_chats", "raw_hits"] {
         if let Some(items) = content.get(key).and_then(Value::as_array) {
             for item in items {
                 push(
@@ -122,30 +122,33 @@ pub fn extract_provenance(content: &Map<String, Value>) -> (Vec<Provenance>, boo
             }
         }
     }
-    if let Some(nodes) = content.get("nodes").and_then(Value::as_array) {
-        for node in nodes {
-            let Some(obj) = node.as_object() else {
-                complete = false;
-                continue;
-            };
-            let claim_ref =
-                string_field(obj, "node_id").or_else(|| string_field(obj, "canonical_key"));
-            let asserted_by = string_field(obj, "asserted_by");
-            let sources = obj.get("source_ids").and_then(Value::as_array);
-            match (claim_ref, asserted_by, sources) {
-                (Some(claim), Some(author), Some(list)) if !list.is_empty() => {
-                    for sid in list {
-                        match sid.as_str() {
-                            Some(src) => push(
-                                Some(Provenance::memory_claim(src, &claim, &author)),
-                                &mut rows,
-                                &mut complete,
-                            ),
-                            None => complete = false,
+    for key in ["nodes", "current_notes", "notes"] {
+        if let Some(nodes) = content.get(key).and_then(Value::as_array) {
+            for node in nodes {
+                let Some(obj) = node.as_object() else {
+                    complete = false;
+                    continue;
+                };
+                let claim_ref = string_field(obj, "node_id")
+                    .or_else(|| string_field(obj, "canonical_key"))
+                    .or_else(|| string_field(obj, "key"));
+                let asserted_by = string_field(obj, "asserted_by");
+                let sources = obj.get("source_ids").and_then(Value::as_array);
+                match (claim_ref, asserted_by, sources) {
+                    (Some(claim), Some(author), Some(list)) if !list.is_empty() => {
+                        for sid in list {
+                            match sid.as_str() {
+                                Some(src) => push(
+                                    Some(Provenance::memory_claim(src, &claim, &author)),
+                                    &mut rows,
+                                    &mut complete,
+                                ),
+                                None => complete = false,
+                            }
                         }
                     }
+                    _ => complete = false,
                 }
-                _ => complete = false,
             }
         }
     }

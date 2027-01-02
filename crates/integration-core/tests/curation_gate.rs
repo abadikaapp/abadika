@@ -1515,7 +1515,7 @@ fn hosted_tunnel_client_cannot_receive_a_curation_grant() {
     );
     // The MCP catalog for the tunnel credential stays read-only.
     for tools in listed_tools(&h, tunnel.credential()) {
-        assert_eq!(tools.len(), 8, "tunnel must see the read-only catalog");
+        assert_eq!(tools.len(), 10, "tunnel must see the read-only catalog");
         assert!(!tools.contains(&"curation_submit".to_owned()));
         assert!(!tools.contains(&"node_patch".to_owned()));
     }
@@ -1541,7 +1541,7 @@ fn hosted_tunnel_client_cannot_receive_a_curation_grant() {
     ));
     assert!(owner.curation_topics(&worker.client.id).unwrap().is_empty());
     for tools in listed_tools(&h, worker.credential()) {
-        assert_eq!(tools.len(), 11);
+        assert_eq!(tools.len(), 13);
         assert!(tools.contains(&"curation_submit".to_owned()));
         assert!(tools.contains(&"node_patch".to_owned()));
     }

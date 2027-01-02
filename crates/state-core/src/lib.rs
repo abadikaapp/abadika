@@ -14,6 +14,7 @@ use std::{
 mod cipher;
 mod client_read_grants;
 mod clients;
+mod context_read;
 mod curated;
 mod curated_export;
 mod curated_graph;
@@ -41,6 +42,10 @@ mod topics;
 pub mod vault_bootstrap;
 pub use client_read_grants::{ClientReadScope, MAX_READ_GRANTS_PER_CLIENT};
 pub use clients::{ClientAuditEvent, ClientCapability, ClientRecord};
+pub use context_read::{
+    extract_query_terms, ActiveContextSnapshot, ContextNoteView, ContextReplacedRef,
+    ContextTopicSummary, CuratedContextSearch,
+};
 pub use curated::{
     curated_edge_id, curated_node_id_for_key, AttrValue, CnfRecord, CuratedEdge, CuratedEdgeRel,
     CuratedEdgeStatus, CuratedIntegrityReport, CuratedKey, CuratedNode, CuratedNodeKind,
