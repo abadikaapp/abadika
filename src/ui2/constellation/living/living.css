@@ -9,6 +9,63 @@
   min-height: 0;
 }
 
+.ui2-living-chrome {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s2);
+  flex: 0 0 auto;
+}
+
+.ui2-living-chrome:empty,
+.ui2-living-state:empty {
+  display: none;
+}
+
+/* Inside the shell's full-width grid (Constellation map view), keep the
+   header, notes, states and reader on the shared frame (track 3) while only
+   the map's drawing area (.ui2-living-stage) spans the full width (2 / -2). */
+.ui2-constellation-root[data-view="map"] .ui2-living {
+  grid-column: 1 / -1;
+  grid-row: 1;
+  display: grid;
+  grid-template-columns: subgrid;
+  grid-template-rows: 1fr;
+  min-height: 0;
+}
+
+.ui2-constellation-root[data-view="map"] .ui2-living > .ui2-chats-reader {
+  grid-column: 3;
+  grid-row: 1;
+  min-width: 0;
+}
+
+.ui2-constellation-root[data-view="map"] .ui2-living-view {
+  grid-column: 1 / -1;
+  grid-row: 1;
+  display: grid;
+  grid-template-columns: subgrid;
+  grid-template-rows: auto 1fr;
+  row-gap: var(--s2);
+  min-height: 0;
+}
+
+.ui2-constellation-root[data-view="map"] .ui2-living-view:has(> .ui2-living-stage[hidden]) {
+  grid-template-rows: auto;
+  row-gap: 0;
+}
+
+.ui2-constellation-root[data-view="map"] .ui2-living-chrome {
+  grid-column: 3;
+  grid-row: 1;
+  min-width: 0;
+}
+
+.ui2-constellation-root[data-view="map"] .ui2-living-stage {
+  grid-column: 2 / -2;
+  grid-row: 2;
+  min-width: 0;
+}
+
 .ui2-living-head {
   display: flex;
   flex-wrap: wrap;

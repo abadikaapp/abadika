@@ -129,6 +129,7 @@
   min-width: 0;
   min-height: 0;
   overflow-y: auto;
+  scrollbar-gutter: stable;
   display: flex;
   flex-direction: column;
 }
@@ -198,23 +199,56 @@
 }
 
 .ui2-shell-view {
+  --frame-pad: var(--s5);
   width: 100%;
   max-width: var(--w-page);
   margin: 0 auto;
-  padding: var(--s6) var(--s5);
+  padding: var(--s6) var(--frame-pad);
   display: flex;
   flex-direction: column;
   gap: var(--s5);
   outline: none;
 }
 
-/* Owner decision (2026-12-25): Constellation alone uses the full content width and viewport height. */
+/* Owner decision (2026-12-25): only the map's drawing area uses the full width.
+   Track 3 matches .ui2-shell-view's content box to the pixel so the title,
+   banners, controls, list view, review view and reader share the exact same
+   frame as every other page. */
 .ui2-shell-view-wide {
+  --frame-bleed-pad: var(--s4);
   max-width: none;
-  padding: var(--s3) var(--s4);
-  gap: var(--s2);
-  flex: 1 1 auto;
+  padding: var(--s6) 0;
+  display: grid;
+  grid-template-columns:
+    var(--frame-bleed-pad)
+    minmax(calc(var(--frame-pad) - var(--frame-bleed-pad)), 1fr)
+    minmax(0, calc(var(--w-page) - 2 * var(--frame-pad)))
+    minmax(calc(var(--frame-pad) - var(--frame-bleed-pad)), 1fr)
+    var(--frame-bleed-pad);
+  grid-template-rows: auto 1fr;
+  align-content: start;
+  gap: var(--s5) 0;
+  flex: 1 0 auto;
   min-height: 0;
+}
+
+.ui2-shell-view-wide > * {
+  grid-column: 3;
+  min-width: 0;
+}
+
+.ui2-shell-view-wide > .ui2-constellation-root {
+  grid-column: 1 / -1;
+}
+
+/* When a chat reader opens from a map point, the shell omits <header> so the
+   page element is the only child and occupies row 1 without an extra gap. */
+.ui2-shell-view-wide > :only-child {
+  grid-row: 1 / -1;
+}
+
+.ui2-shell-view-wide:has(> :only-child) {
+  grid-template-rows: 1fr;
 }
 
 .ui2-shell-placeholder {
@@ -334,7 +368,12 @@
   }
 
   .ui2-shell-view {
-    padding: var(--s5) var(--s4);
+    --frame-pad: var(--s4);
+    padding: var(--s5) var(--frame-pad);
+  }
+
+  .ui2-shell-view-wide {
+    padding: var(--s5) 0;
   }
 
   .ui2-shell-search {

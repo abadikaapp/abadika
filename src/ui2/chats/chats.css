@@ -44,9 +44,6 @@
 
 /* Reader */
 .ui2-chats-reader {
-  width: 100%;
-  max-width: var(--w-narrow);
-  margin: var(--s0) auto;
   display: flex;
   flex-direction: column;
   gap: var(--s5);
@@ -137,6 +134,7 @@
 .ui2-chats-ai {
   display: flex;
   gap: var(--s3);
+  max-width: var(--w-narrow);
   font-size: var(--t-md);
   line-height: 1.7;
 }

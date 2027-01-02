@@ -504,3 +504,23 @@ test("Abadika brand: collapsing hides the name on wide screens and keeps it in t
   assert.match(wide!, /\[data-collapsed="true"\] \.ui2-shell-brand-name \{\s*display: none;/);
   assert.match(drawer!, /\[data-collapsed="true"\] \.ui2-shell-brand-name \{\s*display: inline;/);
 });
+
+test("WP51 part a: shell owns one shared page frame and reserves scrollbar space", () => {
+  const shellCss = fs.readFileSync(path.join(process.cwd(), "src/ui2/shell/shell.css"), "utf8");
+  assert.match(shellCss, /\.ui2-shell-main-column\s*\{[^}]*scrollbar-gutter:\s*stable;/);
+  assert.match(shellCss, /\.ui2-shell-view\s*\{[^}]*max-width:\s*var\(--w-page\);/);
+  assert.match(shellCss, /\.ui2-shell-view-wide\s*\{[^}]*padding:\s*var\(--s6\)\s+0;/);
+  assert.match(shellCss, /\.ui2-shell-view-wide\s*\{[^}]*gap:\s*var\(--s5\)\s+0;/);
+  assert.match(shellCss, /\.ui2-shell-view-wide\s*\{[^}]*grid-template-columns:/);
+
+  for (const pageCss of [
+    "src/ui2/settings/settings.css",
+    "src/ui2/memory/memory.css",
+    "src/ui2/chats/chats.css",
+    "src/ui2/constellation/constellation.css",
+    "src/ui2/constellation/living/living.css",
+  ]) {
+    const content = fs.readFileSync(path.join(process.cwd(), pageCss), "utf8");
+    assert.doesNotMatch(content, /\.ui2-constellation-prose\b/, `${pageCss} must not re-cap prose separately`);
+  }
+});

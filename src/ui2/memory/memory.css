@@ -13,12 +13,15 @@
 }
 
 .ui2-mem-detail {
-  width: 100%;
-  max-width: var(--w-narrow);
   display: flex;
   flex-direction: column;
   align-items: stretch;
   gap: var(--s5);
+}
+
+/* Long reading text stays within the comfortable line measure inside the frame, left-aligned. */
+.ui2-mem-detail .ui2-constellation-summary {
+  max-width: var(--w-narrow);
 }
 
 .ui2-mem-detail > button:first-child {
