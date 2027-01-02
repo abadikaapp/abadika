@@ -1,8 +1,9 @@
 //! MP-WP43 owner command for the living Constellation map.
 //!
 //! Desktop only, never exposed over MCP. One read returns every visible chat as
-//! compact columns (id, title, app, date, date source, private flag): no message
-//! text, no source ids. It is refused while locked, forgotten chats are excluded
+//! compact columns (id, title, app, date, date source, private flag, and from
+//! the curated notes its topic and state), the topics and the lines between
+//! points: no message text, no note text, no source ids. It is refused while locked, forgotten chats are excluded
 //! by the query, and the answer is dropped if Lock happened while it was read.
 use crate::{gated_blocking, legacy_archive, vaulted_blocking, AppState};
 use abadika_archive::{parse_rfc3339, ConversationSummary};
@@ -61,6 +62,9 @@ fn legacy_map(chats: Vec<ConversationSummary>) -> LivingMap {
         map.date_ms.push(date);
         map.date_source.push(source);
         map.private.push(0);
+        // A plaintext archive holds no curated notes.
+        map.topic.push(-1);
+        map.state.push(0);
     }
     map
 }

@@ -1,5 +1,6 @@
-//! MP-WP43: one read-only query that returns every visible chat for the living
-//! map, in compact columns. A child of `vault_archive` so it can reuse the
+//! MP-WP43 and WP44: one read-only query that returns every visible chat for the
+//! living map, and the topics, chat states and links the curated notes give them,
+//! in compact columns. A child of `vault_archive` so it can reuse the
 //! catalogue's own title, date and visibility rules without changing them.
 //!
 //! Forgotten chats are excluded inside the catalogue query, so their titles are
@@ -7,10 +8,14 @@
 //! cache that the Archive list already keeps.
 use super::*;
 use abadika_archive::{parse_rfc3339, ConversationSummary};
+use abadika_state::{CuratedEdgeRel, LivingNotes};
 use serde::Serialize;
+use std::collections::{BTreeMap, BTreeSet};
 
 /// The most chats one answer holds. The newest by date are kept.
 pub const LIVING_MAP_MAX_CHATS: usize = 100_000;
+/// The most links between points one answer holds.
+pub const LIVING_MAP_MAX_LINKS: usize = 100_000;
 /// Longest title one answer holds, in characters.
 const LIVING_MAP_TITLE_CHARS: usize = 200;
 
@@ -19,6 +24,22 @@ const DATE_SAVED: u8 = 0;
 const DATE_PROVIDER_UPDATED: u8 = 1;
 const DATE_MESSAGE: u8 = 2;
 const DATE_PROVIDER_CREATED: u8 = 3;
+
+/// What a chat's notes say about it. The order is part of the wire format.
+const STATE_UNCURATED: u8 = 0;
+/// Every note from the chat still applies.
+const STATE_LIVE: u8 = 1;
+/// Some of its notes have been replaced.
+const STATE_PARTLY_REPLACED: u8 = 2;
+/// All of its notes have been replaced.
+const STATE_REPLACED: u8 = 3;
+
+/// The kinds of line. The order is part of the wire format; 1 ("continues") is
+/// kept for the relation that does not exist in the store yet.
+const LINK_RELATED: u8 = 0;
+const LINK_REPLACED: u8 = 2;
+const LINK_SUPPORTS: u8 = 3;
+const LINK_CONFLICTS: u8 = 4;
 
 /// Column `i` of every vector is one chat. Newest first.
 #[derive(Clone, Debug, Default, Serialize, PartialEq, Eq)]
@@ -36,6 +57,23 @@ pub struct LivingMap {
     pub date_source: Vec<u8>,
     /// 1 when the chat is hidden from every web app.
     pub private: Vec<u8>,
+    /// Per chat: the topic that has most of its notes, or -1 without notes.
+    pub topic: Vec<i32>,
+    /// Per chat: 0 no notes, 1 all apply, 2 some replaced, 3 all replaced.
+    pub state: Vec<u8>,
+    /// Per topic, oldest first: a stable key the page hashes and never shows.
+    pub topic_keys: Vec<String>,
+    pub topic_names: Vec<String>,
+    /// Per topic: its place among all topics ever published (drives its colour).
+    pub topic_order: Vec<u32>,
+    /// Per topic: the topic it sits under, or -1.
+    pub topic_parent: Vec<i32>,
+    /// Lines. An end below `ids.len()` is a chat; above it, topic
+    /// `end - ids.len()`. A "replaced" line runs from the old chat to the new.
+    pub link_from: Vec<u32>,
+    pub link_to: Vec<u32>,
+    /// 0 related, 1 continues, 2 replaced by, 3 supports, 4 conflicts.
+    pub link_kind: Vec<u8>,
 }
 
 fn millis(time: &str) -> Option<i64> {
@@ -56,6 +94,122 @@ fn point_date(row: &ConversationSummary) -> (i64, u8) {
         }
     }
     (millis(&row.captured_at).unwrap_or(0), DATE_SAVED)
+}
+
+/// Gives each point its topic and state, and draws the lines, from the notes.
+/// `sources[i]` is the source of chat `i`.
+fn curate(map: &mut LivingMap, sources: &[String], notes: &LivingNotes, max_links: usize) {
+    let chats = map.ids.len();
+    let mut point: HashMap<&str, usize> = HashMap::new();
+    for (index, source) in sources.iter().enumerate() {
+        // Two saved copies of one chat share a source: the newest stands for it.
+        point.entry(source.as_str()).or_insert(index);
+    }
+    let cited: Vec<Vec<usize>> = notes
+        .notes
+        .iter()
+        .map(|note| {
+            let mut found: Vec<usize> = Vec::new();
+            for source in &note.sources {
+                if let Some(&index) = point.get(source.as_str()) {
+                    if !found.contains(&index) {
+                        found.push(index);
+                    }
+                }
+            }
+            found
+        })
+        .collect();
+
+    // Per chat: how many notes each topic has from it, and how many are replaced.
+    let mut votes: Vec<BTreeMap<usize, usize>> = vec![BTreeMap::new(); chats];
+    let mut applying = vec![0_usize; chats];
+    let mut replaced = vec![0_usize; chats];
+    for (note, found) in notes.notes.iter().zip(&cited) {
+        for &index in found {
+            *votes[index].entry(note.topic).or_default() += 1;
+            if note.superseded {
+                replaced[index] += 1;
+            } else {
+                applying[index] += 1;
+            }
+        }
+    }
+    map.state = applying
+        .iter()
+        .zip(&replaced)
+        .map(|(&applying, &replaced)| match (applying, replaced) {
+            (0, 0) => STATE_UNCURATED,
+            (_, 0) => STATE_LIVE,
+            (0, _) => STATE_REPLACED,
+            _ => STATE_PARTLY_REPLACED,
+        })
+        .collect();
+    // The topic with the most notes; the older topic wins a tie.
+    map.topic = votes
+        .iter()
+        .map(|topics| {
+            topics
+                .iter()
+                .max_by(|a, b| a.1.cmp(b.1).then_with(|| b.0.cmp(a.0)))
+                .map_or(-1, |(&topic, _)| topic as i32)
+        })
+        .collect();
+
+    for (index, topic) in notes.topics.iter().enumerate() {
+        map.topic_keys.push(topic.slug.clone());
+        map.topic_names.push(topic.name.clone());
+        map.topic_order.push(topic.ordinal as u32);
+        debug_assert!(topic.parent != Some(index));
+        map.topic_parent
+            .push(topic.parent.map_or(-1, |parent| parent as i32));
+    }
+
+    let mut lines: BTreeSet<(usize, usize, u8)> = BTreeSet::new();
+    // A chat used by other topics gets a line to each of their suns.
+    for (index, topics) in votes.iter().enumerate() {
+        for &topic in topics.keys() {
+            if topic as i32 != map.topic[index] {
+                lines.insert((index, chats + topic, LINK_RELATED));
+            }
+        }
+    }
+    for relation in &notes.relations {
+        // A note stands on the first chat it cites.
+        let (Some(&from), Some(&to)) = (cited[relation.from].first(), cited[relation.to].first())
+        else {
+            continue;
+        };
+        if from == to {
+            continue;
+        }
+        let either = (from.min(to), from.max(to));
+        let line = match relation.rel {
+            CuratedEdgeRel::PartOf => continue,
+            CuratedEdgeRel::About | CuratedEdgeRel::Mentions | CuratedEdgeRel::RelatedTo => {
+                (either.0, either.1, LINK_RELATED)
+            }
+            // Stored as new supersedes old; drawn from the old chat to the new.
+            CuratedEdgeRel::Supersedes => (to, from, LINK_REPLACED),
+            CuratedEdgeRel::DependsOn | CuratedEdgeRel::Supports | CuratedEdgeRel::DecidedIn => {
+                (from, to, LINK_SUPPORTS)
+            }
+            CuratedEdgeRel::Contradicts => (either.0, either.1, LINK_CONFLICTS),
+        };
+        lines.insert(line);
+    }
+    // Over the cap the plain "related" lines give way first.
+    let mut lines: Vec<(usize, usize, u8)> = lines.into_iter().collect();
+    if lines.len() > max_links {
+        lines.sort_by_key(|line| (line.2 == LINK_RELATED, line.0, line.1));
+        lines.truncate(max_links);
+        lines.sort_unstable();
+    }
+    for (from, to, kind) in lines {
+        map.link_from.push(from as u32);
+        map.link_to.push(to as u32);
+        map.link_kind.push(kind);
+    }
 }
 
 /// Orders newest first, caps, and turns rows into columns.
@@ -114,6 +268,7 @@ impl VaultCaptureStore {
         let authority = self.open_state_store()?;
         let forgotten = Self::redacted_sources(&authority)?;
         let private_sources = authority.private_sources()?;
+        let notes = authority.living_map_notes()?;
         let _writer =
             VaultWriterFence::writer(&self.root).map_err(|_| IndexError::InvalidEvidence)?;
         let mut db = self.connection()?;
@@ -122,6 +277,7 @@ impl VaultCaptureStore {
         // Identities only: which chats are forgotten, and which are private.
         let mut hidden: Vec<String> = Vec::new();
         let mut private: HashSet<String> = HashSet::new();
+        let mut source_of: HashMap<String, String> = HashMap::new();
         {
             let mut statement = tx.prepare(
                 "SELECT c.archive_id,c.provider,c.conversation_id
@@ -140,6 +296,8 @@ impl VaultCaptureStore {
                 }
                 if forgotten.contains(&source) {
                     hidden.push(archive_id);
+                } else {
+                    source_of.insert(archive_id, source);
                 }
             }
         }
@@ -195,7 +353,13 @@ impl VaultCaptureStore {
         drop(db);
         drop(_writer);
         self.read_chat_dates(pending, &mut rows)?;
-        let map = columns(rows, &private, max);
+        let mut map = columns(rows, &private, max);
+        let sources: Vec<String> = map
+            .ids
+            .iter()
+            .map(|id| source_of.get(id).cloned().unwrap_or_default())
+            .collect();
+        curate(&mut map, &sources, &notes, LIVING_MAP_MAX_LINKS);
         self.gate
             .validate_lease(self.lease)
             .map_err(|_| IndexError::Revoked)?;
@@ -207,7 +371,10 @@ impl VaultCaptureStore {
 mod tests {
     use super::*;
     use abadika_security::vault::CryptoVault;
-    use abadika_state::ClientCapability;
+    use abadika_state::{
+        AssertionSource, ClientCapability, CnfRecord, CuratedNodeKind, CurationProfile,
+        EvidenceSpan, NewCurationGeneration, NewTopic,
+    };
     use std::sync::Arc;
 
     fn capture(id: u32, title: &str, authored: Option<&str>, saved: &str) -> Capture {
@@ -340,6 +507,252 @@ mod tests {
         assert_eq!(map.titles[0].chars().count(), LIVING_MAP_TITLE_CHARS);
         gate.lock();
         assert!(matches!(archive.living_map(), Err(IndexError::Revoked)));
+    }
+
+    fn evidence(sources: &[&str]) -> Vec<EvidenceSpan> {
+        sources
+            .iter()
+            .enumerate()
+            .map(|(index, source)| EvidenceSpan {
+                src: (*source).to_owned(),
+                msg: index as i64 + 1,
+                span: [0, 12],
+                sha: format!("b3:{}", "c".repeat(64)),
+                quote: None,
+            })
+            .collect()
+    }
+
+    fn note(topic: &str, slug: &str, sources: &[&str]) -> CnfRecord {
+        CnfRecord::Upsert {
+            key: format!("{topic}/decision/{slug}"),
+            kind: CuratedNodeKind::Decision,
+            title: format!("Synthetic {slug}"),
+            summary: format!("Synthetic summary of {slug}."),
+            body: None,
+            attrs: Default::default(),
+            aliases: vec![],
+            evidence: evidence(sources),
+            confidence: Some(0.9),
+            base_rev: 0,
+        }
+    }
+
+    fn newer(topic: &str, slug: &str, old: &str, sources: &[&str]) -> CnfRecord {
+        CnfRecord::Supersede {
+            key: format!("{topic}/decision/{slug}"),
+            kind: CuratedNodeKind::Decision,
+            supersedes: format!("{topic}/decision/{old}"),
+            title: format!("Synthetic {slug}"),
+            summary: format!("Synthetic summary of {slug}."),
+            body: None,
+            attrs: Default::default(),
+            aliases: vec![],
+            evidence: evidence(sources),
+            confidence: Some(0.9),
+            base_rev: 0,
+        }
+    }
+
+    fn link(topic: &str, from: &str, rel: CuratedEdgeRel, to: &str, source: &str) -> CnfRecord {
+        CnfRecord::Link {
+            from: format!("{topic}/decision/{from}"),
+            rel,
+            to: format!("{topic}/decision/{to}"),
+            evidence: evidence(&[source]),
+            confidence: Some(0.9),
+        }
+    }
+
+    fn publish(archive: &VaultCaptureStore, slug: &str, records: &[CnfRecord]) {
+        let state = archive.open_state_store().unwrap();
+        let topic_id = format!("topic:{slug}");
+        state
+            .create_topic(&NewTopic {
+                id: &topic_id,
+                slug,
+                name: &format!("Synthetic {slug}"),
+                parent_topic_id: None,
+                is_project: false,
+                work_status: None,
+                description: None,
+            })
+            .unwrap();
+        let generation = format!("gen:{slug}");
+        state
+            .create_staged_generation(&NewCurationGeneration {
+                id: &generation,
+                topic_id: &topic_id,
+                run_id: &format!("run:{slug}"),
+                profile: CurationProfile::Detailed,
+                asserted_by: AssertionSource::Model,
+                model_id: Some("synthetic-model"),
+                base_generation_id: None,
+            })
+            .unwrap();
+        state
+            .append_staged_ops(&generation, "shard-00", records)
+            .unwrap();
+        state.publish_generation(&generation).unwrap();
+        // Publication times order the topics; keep them apart.
+        std::thread::sleep(std::time::Duration::from_millis(3));
+    }
+
+    /// Saves chats 1..=count, newest last, so chat `n` is point `count - n`.
+    fn chats(archive: &VaultCaptureStore, count: u32) -> Vec<String> {
+        (1..=count)
+            .map(|id| {
+                let day = format!("2026-03-{id:02}T09:00:00Z");
+                archive
+                    .save(capture(id, &format!("chat {id}"), Some(&day), &day))
+                    .unwrap();
+                source_of(archive, id)
+            })
+            .collect()
+    }
+
+    fn lines(map: &LivingMap) -> Vec<(String, String, u8)> {
+        let chats = map.ids.len();
+        let end = |index: u32| {
+            let index = index as usize;
+            if index < chats {
+                map.titles[index].clone()
+            } else {
+                map.topic_keys[index - chats].clone()
+            }
+        };
+        let mut out: Vec<(String, String, u8)> = (0..map.link_kind.len())
+            .map(|i| (end(map.link_from[i]), end(map.link_to[i]), map.link_kind[i]))
+            .collect();
+        out.sort();
+        out
+    }
+
+    #[test]
+    fn states_topics_and_every_line_kind_come_from_the_stored_notes() {
+        let (_home, _gate, archive, admin) = fixture();
+        let s = chats(&archive, 8);
+        // A source that has notes but no saved chat.
+        let unsaved = source_of(&archive, 40);
+        let [one, two, three, four, five, _six, seven, eight] =
+            std::array::from_fn(|i| s[i].as_str());
+        // Chat 1 is used by three topics: two notes in garden, one in each other.
+        // Chat 2 is fully replaced (by chat 3), chat 4 partly, chat 6 has no note.
+        publish(
+            &archive,
+            "garden",
+            &[
+                note("garden", "beds", &[one]),
+                note("garden", "soil", &[one]),
+                note("garden", "old-water", &[two]),
+                newer("garden", "new-water", "old-water", &[three]),
+                note("garden", "old-seed", &[four]),
+                newer("garden", "new-seed", "old-seed", &[five]),
+                note("garden", "compost", &[four]),
+                link("garden", "soil", CuratedEdgeRel::Supports, "compost", one),
+                link(
+                    "garden",
+                    "new-seed",
+                    CuratedEdgeRel::Contradicts,
+                    "new-water",
+                    five,
+                ),
+                link(
+                    "garden",
+                    "beds",
+                    CuratedEdgeRel::RelatedTo,
+                    "new-water",
+                    one,
+                ),
+                link("garden", "beds", CuratedEdgeRel::PartOf, "new-seed", one),
+                link("garden", "soil", CuratedEdgeRel::Mentions, "beds", one),
+            ],
+        );
+        publish(&archive, "house", &[note("house", "paint", &[one])]);
+        publish(
+            &archive,
+            "kitchen",
+            &[
+                note("kitchen", "sink", &[one]),
+                note("kitchen", "oven", &[eight]),
+                note("kitchen", "tiles", &[seven]),
+                link("kitchen", "oven", CuratedEdgeRel::DependsOn, "tiles", seven),
+            ],
+        );
+        publish(&archive, "ledger", &[note("ledger", "entry", &[&unsaved])]);
+        publish(&archive, "secret", &[note("secret", "plan", &[seven])]);
+
+        let state = archive.open_state_store().unwrap();
+        state
+            .redact_source(&admin, seven, "Synthetic forget")
+            .unwrap();
+        let map = archive.living_map().unwrap();
+
+        // "secret" had only the forgotten chat; "ledger" has notes and no chat.
+        assert_eq!(map.topic_keys, ["garden", "house", "kitchen", "ledger"]);
+        assert_eq!(map.topic_names[3], "Synthetic ledger");
+        assert_eq!(map.topic_order, [0, 1, 2, 3]);
+        assert_eq!(map.topic_parent, [-1, -1, -1, -1]);
+        assert_eq!(
+            map.titles,
+            ["chat 8", "chat 6", "chat 5", "chat 4", "chat 3", "chat 2", "chat 1"]
+        );
+        assert_eq!(map.topic, [2, -1, 0, 0, 0, 0, 0]);
+        assert_eq!(map.state, [1, 0, 1, 2, 1, 3, 1]);
+        let expect = |from: &str, to: &str, kind: u8| (from.to_owned(), to.to_owned(), kind);
+        let mut expected = vec![
+            // Chat 1 reaches the two other suns.
+            expect("chat 1", "house", LINK_RELATED),
+            expect("chat 1", "kitchen", LINK_RELATED),
+            // From the old chat to the new one.
+            expect("chat 2", "chat 3", LINK_REPLACED),
+            expect("chat 4", "chat 5", LINK_REPLACED),
+            expect("chat 1", "chat 4", LINK_SUPPORTS),
+            expect("chat 5", "chat 3", LINK_CONFLICTS),
+            expect("chat 3", "chat 1", LINK_RELATED),
+        ];
+        // "part of" draws nothing, a link inside one chat draws nothing, and
+        // the link to the forgotten chat is gone with it.
+        expected.sort();
+        assert_eq!(lines(&map), expected);
+
+        let wire = serde_json::to_string(&map).unwrap();
+        assert!(!wire.contains("chat 7") && !wire.contains("secret"));
+        assert!(!wire.contains("src:v1:") && !wire.contains("b3:"));
+        assert!(!wire.contains("Synthetic summary") && !wire.contains("Synthetic beds"));
+
+        // The newest chats are kept, and lines to the others go with them.
+        let capped = archive.living_map_capped(2).unwrap();
+        assert_eq!(capped.titles, ["chat 8", "chat 6"]);
+        assert_eq!(capped.state, [1, 0]);
+        assert!(capped.link_kind.is_empty());
+    }
+
+    #[test]
+    fn forgetting_the_newer_chat_takes_its_notes_and_lines_away() {
+        let (_home, _gate, archive, admin) = fixture();
+        let s = chats(&archive, 2);
+        publish(
+            &archive,
+            "garden",
+            &[
+                note("garden", "old-water", &[&s[0]]),
+                newer("garden", "new-water", "old-water", &[&s[1]]),
+            ],
+        );
+        let map = archive.living_map().unwrap();
+        assert_eq!(
+            (map.state, map.link_kind),
+            (vec![1, 3], vec![LINK_REPLACED])
+        );
+        archive
+            .open_state_store()
+            .unwrap()
+            .redact_source(&admin, &s[1], "Synthetic forget")
+            .unwrap();
+        let map = archive.living_map().unwrap();
+        assert!(map.link_kind.is_empty());
+        assert!(map.state.iter().all(|&state| state == STATE_UNCURATED));
     }
 
     /// A measurement, not a check: run with `--ignored --nocapture`.

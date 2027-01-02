@@ -17,6 +17,7 @@ mod clients;
 mod curated;
 mod curated_export;
 mod curated_graph;
+mod curated_living;
 mod curation_coverage;
 mod curation_runs;
 mod document_objects;
@@ -63,6 +64,9 @@ pub use curated_graph::{
     CONSTELLATION_MAX_TOPICS, MEMORY_FIND_MAX_CHARS, MEMORY_LIST_MAX_ITEMS, NODE_MAX_QUOTES,
     NODE_MAX_QUOTE_CHARS, NODE_MAX_RELATIONS, NODE_MAX_REVISIONS, REVIEW_LOW_CONFIDENCE,
     REVIEW_MAX_EXCEPTIONS, REVIEW_MAX_GENERATIONS, REVIEW_SAMPLE_SIZE,
+};
+pub use curated_living::{
+    LivingNoteRow, LivingNotes, LivingRelationRow, LivingTopicRow, LIVING_MAP_MAX_TOPICS,
 };
 pub use curation_coverage::{
     CuratedEdgeView, CuratedEdgesRequest, CuratedEdgesResponse, CuratedEvidenceExcerpt,
