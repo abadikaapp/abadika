@@ -1,0 +1,141 @@
+/* MP-WP43: the living map. The look's own colours are the --map-* tokens. */
+.ui2-living-dev,
+.ui2-living,
+.ui2-living-view {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s3);
+  min-width: 0;
+}
+
+.ui2-living-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s2);
+}
+
+.ui2-living-stage {
+  position: relative;
+  height: calc(100vh - 240px);
+  min-height: 400px;
+  overflow: hidden;
+  border-radius: var(--r);
+  border: var(--hairline) solid var(--line);
+  background: var(--map-ground);
+  touch-action: none;
+  user-select: none;
+}
+
+.ui2-living-stage[hidden] {
+  display: none;
+}
+
+.ui2-living-stage:focus-visible {
+  outline: var(--ring-w) solid var(--focus-ring);
+  outline-offset: var(--ring-w);
+}
+
+.ui2-living-stage[data-over="point"] {
+  cursor: grab;
+}
+
+.ui2-living-points,
+.ui2-living-overlay {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+.ui2-living-overlay {
+  pointer-events: none;
+}
+
+.ui2-living-tip {
+  position: absolute;
+  max-width: 280px;
+  padding: var(--s1) var(--s2);
+  border-radius: var(--r-sm);
+  border: var(--hairline) solid var(--line);
+  background: var(--surface);
+  color: var(--fg);
+  font-size: var(--t-sm);
+  pointer-events: none;
+  z-index: 1;
+}
+
+.ui2-living-card {
+  position: absolute;
+  top: var(--s3);
+  right: var(--s3);
+  bottom: var(--s3);
+  width: 360px;
+  max-width: calc(100% - 24px);
+  display: flex;
+  flex-direction: column;
+  gap: var(--s2);
+  overflow: auto;
+  padding: var(--s4);
+  border-radius: var(--r-lg);
+  border: var(--hairline) solid var(--line);
+  background: var(--surface);
+  color: var(--fg);
+  box-shadow: var(--shadow);
+  cursor: auto;
+  user-select: text;
+  z-index: 2;
+}
+
+.ui2-living-card-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--s2);
+}
+
+.ui2-living-card-head h2 {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.ui2-living-card .ui2-tag,
+.ui2-living-open {
+  align-self: flex-start;
+}
+
+.ui2-living-subhead {
+  margin: var(--s3) 0 0;
+  font-size: var(--t-base);
+  font-weight: var(--w-semibold);
+}
+
+.ui2-living-meta {
+  margin: 0;
+  color: var(--fg-2);
+  font-size: var(--t-sm);
+}
+
+.ui2-living-meta:empty,
+.ui2-living-lead:empty,
+.ui2-living-toolbar:empty {
+  display: none;
+}
+
+.ui2-living-sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* A narrow map puts the card below; page.ts decides (data-card). */
+.ui2-living-stage[data-card="bottom"] .ui2-living-card {
+  top: auto;
+  height: 56%;
+  left: var(--s3);
+  width: auto;
+}

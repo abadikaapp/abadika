@@ -5,10 +5,10 @@ Satu halaman untuk memantau semua paket kerja (WP). Terakhir diperbarui: **2 Jan
 
 | ✅ Selesai | 🔵 Dikerjakan | 🟢 Siap mulai | 🟣 Menunggu kamu | ⚪ Belum bisa mulai | Total |
 | :---: | :---: | :---: | :---: | :---: | :---: |
-| 12 | 3 | 5 | 0 | 20 | 40 |
+| 13 | 3 | 5 | 0 | 19 | 40 |
 
-**Selesai** berarti sudah masuk `dev` (satu di antaranya ditutup karena dilebur). Semua yang selesai sampai hari ini sudah dirilis;
-tidak ada paket selesai yang masih menunggu rilis.
+**Selesai** berarti sudah masuk `dev` (satu di antaranya ditutup karena dilebur). Yang selesai tetapi
+belum dirilis: WP43. Petanya belum terlihat di aplikasi sampai WP44 selesai.
 
 ## Yang menunggu kamu
 
@@ -38,8 +38,8 @@ Tanda \* berarti perkiraan kasar, karena rincian ketat paketnya belum ditulis.
 
 | # | Paket | Hasilnya buat kamu | Rumit | Status | Menunggu |
 | :---: | --- | --- | :---: | --- | --- |
-| 1 | [WP43](implementation-plan/2027-01-01-briefs-living-constellation.md#wp43-every-chat-on-a-living-map) | Semua chat jadi titik di peta yang bergerak | 8 | 🔵 Dikerjakan (Sonnet 5.6) | |
-| 2 | [WP44](implementation-plan/2027-01-01-briefs-living-constellation.md#wp44-gravity-dead-stars-and-lines) | Topik punya gravitasi, keputusan lama jadi bintang mati, garis punya arti | 8 | ⚪ | WP43 |
+| 1 | [WP43](implementation-plan/2027-01-01-briefs-living-constellation.md#wp43-every-chat-on-a-living-map) | Semua chat jadi titik di peta yang bergerak | 8 | ✅ Masuk `dev` | |
+| 2 | [WP44](implementation-plan/2027-01-01-briefs-living-constellation.md#wp44-gravity-dead-stars-and-lines) | Topik punya gravitasi, keputusan lama jadi bintang mati, garis punya arti | 8 | 🔵 Dikerjakan (Sonnet 5.6) | |
 | 3 | [WP46](implementation-plan/2027-01-01-briefs-living-constellation.md#wp46-looks) | Tampilan bisa diubah total, juga oleh AI | 9 | ⚪ | WP44 |
 
 ### Penting, jalan di samping sprint
@@ -81,13 +81,13 @@ Paling banyak **lima agen sekaligus**. Satu jalur dikerjakan satu agen; antarjal
 
 | Jalur | Sekarang | Setelah itu |
 | --- | --- | --- |
-| **A. Peta** (utama) | WP43 | WP44 → WP46 → WP47 |
+| **A. Peta** (utama) | WP44 | WP46 → WP47 |
 | **B. Konteks dan tulisan** | WP45 | WP48 → WP22 → WP23 |
 | **C. Koneksi dan pengaturan** | WP37 | WP38, lalu WP42 |
 | **D. Folder** | WP50 | WP36 → WP49 |
 | **E. Sesi agen** | WP19 | WP41 |
 
-WP41 dan WP42 juga sudah siap, tetapi menunggu giliran di jalurnya. Kalau agennya kurang dari lima, urutannya: WP43, WP45, WP19, WP50, WP37.
+WP41 dan WP42 juga sudah siap, tetapi menunggu giliran di jalurnya. Kalau agennya kurang dari lima, urutannya: WP44, WP45, WP19, WP50, WP37.
 
 ## Laporanmu dan paketnya
 
@@ -116,6 +116,7 @@ WP41 dan WP42 juga sudah siap, tetapi menunggu giliran di jalurnya. Kalau agenny
 | WP31 | Pekerjaan latar belakang untuk indeks pencarian | versi 1.0.1 | [329](https://github.com/abadikaapp/abadika/pull/329) |
 | WP39 | Cara akses web tanpa memasang Tailscale sudah dipilih | versi 1.0.1 | [333](https://github.com/abadikaapp/abadika/pull/333) |
 | WP40 | Akses web bawaan, cukup masuk ke akun Tailscale | versi 1.0.1 | [337](https://github.com/abadikaapp/abadika/pull/337) |
+| WP43 | Semua chat jadi titik di peta yang bergerak. Masih harus diukur di aplikasi jadi: waktu muncul, memori, berhenti saat jendela ditutup | belum dirilis | [339](https://github.com/abadikaapp/abadika/pull/339) |
 | WP17 | Ditutup: isinya dilebur ke WP44 dan WP48 | | |
 
 Ikut di 1.0.1, tetapi paketnya belum selesai: alat tes WP21 ([328](https://github.com/abadikaapp/abadika/pull/328)) dan rancangan WP19 ([335](https://github.com/abadikaapp/abadika/pull/335)).

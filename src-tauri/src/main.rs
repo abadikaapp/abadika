@@ -13,6 +13,7 @@ mod forget_commands;
 mod hosted_tunnel;
 mod https;
 mod import_commands;
+mod living_map_commands;
 mod mcp_commands;
 mod native_capture_ipc;
 mod public_check;
@@ -2226,6 +2227,7 @@ fn main() {
             constellation_commands::publish_staged_generation,
             constellation_commands::reject_staged_generation,
             constellation_commands::remove_package_member,
+            living_map_commands::read_living_map,
             import_commands::pick_import_source,
             import_commands::inspect_import_source,
             import_commands::start_import,
