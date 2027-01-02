@@ -128,6 +128,7 @@ installer, serta keadaan setelah PC tidur atau dinyalakan ulang.
 - [Rencana utama](implementation-plan/2026-12-31-work-packages-wp11-wp35.md): semua paket, urutan, dan aturan kerja.
 - [Rincian ketat paket baru](implementation-plan/2027-01-01-briefs-living-constellation.md): cakupan dan syarat lulus.
 - [Rancangan Constellation hidup](implementation-plan/2027-01-01-living-constellation-design.md): alasan di balik rancangannya.
+- [Rencana pengerjaan WP19](implementation-plan/2027-01-02-wp19-execution-plan.md): 10 PR kecil, urutan, dan pembagian untuk dua agen.
 - [Acuan tampilan](ui/evidence/living-constellation/README.md): purwarupa dan 12 gambar.
 
 ---
