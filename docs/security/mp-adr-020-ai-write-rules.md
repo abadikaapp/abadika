@@ -15,8 +15,9 @@ Invented data, the throwaway server in `scripts/write-probe/`, `cloudflared`, WA
 
 **The gate for WP22 is passed.** What this does not show:
 
-- The saves of Claude came from a client that calls itself `claude-code`; the client `Anthropic/ClaudeAI` connected but saved nothing. WP23 must
-  show the same in a normal claude.ai chat. Engine code must not depend on the name a client gives itself.
+- The owner ran the Claude test in claude.ai. Its saves arrived from a client that calls itself `claude-code`, next to one named
+  `Anthropic/ClaudeAI` that saved nothing. So a client's name does not tell web from local: the engine decides by the connection and the
+  credential, never by that name. WP23 repeats the test on the real gateway.
 - Claude did not ask before saving, because the owner had set it so. A vendor's question is never our authorization.
 - The prompt asked for the save. Saving without being asked, large saves, long waits, tools that appear later, and WARP on were not tested.
 
