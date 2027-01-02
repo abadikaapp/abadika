@@ -1,5 +1,7 @@
 # Panduan uji pancing tulis (data palsu)
 
+> Mau langsung mengerjakannya? Pakai [RUNBOOK.id.md](RUNBOOK.id.md), sekitar 15 menit. Berkas ini penjelasan lengkapnya.
+
 Uji ini menjawab satu pertanyaan sebelum fiturnya dibuat: **apakah Claude dan Gemini di web benar-benar
 memanggil tool untuk menyimpan?** (`R2-PROBE-A01` sampai `A03`.)
 
