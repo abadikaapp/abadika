@@ -630,3 +630,106 @@ test("the shell mounts /settings, uses the chosen map name and passes its lock",
   shell.destroy();
   assert.equal(doc.documentElement.getAttribute("data-theme"), "light", "Lock puts the previous attributes back");
 });
+
+test("WP50b: backup keeps running and failed status after leaving and returning to Settings", async () => {
+  const dom = new JSDOM('<!doctype html><html><body><div id="root"></div></body></html>', { pretendToBeVisual: true, url: "http://localhost/#ui2=%2Fsettings" });
+  const doc = dom.window.document;
+  Object.assign(globalThis, { document: doc, window: dom.window });
+  const i18n = createI18nController({ initialLocale: "en", storage: { getItem: () => null, setItem: () => {} } });
+  const preferences = createUi2Preferences({ storage: memoryStorage() });
+
+  let status: Record<string, unknown> = { state: "idle" };
+  let finishBackup!: (reject: (error: Error) => void) => void;
+  let backupStarted = 0;
+  let acknowledged: number[] = [];
+
+  const invoke: Invoke = async <T>(command: string, args: Record<string, unknown> = {}) => {
+    switch (command) {
+      case "get_security_status":
+        return { configured: true, locked: false, epoch: EPOCH, retry_after_ms: 0, vault_mode: "encrypted" } as T;
+      case "get_archive_index_stats":
+        return { sources: 1, revisions: 1, chunks: 1, generation: 1, update: "ready" } as T;
+      case "get_vault_state_migration_status":
+        return { current_version: 10, target_version: 10, migration_required: false } as T;
+      case "get_auto_lock_settings":
+        return { lock_with_windows: true, idle_minutes: 30 } as T;
+      case "get_autostart":
+        return { enabled: false } as T;
+      case "get_storage_use":
+        return { archive: 1_000, search: 1_000, cache: 1_000 } as T;
+      case "get_vault_backup_status":
+        return status as T;
+      case "acknowledge_vault_backup_status": {
+        const seq = Number(args.seq);
+        acknowledged.push(seq);
+        if (status.state !== "running" && status.seq === seq) status = { state: "idle" };
+        return status as T;
+      }
+      case "create_vault_online_backup":
+        backupStarted += 1;
+        status = { state: "running", name: "Abadika backup 2026-12-06 1430", seq: backupStarted };
+        return await new Promise<T>((_resolve, reject) => {
+          finishBackup = reject;
+        });
+      default:
+        return { running: false } as T;
+    }
+  };
+
+  const settle = async () => {
+    for (let i = 0; i < 12; i += 1) await new Promise((resolve) => setTimeout(resolve, 0));
+  };
+
+  const shell = mountUi2Shell(doc.getElementById("root")!, { onLock: () => undefined, i18n, preferences, pages: createUi2Pages({ invoke }) });
+  await settle();
+
+  // Start backup
+  doc.querySelector<HTMLButtonElement>('[data-ui2-control="backup"]')!.click();
+  const folder = doc.querySelector<HTMLInputElement>('[data-ui2-control="backup-folder"]')!;
+  folder.value = PARENT;
+  folder.dispatchEvent(new dom.window.Event("input", { bubbles: true }));
+  doc.querySelector<HTMLButtonElement>('[data-ui2-control="backup-next"]')!.click();
+  doc.querySelector<HTMLButtonElement>('[data-ui2-control="backup-start"]')!.click();
+  await settle();
+  assert.equal(backupStarted, 1);
+
+  // Leave Settings while backup runs, then come back
+  shell.navigate("/home");
+  await settle();
+  shell.navigate("/settings");
+  await settle();
+
+  const backupBtnWhileRunning = doc.querySelector<HTMLButtonElement>('[data-ui2-control="backup"]')!;
+  assert.equal(backupBtnWhileRunning.disabled, true, "a second backup cannot start while one is running");
+  assert.match(backupBtnWhileRunning.textContent ?? "", /Backing up…/);
+
+  // Fail while off Settings, return to Settings, verify failure stays visible until dismissed
+  shell.navigate("/home");
+  await settle();
+  status = { state: "failed", error_code: "MP_BACKUP_IO", finished_at: 1700000000, seq: 1 };
+  finishBackup(new Error(`MP_BACKUP_IO:${PARENT}`));
+  await settle();
+
+  shell.navigate("/settings");
+  await settle();
+  const statusRegion = doc.querySelector('[data-ui2-status="settings"]')!;
+  assert.match(statusRegion.textContent ?? "", /Could not save the backup there\./);
+  assertNoRaw(defaultView(doc.querySelector<HTMLElement>('[data-ui2-page="settings"]')!));
+
+  // Leave again without dismissing: failure MUST remain visible on return
+  shell.navigate("/home");
+  await settle();
+  shell.navigate("/settings");
+  await settle();
+  assert.match(doc.querySelector('[data-ui2-status="settings"]')!.textContent ?? "", /Could not save the backup there\./);
+
+  // Dismissing clears it via acknowledge_vault_backup_status
+  const dismiss = doc.querySelector<HTMLButtonElement>('[data-ui2-status="settings"] button');
+  assert.ok(dismiss, "failed backup banner has a Dismiss button");
+  dismiss.click();
+  await settle();
+  assert.deepEqual(acknowledged, [1]);
+  assert.equal(doc.querySelector('[data-ui2-status="settings"]')?.textContent ?? "", "");
+
+  shell.destroy();
+});
