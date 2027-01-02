@@ -40,7 +40,7 @@ Tanda \* berarti perkiraan kasar, karena rincian ketat paketnya belum ditulis.
 | :---: | --- | --- | :---: | --- | --- |
 | 1 | [WP43](implementation-plan/2027-01-01-briefs-living-constellation.md#wp43-every-chat-on-a-living-map) | Semua chat jadi titik di peta yang bergerak | 8 | ✅ Masuk `dev` | |
 | 2 | [WP44](implementation-plan/2027-01-01-briefs-living-constellation.md#wp44-gravity-dead-stars-and-lines) | Topik punya gravitasi, keputusan lama jadi bintang mati, garis punya arti | 8 | 🔵 Dikerjakan (Gemini 4 Helium, lanjutan dari Sonnet 5.6) | |
-| 3 | [WP51](implementation-plan/2026-12-31-work-packages-wp11-wp35.md#wp51-one-memory-page) | Arsip, peta, dan catatan jadi satu halaman Memori dengan tiga tab | 5 | ⚪ | WP44 |
+| 3 | [WP51](implementation-plan/2026-12-31-work-packages-wp11-wp35.md#wp51-one-memory-page) | Ukuran dan jarak semua halaman diseragamkan, lalu Arsip, peta, dan catatan jadi satu halaman Memori dengan tiga tab | 6 | ⚪ | WP44 |
 | 4 | [WP46](implementation-plan/2027-01-01-briefs-living-constellation.md#wp46-looks) | Tampilan bisa diubah total, juga oleh AI | 9 | ⚪ | WP44 |
 
 ### Penting, jalan di samping sprint
@@ -101,6 +101,7 @@ WP42 juga sudah siap, tetapi menunggu giliran di jalurnya. Kalau agennya kurang 
 | Tidak mau pasang Tailscale, bentrok dengan WARP | WP39, WP40 | ✅ Versi 1.0.1. Tailscale tidak perlu dipasang; WARP masih bisa memblokir, sekarang ada peringatannya |
 | Pencarian Archive kurang rinci | WP41 | ⚪ |
 | Arsip, Constellation, dan Memori sebenarnya satu hal | WP51 | ⚪ |
+| Ukuran wadah tiap halaman berbeda-beda, kurang rapi | WP51, bagian pertama | ⚪ |
 | Nama Constellation dan warna tidak bisa diganti | WP42 | 🟢 Siap |
 
 ## Sudah selesai
