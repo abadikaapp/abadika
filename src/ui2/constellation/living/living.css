@@ -1,11 +1,25 @@
 /* MP-WP43: the living map. The look's own colours are the --map-* tokens. */
-.ui2-living-dev,
 .ui2-living,
 .ui2-living-view {
   display: flex;
   flex-direction: column;
-  gap: var(--s3);
+  gap: var(--s2);
+  flex: 1 1 auto;
   min-width: 0;
+  min-height: 0;
+}
+
+.ui2-living-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s2) var(--s3);
+  flex: 0 0 auto;
+}
+
+.ui2-living-head:empty {
+  display: none;
 }
 
 .ui2-living-toolbar {
@@ -17,8 +31,8 @@
 
 .ui2-living-stage {
   position: relative;
-  height: calc(100vh - 240px);
-  min-height: 400px;
+  flex: 1 1 0;
+  min-height: 380px;
   overflow: hidden;
   border-radius: var(--r);
   border: var(--hairline) solid var(--line);
@@ -74,8 +88,8 @@
   max-width: calc(100% - 24px);
   display: flex;
   flex-direction: column;
-  gap: var(--s2);
-  overflow: auto;
+  gap: var(--s3);
+  overflow: hidden;
   padding: var(--s4);
   border-radius: var(--r-lg);
   border: var(--hairline) solid var(--line);
@@ -92,6 +106,30 @@
   align-items: flex-start;
   justify-content: space-between;
   gap: var(--s2);
+  flex: 0 0 auto;
+}
+
+.ui2-living-card-body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s2);
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
+  padding-bottom: var(--s2);
+}
+
+.ui2-living-card-body > * {
+  flex-shrink: 0;
+}
+
+.ui2-living-card-foot {
+  flex: 0 0 auto;
+  padding-top: var(--s3);
+  border-top: var(--hairline) solid var(--line);
+  background: var(--surface);
 }
 
 .ui2-living-card-head h2 {
@@ -99,9 +137,17 @@
   overflow-wrap: anywhere;
 }
 
-.ui2-living-card .ui2-tag,
-.ui2-living-open {
+.ui2-living-card-head h2:focus {
+  outline: none;
+}
+
+.ui2-living-card .ui2-tag {
   align-self: flex-start;
+}
+
+.ui2-living-open {
+  align-self: stretch;
+  width: 100%;
 }
 
 .ui2-living-subhead {
@@ -138,4 +184,94 @@
   height: 56%;
   left: var(--s3);
   width: auto;
+}
+
+.ui2-living-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.ui2-living-note-title,
+.ui2-living-old,
+.ui2-living-why,
+.ui2-living-quote {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.ui2-living-old {
+  color: var(--fg-2);
+  text-decoration: line-through;
+}
+
+.ui2-living-quote {
+  margin-top: var(--s1);
+  padding-left: var(--s3);
+  border-left: var(--ring-w) solid var(--line);
+  font-size: var(--t-sm);
+}
+
+.ui2-living-quotes summary {
+  cursor: pointer;
+}
+
+.ui2-living-card .ui2-living-link {
+  align-self: flex-start;
+  height: auto;
+  text-align: left;
+  white-space: normal;
+}
+
+.ui2-living-legend-row {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--s2);
+}
+
+.ui2-living-sample {
+  flex: 0 0 auto;
+  width: var(--s7);
+  fill: none;
+  stroke-width: 1.5;
+  stroke-linecap: round;
+}
+
+.ui2-living-sample-related {
+  stroke: var(--fg-2);
+  stroke-width: 1;
+}
+
+.ui2-living-sample-continues {
+  stroke: var(--map-continues);
+}
+
+.ui2-living-sample-dot {
+  fill: var(--map-continues);
+  stroke: none;
+}
+
+.ui2-living-sample-replaced {
+  stroke: var(--map-dead);
+  stroke-width: 2;
+  stroke-dasharray: 4 3;
+}
+
+.ui2-living-sample-replaced-new {
+  stroke: var(--map-hot);
+  stroke-width: 2;
+  stroke-dasharray: none;
+}
+
+.ui2-living-sample-supports {
+  stroke: var(--map-supports);
+  stroke-width: 2;
+  stroke-dasharray: 0.1 4;
+}
+
+.ui2-living-sample-conflicts {
+  stroke: var(--map-conflicts);
 }

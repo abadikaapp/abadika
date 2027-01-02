@@ -5,7 +5,6 @@ import {
   type ImportProgressUpdates,
 } from "../chats/page.js";
 import { createConnectionsPage } from "../connections/page.js";
-import { createDevConstellationPage } from "../constellation/living/dev-switch.js";
 import { createConstellationPage } from "../constellation/page.js";
 import { createMemoryPage } from "../memory/page.js";
 import { createSourcesPage } from "../sources/page.js";
@@ -36,23 +35,12 @@ export function createUi2Pages(services: Ui2PageServices): Ui2PageMap {
         ...(services.archiveUpdates ? { archiveUpdates: services.archiveUpdates } : {}),
         ...(services.importProgress ? { importProgress: services.importProgress } : {}),
       }),
-    constellation: (context) => {
-      const { doc, i18n, open } = context;
-      const current = () =>
-        createConstellationPage({ doc, i18n, invoke: services.invoke, ...(open ? { open } : {}) });
-      // MP-WP43 Must 9: the living map exists only in a development build.
-      if (import.meta.env && import.meta.env.DEV && !open) {
-        return createDevConstellationPage(
-          {
-            ...context,
-            invoke: services.invoke,
-            ...(services.clipboard ? { clipboard: services.clipboard } : {}),
-          },
-          current,
-        );
-      }
-      return current();
-    },
+    constellation: (context) =>
+      createConstellationPage({
+        ...context,
+        invoke: services.invoke,
+        ...(services.clipboard ? { clipboard: services.clipboard } : {}),
+      }),
     sources: ({ doc, i18n }) => createSourcesPage({ doc, i18n, invoke: services.invoke }),
     connections: ({ doc, i18n }) =>
       createConnectionsPage({

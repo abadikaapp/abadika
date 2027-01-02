@@ -172,5 +172,14 @@ export function livingMapColumns(fixture: LivingMapFixture = livingMapFixture())
     // Every 97th chat has no date of its own, and every 53rd is private.
     date_source: fixture.chats.map((_, i) => (i % 97 === 5 ? 0 : 2)),
     private: fixture.chats.map((_, i) => (i % 53 === 7 ? 1 : 0)),
+    topic: fixture.chats.map((chat) => chat.topic),
+    state: fixture.chats.map((chat) => STATES.indexOf(chat.state)),
+    topic_keys: fixture.topics.map((topic) => topic.name.toLowerCase().replaceAll(" ", "-")),
+    topic_names: fixture.topics.map((topic) => topic.name),
+    topic_order: fixture.topics.map((_, i) => i),
+    topic_parent: fixture.topics.map(() => -1),
+    link_from: fixture.links.map((link) => link.from),
+    link_to: fixture.links.map((link) => link.to),
+    link_kind: fixture.links.map((link) => LINKS.indexOf(link.kind)),
   };
 }
