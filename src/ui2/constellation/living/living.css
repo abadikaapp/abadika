@@ -119,11 +119,6 @@
   overscroll-behavior: contain;
   scrollbar-gutter: stable;
   padding-bottom: var(--s2);
-  background:
-    linear-gradient(var(--surface) 30%, transparent) center top / 100% var(--s5) no-repeat local,
-    linear-gradient(transparent, var(--surface) 70%) center bottom / 100% var(--s5) no-repeat local,
-    linear-gradient(var(--line), transparent) center top / 100% var(--s2) no-repeat scroll,
-    linear-gradient(transparent, var(--line)) center bottom / 100% var(--s2) no-repeat scroll;
 }
 
 .ui2-living-card-body > * {

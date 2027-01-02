@@ -753,6 +753,7 @@ test("WP44: card header and Show full chat stay outside the scrollable body", as
   const css = readFileSync(path.join(ROOT, "src/ui2/constellation/living/living.css"), "utf8");
   assert.match(css, /\.ui2-living-card\s*\{[^}]*overflow:\s*hidden/);
   assert.match(css, /\.ui2-living-card-body\s*\{[^}]*overflow-y:\s*auto/);
+  assert.doesNotMatch(css, /\.ui2-living-card-body\s*\{[^}]*linear-gradient/);
   assert.match(css, /\.ui2-living-card-foot\s*\{[^}]*flex:\s*0 0 auto/);
 });
 
