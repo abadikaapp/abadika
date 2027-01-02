@@ -76,7 +76,7 @@ Planner: Claude Opus 5.6.
 | **Living Constellation** | | | | |
 | WP43 | Every chat on a living map | owner 2027-01-01 | none (WP16 is in `dev`) | IR |
 | WP44 | Gravity, dead stars and lines | owner 2027-01-01 | WP43 | IR |
-| WP51 | One Memory page: the map, notes and Archive as tabs | owner 2027-01-02 | WP44 | IR |
+| WP51 | One page frame and one spacing system for every page, and one Memory page: the map, notes and Archive as tabs | owner 2027-01-02 | WP44 | IR |
 | WP46 | Looks: recipes, then own code in a sealed frame | owner 2027-01-01 | WP44; part b also an ADR | IR |
 | WP47 | Live AI activity | owner 2027-01-01 | WP44 | IR |
 | WP49 | Files on the map and as evidence | owner 2027-01-01 | WP36, WP44, WP48 | IR |
@@ -126,7 +126,7 @@ higher one goes first.
 | | **Main sprint** | |
 | 1 | WP43 Every chat on a living map | Everything on the map builds on it |
 | 2 | WP44 Gravity, dead stars and lines | This is what makes the map useful |
-| 3 | WP51 One Memory page | Three pages show the same chats and notes. Before WP41, so that the search field is built once |
+| 3 | WP51 One page frame, one spacing system, one Memory page | Pages have different widths and spacing, and three pages show the same chats and notes. Before WP41, so that the search field is built once |
 | 4 | WP46 Looks | Customisation is part of the sprint, not an extra |
 | | **Critical, beside the sprint** | |
 | 5 | WP45 An AI knows the context | Reading first; also gives WP48 its ground |
@@ -438,6 +438,70 @@ Owner decision, 2027-01-02. Archive, Constellation and Memory show the same thin
 made from them. They become one page with three tabs. The sidebar goes from seven destinations to five: **Home, Memory, Sources,
 Connections, Settings**.
 
+Three small pull requests, in this order: **part a, one page frame**; **part b, one spacing system**; then **part c, the Memory page**, which is
+built with both.
+
+**Part a: one page frame** (owner, 2027-01-02: pages have different container sizes, which looks unprofessional)
+
+What the code does today (`dev`, 2027-01-02):
+
+| Page | Container |
+| --- | --- |
+| Home, Memory, Sources, Connections, Archive list | 880 px, centred |
+| Settings, Memory detail | 720 px, placed at the left inside the 880 px, so the right side looks empty |
+| Archive reader | 720 px, centred, so its left edge differs from the list it was opened from |
+| Constellation | full width, with smaller padding and gaps than every other page |
+
+- **One shared frame for every page**, in one place in the shell: the same outer width, the same left and right edge, the same padding, and the same
+  distance between title, controls and content. A page sets no outer width, margin or padding of its own.
+- The page title and its first row start at the same point on every page and every tab. Nothing jumps when the owner changes page, also not when a
+  scrollbar appears.
+- Long reading text may keep a shorter line **inside** the frame, starting at the frame's left edge. Cards, lists and setting rows fill the frame.
+- **The map's drawing area is the only exception** and may use the full width (owner decision, 2026-12-25). Its title, tabs and controls follow the frame.
+- The same kind of part looks the same everywhere: page head, section title, card, list row, empty state, loading and error. Only parts of the
+  catalog in `ui-kit`; duplicates in page CSS are removed.
+- Loading, empty, error and full states of one page keep the same frame. Dialogs, the side card and the lock screen keep their own sizes.
+- `UI-PRINCIPLES.md` section "Page width" changes in the same PR. Existing tokens only, no new size. No change of function, text or data.
+
+**Part b: one spacing system** (owner, 2027-01-02: the padding and margin of every component must follow solid UI/UX rules)
+
+What the code does today: every value already comes from the scale (4, 8, 12, 16, 24, 32, 48), but each place picks its own. There are 22 different
+padding combinations and 15 different margins. Nothing says which distance belongs to which part.
+
+Rules:
+
+1. **Related things are closer.** The space inside a group is always smaller than the space around it: label to field < field to field < group to group <
+   section to section. A title is closer to its own content than to what stands above it.
+2. **The parent sets the distance.** Components have no outer margin; the container spaces them with `gap`. Space inside a component is its `padding`.
+3. **One role, one distance.** The table holds for every page. The same component never has two paddings because it stands on another page.
+4. **Left edges line up.** Text in a card, a row and a banner of one list starts on one line.
+5. **Easy to hit.** Controls are 36 px high, small ones 32 px, with at least 8 px between neighbours.
+6. **Denser is a choice for the whole window**, not for one page: narrow windows use the narrow column of the table.
+
+| Role | Wide and laptop | Narrow |
+| --- | --- | --- |
+| Page edge: top and bottom / sides | 32 / 24 | 16 / 16 |
+| Section to section | 24 | 24 |
+| Section title to its content | 12 | 12 |
+| Title to the line of text under it | 4 | 4 |
+| Card, side card: inside | 16 | 16 |
+| Card to card, and the parts inside a card | 12 | 12 |
+| List row, banner: top and bottom / sides | 12 / 16 | 12 / 16 |
+| Label to field / field to field | 4 / 16 | 4 / 16 |
+| Button, input: top and bottom / sides | 8 / 12 | 8 / 12 |
+| Small button / chip: top and bottom / sides | 4 / 8 and 4 / 12 | the same |
+| Button to button, icon to text | 8 | 8 |
+| Dialog: inside / between its parts | 24 / 16 | 16 / 16 |
+| Empty state: top and bottom / sides | 32 / 16 | 32 / 16 |
+
+- The table starts from the values the shared components have today. The implementor first lists every padding, margin and gap with its role, and marks what
+  differs. A role the table does not know goes into the PR ledger as a question, not as a new value.
+- Each role becomes a named token that points to the existing scale. No new size.
+- The map's drawing area, chat bubbles and code blocks in the reader keep their own inside spacing; everything around them follows the table.
+- The table and rules go into `UI-PRINCIPLES.md` in the same PR. No change of function, text, colour or data.
+
+**Part c: the Memory page**
+
 | Tab | Content |
 | --- | --- |
 | **The map**, under the name the owner chose (Constellation by default) | The living map of WP43 and WP44, with Review |
@@ -457,6 +521,14 @@ Connections, Settings**.
 
 **Done when**
 
+- [ ] Part a: a browser test measures every page and both detail pages at wide, laptop and narrow: the left edge, right edge and title position are equal
+  within 1 px, with and without a scrollbar. Only the map's drawing area is exempt.
+- [ ] Part a: a repository check fails when page CSS sets its own outer width again.
+- [ ] Part b: every padding, margin and gap in `src/ui2` uses a role token; a repository check fails otherwise. The list of exceptions is in the PR and short.
+- [ ] Part b: a browser test measures every shared component on every page where it is used: the same inside space everywhere, and group spacing always larger than
+  the spacing inside the group.
+- [ ] Part b: with text at 200% and with the longest Indonesian texts nothing overlaps or is cut off.
+- [ ] Parts a and b: one sheet with all pages side by side, before and after, light and dark. The owner has approved it.
 - [ ] A test opens every old address and every link between the pages and lands on the right tab and item.
 - [ ] Choose a topic on the map, open Notes, then Archive: the same filter in all three, and it can be cleared in one click.
 - [ ] Every function of the three old pages is still there, listed one by one in the PR (import, export, forget, Review, private chats and so on).
@@ -464,7 +536,7 @@ Connections, Settings**.
 - [ ] Keyboard and screen reader: tabs follow the pattern of the catalog, and focus is not lost.
 - [ ] Pictures in light and dark, English and Indonesian, wide, laptop and narrow. The owner has tried it.
 
-**Waits for** WP44. **Review:** IR. **Lock:** `src/ui2/shell` routes, `src/ui2/memory`, `src/ui2/constellation`, `ui-archive`. While it runs, nobody else
+**Waits for** WP44. **Review:** IR. **Lock:** `src/ui2/shell`, the CSS of every page (parts a and b), `src/ui2/memory`, `src/ui2/constellation`, `ui-archive`. While it runs, nobody else
 edits the Archive page; WP19 P7 and WP50 part c merge before it or after it.
 
 ## 7. What can start
