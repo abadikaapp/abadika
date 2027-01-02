@@ -5,7 +5,7 @@ use crate::{assert_projection_current, IndexError, IndexStore, Result, SourceVis
 use abadika_state::SourceScope;
 use rusqlite::{params, Connection};
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 
 pub const DEFAULT_RECENT_CHATS_LIMIT: usize = 18;
 pub const MAX_RECENT_CHATS_LIMIT: usize = 20;
@@ -125,7 +125,16 @@ impl IndexStore {
         };
 
         let db = self.connection()?;
-        assert_projection_current(&db, visible)?;
+        let hidden_json = assert_projection_current(&db, visible)?;
+        let hidden_set: Option<HashSet<String>> = match hidden_json.as_deref() {
+            Some("[]") => Some(HashSet::new()),
+            Some(json) => {
+                let ids: Vec<String> =
+                    serde_json::from_str(json).map_err(|_| IndexError::InvalidQuery)?;
+                Some(ids.into_iter().collect())
+            }
+            None => None,
+        };
 
         let fetch_limit = (limit + 1) as i64;
         let mut stmt = db.prepare(
@@ -157,18 +166,26 @@ impl IndexStore {
             .collect::<std::result::Result<Vec<_>, _>>()?;
         drop(stmt);
 
-        let mut decisions: BTreeMap<String, bool> = BTreeMap::new();
-        for chat in &rows {
-            let shown = match decisions.get(&chat.source_id) {
-                Some(shown) => *shown,
-                None => {
-                    let shown = visible.is_visible(&chat.source_id)?;
-                    decisions.insert(chat.source_id.clone(), shown);
-                    shown
+        if let Some(hidden) = hidden_set.as_ref() {
+            for chat in &rows {
+                if hidden.contains(&chat.source_id) {
+                    return Err(IndexError::StaleGeneration);
                 }
-            };
-            if !shown {
-                return Err(IndexError::StaleGeneration);
+            }
+        } else {
+            let mut decisions: BTreeMap<String, bool> = BTreeMap::new();
+            for chat in &rows {
+                let shown = match decisions.get(&chat.source_id) {
+                    Some(shown) => *shown,
+                    None => {
+                        let shown = visible.is_visible(&chat.source_id)?;
+                        decisions.insert(chat.source_id.clone(), shown);
+                        shown
+                    }
+                };
+                if !shown {
+                    return Err(IndexError::StaleGeneration);
+                }
             }
         }
 

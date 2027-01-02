@@ -2792,3 +2792,317 @@ fn rev45_start_and_heldout() {
     println!("REV_TOTAL {ok}/{} tokens={tokens}", qs.len());
     assert_eq!(ok, qs.len(), "held-out questions missed: {ok}/{}", qs.len());
 }
+
+#[test]
+fn wp45_r2_tool_texts_document_p_and_ps_provenance() {
+    for (tier, list) in [("local", mcp::catalog()), ("cloud", mcp::cloud_catalog())] {
+        for tool_name in ["context_start", "context_query"] {
+            let tool = list
+                .iter()
+                .find(|t| t["name"].as_str() == Some(tool_name))
+                .unwrap_or_else(|| panic!("{tier} catalog missing {tool_name}"));
+            let desc = tool["description"].as_str().unwrap();
+            assert!(
+                desc.contains("_mp_boundary.provenance")
+                    && desc.contains("p and ps")
+                    && desc.contains("source_id"),
+                "{tier} {tool_name} description must explain p/ps -> _mp_boundary.provenance: {desc}"
+            );
+        }
+    }
+}
+
+#[test]
+fn wp45_r2_single_word_question_includes_raw_chats() {
+    let h = EvalHarness::new();
+    for q in ["Kyoto?", "oven"] {
+        let found = h
+            .state
+            .search_curated_context(q, None, abadika_state::SourceScope::All, 3)
+            .unwrap();
+        assert!(
+            !found.strong_match,
+            "single content-word question {q:?} must not set strong_match"
+        );
+        let (_, j) = h.call_local("context_query", json!({"question": q}));
+        assert_eq!(
+            j["used_raw_fallback"], true,
+            "single content-word question {q:?} must keep raw chat fallback on"
+        );
+        assert!(
+            j["counts"]["raw_hits"].as_u64().unwrap_or(0) > 0,
+            "single content-word question {q:?} returned no raw hits: {j}"
+        );
+    }
+}
+
+#[test]
+fn wp45_r2_component_timing_breakdown() {
+    let h = EvalHarness::new();
+    let sample_sources: Vec<String> = h.sources_by_id.values().take(25).cloned().collect();
+    let sample_len = sample_sources.len();
+
+    let t_one = std::time::Instant::now();
+    for s in &sample_sources {
+        let _ = h.state.source_is_redacted(s).unwrap();
+    }
+    let per_source_redacted_ms = t_one.elapsed().as_secs_f64() * 1000.0;
+
+    let t_bulk = std::time::Instant::now();
+    let _ = h.state.redacted_source_ids().unwrap();
+    let bulk_redacted_ms = t_bulk.elapsed().as_secs_f64() * 1000.0;
+
+    let t_state = std::time::Instant::now();
+    let _ = h
+        .state
+        .active_context_snapshot(abadika_state::SourceScope::All, 10, 6)
+        .unwrap();
+    let state_ms = t_state.elapsed().as_secs_f64() * 1000.0;
+
+    let t_idx_auth = std::time::Instant::now();
+    let mut auth_vis = abadika_index::AuthorityVisibility(&h.state);
+    let _ = h
+        .index
+        .recent_conversations_scoped(20, &mut auth_vis, abadika_state::SourceScope::All)
+        .unwrap();
+    let idx_auth_ms = t_idx_auth.elapsed().as_secs_f64() * 1000.0;
+
+    let t_audit = std::time::Instant::now();
+    h.state
+        .audit_client_read(Some(&h.local_client.client.id), "read_attempt")
+        .unwrap();
+    h.state
+        .audit_client_read(Some(&h.local_client.client.id), "read_completed")
+        .unwrap();
+    let audit_two_ms = t_audit.elapsed().as_secs_f64() * 1000.0;
+
+    let mut start_ms = Vec::with_capacity(20);
+    for _ in 0..20 {
+        let t0 = std::time::Instant::now();
+        let (_, _) = h.call_local("context_start", json!({"recent_limit": 20}));
+        start_ms.push(t0.elapsed().as_secs_f64() * 1000.0);
+    }
+    start_ms.sort_by(f64::total_cmp);
+    let p95 = start_ms[((start_ms.len() as f64 * 0.95).ceil() as usize)
+        .saturating_sub(1)
+        .min(start_ms.len() - 1)];
+    println!(
+        "WP45_R2_TIMING per_src_redacted_{sample_len}_ms={per_source_redacted_ms:.2} bulk_redacted_ms={bulk_redacted_ms:.2} state_ms={state_ms:.2} idx_auth_ms={idx_auth_ms:.2} audit_two_ms={audit_two_ms:.2} context_start_p95_ms={p95:.2}"
+    );
+}
+
+#[test]
+#[ignore = "heavy synthetic 9,000-chat + 500-note release benchmark"]
+fn wp45_r2_bench_9000_chats_500_notes_dispatch() {
+    use abadika_state::SourceDescriptor;
+    let dir = tempfile::tempdir().unwrap();
+    let archive = ArchiveStore::open(dir.path().join("archive-v1")).unwrap();
+    let state = StateStore::open(dir.path().join("state.sqlite3")).unwrap();
+    let index = IndexStore::open(dir.path().join("index.sqlite3")).unwrap();
+    let security = SecurityGate::open(dir.path().join("security.json")).unwrap();
+    security
+        .initialize(b"synthetic-wp45-9000-passphrase")
+        .unwrap();
+
+    // Seed 9,000 synthetic chats across 3 providers.
+    let mut seed_sources = Vec::with_capacity(20);
+    for i in 0..9_000usize {
+        let provider = match i % 3 {
+            0 => "chatgpt",
+            1 => "claude",
+            _ => "gemini",
+        };
+        let day = (i % 28) + 1;
+        let month = ((i / 28) % 12) + 1;
+        let hour = i % 24;
+        let minute = i % 60;
+        let captured_at = format!("2026-{month:02}-{day:02}T{hour:02}:{minute:02}:00Z");
+        let conv_id = format!("30000000-0000-4000-8000-{i:012}");
+        let url = match provider {
+            "chatgpt" => format!("https://chatgpt.com/c/{conv_id}"),
+            "claude" => format!("https://claude.ai/chat/{conv_id}"),
+            _ => format!("https://gemini.google.com/app/{conv_id}"),
+        };
+        let text = if i == 4500 {
+            "Cobalt lantern hydration target is 78 percent for the sourdough batch."
+        } else {
+            "Synthetic routine planning note for the current workspace."
+        };
+        archive
+            .save(Capture {
+                schema_version: 1,
+                provider: provider.to_owned(),
+                conversation_id: conv_id.clone(),
+                source_url: url,
+                title: format!("Synthetic chat {i}"),
+                conversation_created_at: Some(captured_at.clone()),
+                conversation_updated_at: Some(captured_at.clone()),
+                captured_at,
+                capture_method: "manual-dom".to_owned(),
+                completeness: "partial".to_owned(),
+                warnings: vec![],
+                messages: vec![Message {
+                    id: format!("m-{i}-0"),
+                    role: "user".to_owned(),
+                    text: text.to_owned(),
+                    format: "plain".to_owned(),
+                    authored_at: None,
+                    model: None,
+                    attachments: vec![],
+                }],
+            })
+            .unwrap();
+        if i < 20 {
+            let sid = conversation_source_id(provider, &conv_id).unwrap();
+            seed_sources.push((sid, conv_id, provider));
+        }
+    }
+    index.sync(&archive, &state).unwrap();
+
+    // Seed 20 topics and 500 curated notes (25 per topic).
+    for (t, (sid, conv_id, provider)) in seed_sources.iter().enumerate() {
+        let ns = match *provider {
+            "chatgpt" => "mind-place-chatgpt-archive-v1",
+            "claude" => "mind-place-claude-archive-v1",
+            _ => "mind-place-gemini-archive-v1",
+        };
+        let reg = state
+            .register_source(&SourceDescriptor {
+                provider,
+                source_namespace: ns,
+                source_kind: "conversation",
+                key: abadika_state::SourceKey::External(conv_id),
+            })
+            .unwrap();
+        assert_eq!(&reg, sid);
+        let tid = format!("topic:v1:b9k-{t:02}");
+        let slug = format!("b9k-{t:02}");
+        state
+            .create_topic(&NewTopic {
+                id: &tid,
+                slug: &slug,
+                name: &format!("Bench Topic {t:02}"),
+                parent_topic_id: None,
+                is_project: false,
+                work_status: None,
+                description: None,
+            })
+            .unwrap();
+        state
+            .add_topic_membership(&NewTopicMembership {
+                id: &format!("tm:v1:b9k:{t:02}"),
+                topic_id: &tid,
+                member_kind: TopicMemberKind::Source,
+                member_id: sid,
+                role: TopicMemberRole::Member,
+                asserted_by: AssertionSource::User,
+                epistemic_origin: "explicit",
+                evidence_source_ref: Some(sid),
+                evidence_locator: None,
+                confidence: None,
+            })
+            .unwrap();
+        let gen_id = format!("gen:v1:b9k-{t:02}");
+        state
+            .create_staged_generation(&abadika_state::NewCurationGeneration {
+                id: &gen_id,
+                topic_id: &tid,
+                run_id: &gen_id,
+                profile: CurationProfile::Detailed,
+                asserted_by: AssertionSource::Model,
+                model_id: Some("synthetic-bench"),
+                base_generation_id: None,
+            })
+            .unwrap();
+        let mut records = Vec::with_capacity(25);
+        for n in 0..25usize {
+            let quote = "Synthetic routine planning note for the current workspace.";
+            records.push(CnfRecord::Upsert {
+                key: format!("{slug}/decision/note-{n:02}"),
+                kind: CuratedNodeKind::Decision,
+                base_rev: 0,
+                title: format!("Bench {t} decision {n}"),
+                summary: format!("Summary for topic {t} note {n}."),
+                body: None,
+                attrs: Default::default(),
+                aliases: vec![],
+                evidence: vec![EvidenceSpan {
+                    src: sid.clone(),
+                    msg: 0,
+                    span: [0, quote.len() as i64],
+                    sha: sha256_span_digest(quote),
+                    quote: Some(quote.to_owned()),
+                }],
+                confidence: Some(0.9),
+            });
+        }
+        state
+            .append_staged_ops(&gen_id, "shard-00", &records)
+            .unwrap();
+        state.publish_generation(&gen_id).unwrap();
+    }
+
+    let issued = ClientAuthority::new(&state, &security)
+        .issue("Bench Local", &[ClientCapability::Read])
+        .unwrap();
+    let core = IntegrationCore::new(&archive, &index, &security);
+    let mut start_ms = Vec::with_capacity(25);
+    let mut query_ms = Vec::with_capacity(25);
+    let mut state_ms = Vec::with_capacity(25);
+    let mut idx_ms = Vec::with_capacity(25);
+    for i in 0..25usize {
+        let ts = std::time::Instant::now();
+        let _ = state
+            .active_context_snapshot(abadika_state::SourceScope::All, 10, 6)
+            .unwrap();
+        state_ms.push(ts.elapsed().as_secs_f64() * 1000.0);
+
+        let ti = std::time::Instant::now();
+        let mut vis = abadika_index::AuthorityVisibility(&state);
+        let _ = index
+            .recent_conversations_scoped(20, &mut vis, abadika_state::SourceScope::All)
+            .unwrap();
+        idx_ms.push(ti.elapsed().as_secs_f64() * 1000.0);
+
+        let t0 = std::time::Instant::now();
+        let r0 = mcp::dispatch(
+            &core,
+            &state,
+            Tier::Local,
+            issued.credential(),
+            json!({"jsonrpc":"2.0","id":i,"method":"tools/call","params":{"name":"context_start","arguments":{"recent_limit":20}}}),
+            mcp::CLAUDE_LEGACY,
+            None,
+            None,
+        );
+        start_ms.push(t0.elapsed().as_secs_f64() * 1000.0);
+        assert_eq!(r0.status, 200, "context_start failed: {:?}", r0.body);
+
+        let t1 = std::time::Instant::now();
+        let r1 = mcp::dispatch(
+            &core,
+            &state,
+            Tier::Local,
+            issued.credential(),
+            json!({"jsonrpc":"2.0","id":i + 100,"method":"tools/call","params":{"name":"context_query","arguments":{"question":"cobalt lantern hydration target"}}}),
+            mcp::CLAUDE_LEGACY,
+            None,
+            None,
+        );
+        query_ms.push(t1.elapsed().as_secs_f64() * 1000.0);
+        assert_eq!(r1.status, 200, "context_query failed: {:?}", r1.body);
+    }
+    let p95 = |v: &mut Vec<f64>| {
+        v.sort_by(f64::total_cmp);
+        v[((v.len() as f64 * 0.95).ceil() as usize)
+            .saturating_sub(1)
+            .min(v.len() - 1)]
+    };
+    println!(
+        "WP45_R2_BENCH_9000_500 state_p95_ms={:.2} index_p95_ms={:.2} dispatch_start_p95_ms={:.2} dispatch_query_p95_ms={:.2}",
+        p95(&mut state_ms),
+        p95(&mut idx_ms),
+        p95(&mut start_ms),
+        p95(&mut query_ms)
+    );
+}

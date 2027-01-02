@@ -166,7 +166,7 @@ impl StateStore {
         capability: ClientCapability,
     ) -> Result<Option<String>> {
         valid_hash(token_sha256)?;
-        self.connection()?
+        self.read_connection()?
             .query_row(
                 "SELECT c.id FROM client_credentials t
                  JOIN clients c ON c.id=t.client_id
@@ -207,7 +207,7 @@ impl StateStore {
 
     pub fn client(&self, id: &str) -> Result<Option<ClientRecord>> {
         valid_id(id)?;
-        self.connection()?
+        self.read_connection()?
             .query_row(
                 "SELECT id,display_name,state,policy_revision FROM clients WHERE id=?1",
                 [id],

@@ -68,8 +68,9 @@ pub struct CuratedContextSearch {
     pub notes_truncated: bool,
     pub matched_topics: Vec<ContextTopicSummary>,
     /// True ONLY when a single visible active note contains ALL content words
-    /// of the question (whole-word match, excluding the topic's name).
-    /// Otherwise callers must also search raw chats and mark those hits.
+    /// of a question with at least two content words (whole-word match,
+    /// excluding the topic's name). Single-word questions always keep raw
+    /// chat fallback enabled so a broad term is never cut off.
     pub strong_match: bool,
 }
 
@@ -527,8 +528,8 @@ impl StateStore {
 
     /// Searches active curated notes deterministically for a natural-language
     /// question using whole-word matching on the note's own fields (NOT the
-    /// topic's name). `strong_match` is true ONLY when one single active note
-    /// contains ALL content words of the question.
+    /// topic's name). `strong_match` is true ONLY when a question has at least
+    /// two content words AND one single active note contains ALL of them.
     pub fn search_curated_context(
         &self,
         question: &str,
@@ -618,7 +619,7 @@ impl StateStore {
                     if distinct_hits == 0 {
                         continue;
                     }
-                    let has_all_terms = !terms.is_empty() && distinct_hits == terms.len();
+                    let has_all_terms = terms.len() >= 2 && distinct_hits == terms.len();
                     matched_topic_ids.insert(topic.id.clone());
                     scored.push((
                         has_all_terms,
