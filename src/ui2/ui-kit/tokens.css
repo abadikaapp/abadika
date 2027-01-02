@@ -138,3 +138,15 @@
 [data-reduced-motion="true"] {
   --motion-fast: 0ms;
 }
+
+/* MP-WP43: the "Universe" look of the Constellation map (UI-PRINCIPLES.md section 7:
+   inside the map a look has its own colours). The same in light and dark. */
+:root {
+  --map-ground: #0c1026;
+  --map-live: #f4ead6;
+  --map-raw: #8e9bd6;
+  --map-ink: #f4ead6;
+  --map-hot: #e8743b;
+  --map-glow: #ffdcaa61;
+  --map-glow-edge: #ffdcaa00;
+}

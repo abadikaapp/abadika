@@ -13,6 +13,8 @@ export async function ensureUi2Styles(): Promise<void> {
       import("../home/home.css"),
       import("../search/search.css"),
       import("../chats/chats.css"),
+      // MP-WP43: only a development build carries the living map.
+      ...(import.meta.env.DEV ? [import("../constellation/living/living.css")] : []),
     ]);
   }
 }

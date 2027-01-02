@@ -22,6 +22,8 @@ export interface ChatReaderDeps {
   /** The row the owner opened. Its title is shown until the saved copy arrives. */
   summary: ConversationSummary;
   onBack(): void;
+  /** Where Back goes, when the reader is not opened from Archive (MP-WP43). */
+  backLabel?(): string;
   /** The saved copy has its own title: tell the shell for the breadcrumb. */
   onTitle(title: string): void;
 }
@@ -39,6 +41,7 @@ type Phase = "loading" | "ready" | "error";
 
 /** The chat reader: a thread that looks like a chat app, with metadata behind Info. */
 export function createChatReader(deps: ChatReaderDeps): ChatReaderHandle {
+  const backLabel = (): string => deps.backLabel?.() ?? deps.i18n.t("arch.back");
   const { doc, i18n, invoke, summary } = deps;
   const root = doc.createElement("div");
   root.className = "ui2-chats-reader";
@@ -281,7 +284,7 @@ export function createChatReader(deps: ChatReaderDeps): ChatReaderHandle {
     const bar = doc.createElement("div");
     bar.className = "ui2-chats-bar";
     const back = createUi2Button(doc, {
-      label: i18n.t("arch.back"), ariaLabel: i18n.t("arch.back"), variant: "ghost", icon: "back", onClick: deps.onBack,
+      label: backLabel(), ariaLabel: backLabel(), variant: "ghost", icon: "back", onClick: deps.onBack,
     });
     back.classList.add("ui2-chats-back");
     titleEl = doc.createElement("h1");
@@ -359,7 +362,7 @@ export function createChatReader(deps: ChatReaderDeps): ChatReaderHandle {
         icon: "info",
         title: i18n.t("arch.openErrorTitle"),
         body: i18n.t("arch.openErrorBody"),
-        actionLabel: i18n.t("arch.back"),
+        actionLabel: backLabel(),
         onAction: deps.onBack,
       }));
     } else {

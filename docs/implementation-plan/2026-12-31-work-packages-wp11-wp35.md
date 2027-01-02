@@ -1,4 +1,4 @@
-# Work packages WP11 to WP50 (owner decisions 2026-12-31 and 2027-01-01)
+# Work packages WP11 to WP51 (owner decisions 2026-12-31, 2027-01-01 and 2027-01-02)
 
 **Authority.** On 2026-12-31 the owner dropped "Release 1", "Release 2" and so on as planning units
 and approved one ordered list of work packages. This file sets the order of work. It replaces the
@@ -23,7 +23,7 @@ Planner: Claude Opus 5.6.
 
 ## 1. How the list works
 
-- **IDs.** The task ID is `MP-WP11` to `MP-WP50`; "WP11" is the short form. `MPW-WPxx` is a different
+- **IDs.** The task ID is `MP-WP11` to `MP-WP51`; "WP11" is the short form. `MPW-WPxx` is a different
   list, for Mind Place Workstation. WP01 to WP10 are the old `MP-R1-WP01` to `MP-R1-WP10`, shipped in
   1.0.0. A number is only a name: it never changes and gives no order. Section 3 gives the order and
   the "Waits for" column gives the dependencies.
@@ -70,12 +70,13 @@ Planner: Claude Opus 5.6.
 | WP39 | Web access without installing Tailscale: probe, then ADR | owner report 2026-12-31 | none | IR |
 | WP40 | Built-in web access | owner report 2026-12-31 | WP38, WP39 accepted by the owner | IR |
 | **Daily use** | | | | |
-| WP41 | Detailed search in Archive | owner report 2026-12-31 | none | IR |
+| WP41 | Detailed search in Archive | owner report 2026-12-31 | WP51 | IR |
 | WP42 | Own name for the map page; colour palettes | owner report 2026-12-31 | WP13 | self |
 | WP16 | Constellation: zoomable, readable map | MP-CONST-02 | none (WP14 is done) | IR |
 | **Living Constellation** | | | | |
 | WP43 | Every chat on a living map | owner 2027-01-01 | none (WP16 is in `dev`) | IR |
 | WP44 | Gravity, dead stars and lines | owner 2027-01-01 | WP43 | IR |
+| WP51 | One Memory page: the map, notes and Archive as tabs | owner 2027-01-02 | WP44 | IR |
 | WP46 | Looks: recipes, then own code in a sealed frame | owner 2027-01-01 | WP44; part b also an ADR | IR |
 | WP47 | Live AI activity | owner 2027-01-01 | WP44 | IR |
 | WP49 | Files on the map and as evidence | owner 2027-01-01 | WP36, WP44, WP48 | IR |
@@ -125,31 +126,32 @@ higher one goes first.
 | | **Main sprint** | |
 | 1 | WP43 Every chat on a living map | Everything on the map builds on it |
 | 2 | WP44 Gravity, dead stars and lines | This is what makes the map useful |
-| 3 | WP46 Looks | Customisation is part of the sprint, not an extra |
+| 3 | WP51 One Memory page | Three pages show the same chats and notes. Before WP41, so that the search field is built once |
+| 4 | WP46 Looks | Customisation is part of the sprint, not an extra |
 | | **Critical, beside the sprint** | |
-| 4 | WP45 An AI knows the context | Reading first; also gives WP48 its ground |
-| 5 | WP21, second part: the write ADR | Blocks WP48 and WP22 |
-| 6 | WP48 Notes while you talk | The engine for writing, local first |
-| 7 | WP22 Claude and Gemini on the web can write | The web cannot write at all today |
-| 8 | WP23 Proof in the real web apps | |
-| 9 | WP19 Sessions from Claude Code, Codex and Antigravity | Needed to learn rules and changes of plan from real work |
-| 10 | WP50 Long work keeps its status | Small; today a failed backup can go unnoticed. WP36 needs it for its progress |
-| 11 | WP36 Large folders | A promised feature fails |
-| 12 | WP13 Sharing after unlock, idle lock | Without it a connection stops after each lock |
+| 5 | WP45 An AI knows the context | Reading first; also gives WP48 its ground |
+| 6 | WP21, second part: the write ADR | Blocks WP48 and WP22 |
+| 7 | WP48 Notes while you talk | The engine for writing, local first |
+| 8 | WP22 Claude and Gemini on the web can write | The web cannot write at all today |
+| 9 | WP23 Proof in the real web apps | |
+| 10 | WP19 Sessions from Claude Code, Codex and Antigravity | Needed to learn rules and changes of plan from real work |
+| 11 | WP50 Long work keeps its status | Small; today a failed backup can go unnoticed. WP36 needs it for its progress |
+| 12 | WP36 Large folders | A promised feature fails |
+| 13 | WP13 Sharing after unlock, idle lock | Without it a connection stops after each lock |
 | | **Next** | |
-| 13 | WP37 One-click connect | |
-| 14 | WP47 Live AI activity | |
-| 15 | WP39 Probe for web access without Tailscale, Portal included | |
-| 16 | WP38 Guide in the app | |
-| 17 | WP40 Built-in web access | |
-| 18 | WP49 Files on the map | |
-| 19 | WP26 Deleted data does not come back from a backup | Weighs more once sessions are saved too |
-| 20 | WP41 Detailed search in Archive | |
-| 21 | WP42 Own name and app palettes | |
+| 14 | WP37 One-click connect | |
+| 15 | WP47 Live AI activity | |
+| 16 | WP39 Probe for web access without Tailscale, Portal included | |
+| 17 | WP38 Guide in the app | |
+| 18 | WP40 Built-in web access | |
+| 19 | WP49 Files on the map | |
+| 20 | WP26 Deleted data does not come back from a backup | Weighs more once sessions are saved too |
+| 21 | WP41 Detailed search in Archive | |
+| 22 | WP42 Own name and app palettes | |
 | | **Later** | |
-| 22 | WP18, then WP20 | |
-| 23 | WP27 to WP30 | Workstation, as an optional part of Abadika |
-| 24 | WP32 to WP35 | WP48 already covers a part of WP32 and WP35; trim them before they start |
+| 23 | WP18, then WP20 | |
+| 24 | WP27 to WP30 | Workstation, as an optional part of Abadika |
+| 25 | WP32 to WP35 | WP48 already covers a part of WP32 and WP35; trim them before they start |
 
 ### Lanes
 
@@ -157,7 +159,7 @@ One writer per lane at a time. Packages in different lanes may run together.
 
 | Lane | Packages, in this order | Owns |
 | --- | --- | --- |
-| **A. Map** (main) | WP43, WP44, WP46, WP47, map part of WP49 | `src/ui2/constellation`, `living_map_commands.rs` |
+| **A. Map** (main) | WP43, WP44, WP51, WP46, WP47, map part of WP49 | `src/ui2/constellation`, `living_map_commands.rs`; for WP51 also the shell routes, `src/ui2/memory` and the frame of the Archive page |
 | **B. Context and writing** | WP45, WP21 ADR, WP48, WP22, WP23 | `integration-core` tools, `state-core`, the write part of the gateway, `extension` |
 | **C. Connections and Settings** | WP13, WP37, WP38, WP40, WP42 | Connections and Settings pages, sharing start and stop |
 | **D. Folders** | WP50, WP36, file part of WP49 | `document-core`, `document_scanner.rs`, Sources page |
@@ -170,7 +172,7 @@ One writer per lane at a time. Packages in different lanes may run together.
 | --- | --- | --- |
 | 1 | **WP43**, WP45, WP19 design note and 19a, WP50 then WP36, WP13 | Now |
 | 2 | **WP44**, WP48, WP19b and 19c, WP37 | Each when its own "Waits for" is met |
-| 3 | **WP46**, WP22, WP19d, WP38, WP49 file part | The same |
+| 3 | **WP51**, then **WP46**, WP22, WP19d, WP38, WP49 file part | The same |
 | 4 | **WP47**, WP23, WP40, WP49 map part, WP41, WP42, WP26 | The same |
 
 - **At most five packages at once.** There is one reviewer and one computer for the heavy tests. With fewer
@@ -208,6 +210,7 @@ Decided on 2027-01-01: web apps may read agent sessions like any other chat, onc
 | Look and motion of the map | [visual reference](../ui/evidence/living-constellation/README.md) with twelve pictures |
 | Why it is designed this way | [design](2027-01-01-living-constellation-design.md) |
 | WP13, WP36 to WP42, WP50 | scope in sections 5 and 6 below; checks in the briefs of 2027-01-01 |
+| WP51 | scope and checks in section 6 below |
 | WP16 | [PR 309](https://github.com/abadikaapp/abadika/pull/309), Constellation stage 1 plan |
 | Security checks for WP22 and WP23 | [PR 270](https://github.com/abadikaapp/abadika/pull/270), `2026-12-22-release-2-remote-write-spec.md` |
 | WP26 | PR 270, `2026-12-22-trust-gate-plan.md` |
@@ -428,6 +431,41 @@ This is word search. WP34 (search that understands intent) builds on it and uses
 
 `UI-PRINCIPLES.md` section 7 fixes one palette. The owner's request changes that; update the section in the same
 PR. Components still use tokens only.
+
+### WP51: one Memory page
+
+Owner decision, 2027-01-02. Archive, Constellation and Memory show the same thing from three sides: the saved chats and the notes
+made from them. They become one page with three tabs. The sidebar goes from seven destinations to five: **Home, Memory, Sources,
+Connections, Settings**.
+
+| Tab | Content |
+| --- | --- |
+| **The map**, under the name the owner chose (Constellation by default) | The living map of WP43 and WP44, with Review |
+| **Notes** (Catatan) | Today's Memory page. Topics, Projects and People become filters, so there are no tabs inside a tab |
+| **Archive** (Arsip) | Today's Archive page with the original chats, import and the reader |
+
+- **One search field and one topic filter** for the three tabs. They stay when the tab changes.
+- **The selection comes along.** From a point on the map the owner opens its notes or its chat, and from a note or chat its point on the map.
+- The last tab is remembered on this device. The first time, the map opens.
+- **A saved chat and a note written by an AI stay clearly different** in words and labels, also in shared search results.
+- Old addresses (`/archive`, `/archive/chat`, `/constellation`, `/memory/detail`), links from Home, global search, Connections and **Show full
+  chat** open the right tab. Back returns to where the owner was. No content, title or search text in the address.
+- Hidden tabs do no work: the map stops and frees its graphics memory. Everything is wiped on lock, as today.
+- `UI-PRINCIPLES.md` (sections 2 to 7 and the word list), the placement matrix and the in-app texts change in the same PR. The HTML guide is not edited;
+  the ledger names this decision as the reason for the difference.
+- No change to stored data, commands or MCP tools. The full search with app, date and writer is WP41 and uses this search field.
+
+**Done when**
+
+- [ ] A test opens every old address and every link between the pages and lands on the right tab and item.
+- [ ] Choose a topic on the map, open Notes, then Archive: the same filter in all three, and it can be cleared in one click.
+- [ ] Every function of the three old pages is still there, listed one by one in the PR (import, export, forget, Review, private chats and so on).
+- [ ] Switching tabs with 9,000 chats shows the tab within 300 ms, p95, and the map within 1 s (*target*), in the packaged app.
+- [ ] Keyboard and screen reader: tabs follow the pattern of the catalog, and focus is not lost.
+- [ ] Pictures in light and dark, English and Indonesian, wide, laptop and narrow. The owner has tried it.
+
+**Waits for** WP44. **Review:** IR. **Lock:** `src/ui2/shell` routes, `src/ui2/memory`, `src/ui2/constellation`, `ui-archive`. While it runs, nobody else
+edits the Archive page; WP19 P7 and WP50 part c merge before it or after it.
 
 ## 7. What can start
 
