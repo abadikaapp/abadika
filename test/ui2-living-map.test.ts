@@ -14,7 +14,6 @@ import { placeTitles } from "../src/ui2/constellation/living/overlay.js";
 import { createLivingMapPage } from "../src/ui2/constellation/living/page.js";
 import type { LivingRenderer, RendererFactory } from "../src/ui2/constellation/living/view.js";
 import { createI18nController } from "../src/ui2/i18n/index.js";
-import { createUi2Pages } from "../src/ui2/shell/pages.js";
 import { livingMapColumns, livingMapFixture } from "./fixtures/living-map.js";
 
 const ROOT = path.resolve(import.meta.dirname, "..");
@@ -667,25 +666,19 @@ test("WP43: a failed read says so and can be tried again", async (t) => {
   view.handle.destroy();
 });
 
-// ---- Must 9: development builds only ------------------------------------
+// ---- the living map is the Constellation page ---------------------------
 
-test("WP43: outside a development build the WP16 map is the only map", () => {
-  const dom = new JSDOM("<!doctype html>");
-  const pages = createUi2Pages({ invoke: (async () => null) as Invoke });
-  const built = pages.constellation!({ doc: dom.window.document, i18n: createI18nController({ initialLocale: "en" }) });
-  assert.ok(built.element.classList.contains("ui2-constellation-root"));
-  built.destroy();
-});
-
-test("WP43: the production build carries no living map", async () => {
+test("WP44: the living map is the production page, and the old canvas map is gone", async () => {
   const { build } = await import("vite");
   const result = await build({ root: ROOT, logLevel: "silent", build: { write: false } });
   const outputs = (Array.isArray(result) ? result : [result]).flatMap((entry) => ("output" in entry ? entry.output : []));
   const text = outputs
     .map((file) => (file.type === "chunk" ? file.code : typeof file.source === "string" ? file.source : ""))
     .join("\n");
-  assert.match(text, /read_constellation/, "the build is the real application");
-  for (const marker of ["read_living_map", "ui2-living-stage", "uOffsets", "livingMap.switch.aria\")"]) {
-    assert.ok(!text.includes(marker), `${marker} reached production`);
+  for (const marker of ["read_living_map", "read_living_card", "ui2-living-stage", "uOffsets"]) {
+    assert.ok(text.includes(marker), `${marker} is in production`);
+  }
+  for (const marker of ["ui2-constellation-canvas", "livingMap.switch"]) {
+    assert.ok(!text.includes(marker), `${marker} is gone`);
   }
 });

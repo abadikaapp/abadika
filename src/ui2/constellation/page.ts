@@ -14,9 +14,8 @@ import { loadEvidenceChats } from "../memory/evidence-chats.js";
 import type { EvidenceChat } from "../memory/types.js";
 import { createListView, type ListView } from "./graph-view.js";
 import { kindLabel } from "./labels.js";
-import { createCanvasMapView, type CanvasMapView } from "./map/canvas-view.js";
-import { createLayoutJob, type LayoutJob, type LayoutNode, type MapLayout } from "./map/layout.js";
-import { computeVisibility, type FocusDepth, type FocusTarget, type VisibilityState } from "./map/visibility.js";
+import { buildListModel, selectList, type FocusDepth, type FocusTarget, type ListModel, type ListNode } from "./list-model.js";
+import { createLivingMapPage, type LivingMapPageDeps, type LivingMapPageHandle } from "./living/page.js";
 import { createNodeAside, type NodeAside } from "./node-aside.js";
 import { createReviewView, type ReviewView } from "./review.js";
 import { createTopicChips } from "./topic-chips.js";
@@ -34,8 +33,10 @@ import {
 
 export interface ConstellationPageDeps extends Ui2PageContext {
   invoke: Invoke;
-  /** Test seam for jsdom where HTMLCanvasElement.getContext returns null. */
-  getContext?: (canvas: HTMLCanvasElement) => CanvasRenderingContext2D | null;
+  clipboard?: LivingMapPageDeps["clipboard"];
+  /** Test seams for jsdom, which cannot draw. */
+  createFull?: LivingMapPageDeps["createFull"];
+  createLight?: LivingMapPageDeps["createLight"];
 }
 
 type ViewMode = "map" | "list";
@@ -75,10 +76,10 @@ function computeMaxVisibleTopics(containerWidth: number, topics: readonly { name
 
 /**
  * MP-R1-WP07 & MP-CONST-02: the Constellation destination.
- * A zoomable Canvas 2D map of accepted curated memory, a paged accessible list
- * of the same items, an aside for one item, and the review-by-exception screen.
- * The map stays mounted across repaints, language/theme switches, resizes and
- * Map/List switches so camera, selection, filters and Focus survive intact.
+ * MP-WP44: the living map of every saved chat, a paged accessible list of the
+ * accepted notes, an aside for one note, and the review-by-exception screen.
+ * The map stays mounted across repaints, language/theme switches and Map/List
+ * switches so camera, card and filters survive.
  */
 export function createConstellationPage(deps: ConstellationPageDeps): Ui2PageHandle {
   const { doc, i18n, invoke } = deps;
@@ -91,9 +92,7 @@ export function createConstellationPage(deps: ConstellationPageDeps): Ui2PageHan
   let failed = false;
   let graph: ConstellationGraph | null = null;
   let overallNodesTruncated = false;
-  let topicIsServerFiltered = false;
-  let layout: MapLayout | null = null;
-  let visibility: VisibilityState | null = null;
+  let model: ListModel | null = null;
   let staged: StagedSummary[] = [];
   let topic: string | null = null;
   let allTopics = false;
@@ -107,7 +106,6 @@ export function createConstellationPage(deps: ConstellationPageDeps): Ui2PageHan
   // A phone-sized window cannot read a map: start from the list there (Map stays one tap away).
   let viewMode: ViewMode = win?.matchMedia?.("(max-width: 780px)").matches ? "list" : "map";
   let selectedKey: string | null = null;
-  let mapFittedWhileVisible = false;
   let detail: NodeDetail | null = null;
   let detailChats: EvidenceChat[] = [];
   let detailState: "idle" | "loading" | "gone" | "error" = "idle";
@@ -115,23 +113,13 @@ export function createConstellationPage(deps: ConstellationPageDeps): Ui2PageHan
   let aside: NodeAside | null = null;
   let loadToken = 0;
   let nodeToken = 0;
-  let layoutJob: LayoutJob | null = null;
-  let layoutTimer: ReturnType<typeof setTimeout> | null = null;
-
-  // Persistent DOM sections so the canvas map never tears down on repaints.
-  const leadEl = doc.createElement("p");
-  leadEl.className = "ui2-lead ui2-constellation-prose";
-
+  // Persistent DOM sections so the map never tears down on repaints.
   const reviewBannerHost = doc.createElement("div");
   reviewBannerHost.className = "ui2-constellation-prose";
   reviewBannerHost.hidden = true;
 
-  const stateHost = doc.createElement("div");
-  stateHost.className = "ui2-constellation-prose";
-
   const workspaceEl = doc.createElement("div");
   workspaceEl.className = "ui2-constellation-workspace";
-  workspaceEl.hidden = true;
 
   // Slim borderless toolbar above the map at full map width.
   const controlsBar = doc.createElement("div");
@@ -177,6 +165,8 @@ export function createConstellationPage(deps: ConstellationPageDeps): Ui2PageHan
   const mapHost = doc.createElement("div");
   mapHost.className = "ui2-constellation-map-host";
   const listHost = doc.createElement("div");
+  const listStateHost = doc.createElement("div");
+  listHost.append(listStateHost);
   stageEl.append(truncationEl, mapHost, listHost);
 
   const asideHost = doc.createElement("div");
@@ -189,7 +179,7 @@ export function createConstellationPage(deps: ConstellationPageDeps): Ui2PageHan
   reviewHost.className = "ui2-constellation-prose";
   reviewHost.hidden = true;
 
-  root.append(leadEl, reviewBannerHost, stateHost, workspaceEl, reviewHost);
+  root.append(reviewBannerHost, workspaceEl, reviewHost);
 
   // Persistent search input so typing never loses focus (label kept for screen readers, no tall stacked header).
   const searchField = createUi2Field(doc, {
@@ -199,7 +189,7 @@ export function createConstellationPage(deps: ConstellationPageDeps): Ui2PageHan
     value: search,
     onInput: (value) => {
       search = value;
-      applyVisibility();
+      applyFilters();
     },
   });
   const searchLabelEl = searchField.element.querySelector("label");
@@ -209,25 +199,33 @@ export function createConstellationPage(deps: ConstellationPageDeps): Ui2PageHan
   searchField.input.maxLength = 64;
   searchField.input.addEventListener("keydown", (event) => {
     if (event.key !== "Enter") return;
-    if (!layout || !visibility || visibility.searchMatches.length === 0) return;
     event.preventDefault();
-    const first = layout.nodes[visibility.searchMatches[0]];
-    if (!first) return;
-    if (viewMode === "map") canvasView.focusOnNode(first.key);
-    void openNode(first.key, searchField.input);
+    if (viewMode === "map") {
+      living.openMatch();
+      return;
+    }
+    const first = model ? selectList(model, { search, topicSlug: topic, kind, focus }).listMatchedIndices[0] : undefined;
+    if (model && first !== undefined) void openNode(model.nodes[first]!.key, searchField.input);
   });
   searchFieldHost.append(searchField.element);
 
-  // Persistent Canvas 2D map view and paged List view.
-  const canvasView: CanvasMapView = createCanvasMapView({
+  // The living map and the paged List view, both kept mounted.
+  const living: LivingMapPageHandle = createLivingMapPage({
     doc,
     i18n,
-    ...(deps.getContext ? { getContext: deps.getContext } : {}),
-    onSelectNode: (node, opener) => void openNode(node.key, opener),
-    onSelectTopic: (slug) => pickTopic(slug),
-    onEscape: () => handleEscape(),
+    invoke,
+    ...(deps.clipboard ? { clipboard: deps.clipboard } : {}),
+    ...(deps.createFull ? { createFull: deps.createFull } : {}),
+    ...(deps.createLight ? { createLight: deps.createLight } : {}),
+    // While a chat is read in place, the controls of the map step aside.
+    setDetail: (detail) => {
+      controlsBar.hidden = detail !== null;
+      reviewBannerHost.hidden = detail !== null || reviewBannerHost.childElementCount === 0;
+      deps.setDetail?.(detail);
+    },
+    onRead: () => paintTopicChips(),
   });
-  mapHost.append(canvasView.element);
+  mapHost.append(living.element);
 
   const listView: ListView = createListView({
     doc,
@@ -237,26 +235,23 @@ export function createConstellationPage(deps: ConstellationPageDeps): Ui2PageHan
   });
   listHost.append(listView.element);
 
+  /** The topics of what is on screen: of the chats on the map, of the notes in the list. */
+  function shownTopics(): { slug: string; name: string }[] {
+    return viewMode === "map" ? living.topics() : (graph?.topics ?? []);
+  }
+
   // Dynamically keep collapsed topic chips on a single non-wrapping line as width changes.
   let topicsResizeObserver: ResizeObserver | null = null;
   if (win && typeof win.ResizeObserver === "function") {
     topicsResizeObserver = new win.ResizeObserver(() => {
-      if (!alive || !graph || allTopics) return;
-      const nextMax = computeMaxVisibleTopics(topicChipsHost.clientWidth, graph.topics);
+      if (!alive || allTopics) return;
+      const nextMax = computeMaxVisibleTopics(topicChipsHost.clientWidth, shownTopics());
       if (nextMax !== maxTopicsVisible) {
         maxTopicsVisible = nextMax;
         paintTopicChips();
       }
     });
     topicsResizeObserver.observe(topicChipsHost);
-  }
-
-  function cancelLayoutWork(): void {
-    if (layoutTimer !== null) {
-      clearTimeout(layoutTimer);
-      layoutTimer = null;
-    }
-    layoutJob = null;
   }
 
   function handleEscape(): void {
@@ -280,145 +275,70 @@ export function createConstellationPage(deps: ConstellationPageDeps): Ui2PageHan
   };
   root.addEventListener("keydown", onRootKeyDownCapture, true);
 
+  /** Focus is a way of reading notes, so it is shown in the List view. */
   function enterFocus(key: string): void {
-    if (!layout || !layout.nodeByKey.has(key)) return;
+    if (!model || !model.nodeByKey.has(key)) return;
     focus = { key, depth: 1 };
-    applyVisibility();
+    if (viewMode === "map") {
+      viewMode = "list";
+      paintViewSwitch();
+      syncViewHosts();
+    }
+    applyFilters();
     paintFocusBar();
     aside?.repaint();
-    if (viewMode === "map") canvasView.focusOnVisible();
   }
 
   function setFocusDepth(depth: FocusDepth): void {
     if (!focus) return;
     focus = { ...focus, depth };
-    applyVisibility();
+    applyFilters();
     paintFocusBar();
-    if (viewMode === "map") canvasView.focusOnVisible();
   }
 
   function exitFocus(): void {
     if (!focus) return;
     focus = null;
-    applyVisibility();
+    applyFilters();
     paintFocusBar();
     aside?.repaint();
-    if (viewMode === "map") {
-      if (topic && !topicIsServerFiltered) canvasView.focusOnTopic(topic);
-      else canvasView.fitAll();
-    }
   }
 
   function pickTopic(slug: string | null): void {
-    if (overallNodesTruncated) {
-      // Decision 4: when notes were cut, picking a topic loads that topic alone.
-      topic = slug;
-      focus = null;
-      void loadGraph(slug);
-      return;
-    }
     topic = slug;
+    focus = null;
     paintTopicChips();
-    applyVisibility();
+    living.filter(search, topic);
     if (viewMode === "map") {
-      if (slug) canvasView.focusOnTopic(slug);
-      else canvasView.fitAll();
+      if (slug) living.showTopic(slug);
+      else living.showAll();
     }
+    // Decision 4: when notes were cut, picking a topic loads that topic alone.
+    if (overallNodesTruncated) void loadGraph(slug);
+    else applyFilters();
   }
 
   function currentFilterSignature(): string {
     return `${topic ?? ""}\u0000${kind ?? ""}\u0000${search.trim().toLowerCase()}\u0000${focus?.key ?? ""}:${focus?.depth ?? 0}`;
   }
 
-  function applyVisibility(): void {
-    if (!layout) return;
-    visibility = computeVisibility(layout, {
-      search,
-      topicSlug: topic,
-      topicIsServerFiltered,
-      kind,
-      focus,
-      selectedKey,
-      // Hovering is drawn by the map alone; nothing else changes with it.
-      hoveredKey: null,
-    });
-    canvasView.setVisibility(visibility);
+  function applyFilters(): void {
+    living.filter(search, topic);
+    if (!model) return;
     listView.update({
-      layout,
-      visibility,
+      layout: model,
+      visibility: selectList(model, { search, topicSlug: topic, kind, focus }),
       focus,
       selectedKey,
       filterSignature: currentFilterSignature(),
     });
   }
 
-  function startSlicedLayout(nextGraph: ConstellationGraph, token: number): void {
-    cancelLayoutWork();
-    const job = createLayoutJob(nextGraph);
-    layoutJob = job;
-
-    const finish = (): void => {
-      if (!alive || token !== loadToken) return;
-      layoutJob = null;
-      layout = job.result();
-      loading = false;
-      if (selectedKey && !layout?.nodeByKey.has(selectedKey)) {
-        if (detailState !== "loading" && !detail) closeSelection();
-      }
-      if (focus && !layout?.nodeByKey.has(focus.key)) {
-        focus = null;
-      }
-      // Show the workspace before measuring canvas bounds so initial fit matches the real viewport.
-      syncUi();
-      if (graph) {
-        maxTopicsVisible = computeMaxVisibleTopics(topicChipsHost.clientWidth, graph.topics);
-        paintTopicChips();
-      }
-      if (layout) {
-        canvasView.setLayout(layout, { preserveCamera: false });
-        applyVisibility();
-        if (viewMode === "map") {
-          canvasView.fitAll(true);
-          mapFittedWhileVisible = true;
-        } else {
-          mapFittedWhileVisible = false;
-        }
-      }
-
-      const wanted = toOpen;
-      toOpen = null;
-      if (wanted && graph && graph.nodes.length > 0) {
-        if (layout?.nodeByKey.has(wanted)) {
-          canvasView.focusOnNode(wanted, true);
-        }
-        void openNode(wanted);
-      }
-    };
-
-    if (job.done) {
-      finish();
-      return;
-    }
-
-    const tick = (): void => {
-      layoutTimer = null;
-      if (!alive || token !== loadToken || layoutJob !== job) return;
-      if (job.step(8)) {
-        finish();
-      } else {
-        layoutTimer = setTimeout(tick, 0);
-      }
-    };
-    layoutTimer = setTimeout(tick, 0);
-  }
-
   async function loadGraph(requestedTopic: string | null = null): Promise<void> {
     const token = ++loadToken;
-    cancelLayoutWork();
     loading = true;
     failed = false;
-    layout = null;
-    visibility = null;
+    model = null;
     syncUi();
     try {
       const value = await invoke<unknown>("read_constellation", {
@@ -429,27 +349,24 @@ export function createConstellationPage(deps: ConstellationPageDeps): Ui2PageHan
       });
       if (!alive || token !== loadToken) return;
       const parsed = asGraph(value);
-      if (parsed === null) {
-        graph = null;
-        failed = true;
-        loading = false;
-        syncUi();
-        return;
-      }
       graph = parsed;
-      failed = false;
-      if (requestedTopic === null) {
-        overallNodesTruncated = parsed.nodes_truncated;
-        topicIsServerFiltered = false;
-      } else {
-        topicIsServerFiltered = true;
+      failed = parsed === null;
+      loading = false;
+      if (parsed) {
+        if (requestedTopic === null) overallNodesTruncated = parsed.nodes_truncated;
+        model = buildListModel(parsed);
+        if (selectedKey && !model.nodeByKey.has(selectedKey) && detailState !== "loading" && !detail) closeSelection();
+        if (focus && !model.nodeByKey.has(focus.key)) focus = null;
       }
-      if (parsed.store_empty) {
-        loading = false;
-        syncUi();
-        return;
+      syncUi();
+      applyFilters();
+      const wanted = toOpen;
+      toOpen = null;
+      if (wanted && parsed && parsed.nodes.length > 0) {
+        const note = model?.nodeByKey.get(wanted);
+        if (note) living.showTopic(note.topicSlug);
+        void openNode(wanted);
       }
-      startSlicedLayout(parsed, token);
     } catch {
       if (!alive || token !== loadToken) return;
       graph = null;
@@ -479,7 +396,7 @@ export function createConstellationPage(deps: ConstellationPageDeps): Ui2PageHan
     nodeToken += 1;
     asideHost.hidden = true;
     listView.select(null);
-    applyVisibility();
+    applyFilters();
   }
 
   function ensureAside(): NodeAside {
@@ -512,15 +429,11 @@ export function createConstellationPage(deps: ConstellationPageDeps): Ui2PageHan
     detailChats = [];
     detailState = "loading";
     listView.select(key);
-    applyVisibility();
+    applyFilters();
     const panel = ensureAside();
     asideHost.hidden = false;
     if (known) panel.showLoading(known);
     panel.aside.open(opener ?? null);
-    if (viewMode === "map" && layout?.nodeByKey.has(key)) {
-      // Keep the clicked note visible without making the map jump when the aside opens.
-      canvasView.ensureNodeInView(key);
-    }
     const chats = loadEvidenceChats(invoke, { kind: "node", nodeKey: key });
     try {
       const value = await invoke<unknown>("read_constellation_node", { key });
@@ -566,6 +479,9 @@ export function createConstellationPage(deps: ConstellationPageDeps): Ui2PageHan
             aside = null;
             focus = null;
             topic = null;
+            living.filter(search, null);
+            // Published notes carry their chats to their topics, without a reload.
+            void living.refresh();
             void loadGraph(null);
           } else {
             syncUi();
@@ -602,7 +518,7 @@ export function createConstellationPage(deps: ConstellationPageDeps): Ui2PageHan
     const label = searchFieldHost.querySelector("label");
     if (label) label.textContent = i18n.t("constellation.find.label");
     searchField.input.placeholder = i18n.t("constellation.find.placeholder");
-    const showTruncatedHint = Boolean(graph?.nodes_truncated);
+    const showTruncatedHint = viewMode === "list" && Boolean(graph?.nodes_truncated);
     searchHintEl.hidden = !showTruncatedHint;
     if (showTruncatedHint) {
       searchHintEl.textContent = i18n.t("constellation.find.truncatedHint");
@@ -620,6 +536,10 @@ export function createConstellationPage(deps: ConstellationPageDeps): Ui2PageHan
         value: viewMode,
         onChange: (value) => {
           viewMode = value;
+          paintSearchLabels();
+          paintTopicChips();
+          paintKindFilter();
+          paintFocusBar();
           syncViewHosts();
         },
       }),
@@ -627,7 +547,8 @@ export function createConstellationPage(deps: ConstellationPageDeps): Ui2PageHan
   }
 
   function paintTopicChips(): void {
-    if (!graph || graph.topics.length <= 1) {
+    const topics = shownTopics();
+    if (topics.length <= 1) {
       topicChipsHost.hidden = true;
       topicChipsHost.replaceChildren();
       return;
@@ -639,7 +560,7 @@ export function createConstellationPage(deps: ConstellationPageDeps): Ui2PageHan
       createTopicChips({
         doc,
         i18n,
-        topics: graph.topics,
+        topics,
         active: topic,
         expanded: allTopics,
         maxVisible: maxTopicsVisible,
@@ -654,7 +575,7 @@ export function createConstellationPage(deps: ConstellationPageDeps): Ui2PageHan
   }
 
   function paintKindFilter(): void {
-    if (!graph || graph.nodes.length === 0) {
+    if (viewMode !== "list" || !graph || graph.nodes.length === 0) {
       kindToggleHost.hidden = true;
       kindToggleHost.replaceChildren();
       kindStripHost.hidden = true;
@@ -699,7 +620,7 @@ export function createConstellationPage(deps: ConstellationPageDeps): Ui2PageHan
         onChange: (id) => {
           kind = id === "" ? null : (id as CuratedKind);
           paintKindFilter();
-          applyVisibility();
+          applyFilters();
         },
       });
       kindStripHost.replaceChildren(chips);
@@ -709,13 +630,13 @@ export function createConstellationPage(deps: ConstellationPageDeps): Ui2PageHan
   }
 
   function paintFocusBar(): void {
-    topicChipsHost.hidden = !graph || graph.topics.length <= 1 || focus !== null;
-    if (!focus || !layout) {
+    topicChipsHost.hidden = shownTopics().length <= 1 || focus !== null;
+    if (!focus || !model || viewMode !== "list") {
       focusBarHost.hidden = true;
       focusBarHost.replaceChildren();
       return;
     }
-    const rootNode: LayoutNode | undefined = layout.nodeByKey.get(focus.key);
+    const rootNode: ListNode | undefined = model.nodeByKey.get(focus.key);
     if (!rootNode) {
       focusBarHost.hidden = true;
       focusBarHost.replaceChildren();
@@ -754,7 +675,7 @@ export function createConstellationPage(deps: ConstellationPageDeps): Ui2PageHan
   }
 
   function paintFootnotes(): void {
-    if (!graph) {
+    if (!graph || viewMode !== "list") {
       truncationEl.hidden = true;
       return;
     }
@@ -777,77 +698,47 @@ export function createConstellationPage(deps: ConstellationPageDeps): Ui2PageHan
     mapHost.hidden = viewMode !== "map";
     listHost.hidden = viewMode !== "list";
     paintFootnotes();
-    if (viewMode === "map") {
-      if (layout && !mapFittedWhileVisible) {
-        canvasView.fitAll(true);
-        mapFittedWhileVisible = true;
-      } else {
-        canvasView.refreshLabels();
-      }
+  }
+
+  /** What stands in the List view while there is nothing to list. */
+  function paintListState(): void {
+    listStateHost.replaceChildren();
+    if (loading) {
+      listStateHost.append(createUi2LoadingSkeleton(doc, i18n.t("state.loading"), i18n));
+    } else if (failed || !graph) {
+      listStateHost.append(createUi2EmptyState(doc, {
+        icon: "info",
+        title: i18n.t("state.error"),
+        body: i18n.t("state.errorHint"),
+        actionLabel: i18n.t("action.retry"),
+        onAction: () => void loadGraph(topic),
+      }));
+    } else if (graph.store_empty) {
+      listStateHost.append(createUi2EmptyState(doc, {
+        icon: "map",
+        title: i18n.t("constellation.empty.title"),
+        body: i18n.t("constellation.empty.body"),
+        actionLabel: i18n.t("constellation.empty.action"),
+        onAction: () => {
+          if (win) win.location.hash = ui2HashForPath("/connections");
+        },
+      }));
     }
+    listView.element.hidden = listStateHost.childElementCount > 0;
   }
 
   function syncUi(): void {
     if (!alive) return;
-    leadEl.textContent = i18n.t("constellation.lead");
-
     if (reviewing) {
-      leadEl.hidden = true;
       reviewBannerHost.hidden = true;
-      stateHost.hidden = true;
       workspaceEl.hidden = true;
       reviewHost.hidden = false;
       return;
     }
-
     reviewHost.hidden = true;
-    paintReviewBanner();
-
-    if (loading) {
-      leadEl.hidden = false;
-      stateHost.hidden = false;
-      workspaceEl.hidden = true;
-      stateHost.replaceChildren(createUi2LoadingSkeleton(doc, i18n.t("state.loading"), i18n));
-      return;
-    }
-    if (failed || !graph) {
-      leadEl.hidden = false;
-      stateHost.hidden = false;
-      workspaceEl.hidden = true;
-      stateHost.replaceChildren(
-        createUi2EmptyState(doc, {
-          icon: "info",
-          title: i18n.t("state.error"),
-          body: i18n.t("state.errorHint"),
-          actionLabel: i18n.t("action.retry"),
-          onAction: () => void loadGraph(topic),
-        }),
-      );
-      return;
-    }
-    if (graph.store_empty) {
-      leadEl.hidden = false;
-      stateHost.hidden = false;
-      workspaceEl.hidden = true;
-      stateHost.replaceChildren(
-        createUi2EmptyState(doc, {
-          icon: "map",
-          title: i18n.t("constellation.empty.title"),
-          body: i18n.t("constellation.empty.body"),
-          actionLabel: i18n.t("constellation.empty.action"),
-          onAction: () => {
-            if (win) win.location.hash = ui2HashForPath("/connections");
-          },
-        }),
-      );
-      return;
-    }
-
-    // Live map comes first: omit verbose lead prose so the map fills the window without scrolling.
-    leadEl.hidden = true;
-    stateHost.hidden = true;
-    stateHost.replaceChildren();
     workspaceEl.hidden = false;
+    paintReviewBanner();
+    paintListState();
     paintSearchLabels();
     paintViewSwitch();
     paintTopicChips();
@@ -863,16 +754,7 @@ export function createConstellationPage(deps: ConstellationPageDeps): Ui2PageHan
       return;
     }
     syncUi();
-    canvasView.refreshLabels();
-    if (layout && visibility) {
-      listView.update({
-        layout,
-        visibility,
-        focus,
-        selectedKey,
-        filterSignature: currentFilterSignature(),
-      });
-    }
+    applyFilters();
     aside?.repaint();
   });
 
@@ -886,7 +768,6 @@ export function createConstellationPage(deps: ConstellationPageDeps): Ui2PageHan
       alive = false;
       loadToken += 1;
       nodeToken += 1;
-      cancelLayoutWork();
       topicsResizeObserver?.disconnect();
       topicsResizeObserver = null;
       unsubscribe();
@@ -895,11 +776,10 @@ export function createConstellationPage(deps: ConstellationPageDeps): Ui2PageHan
       reviewing = null;
       aside?.destroy();
       aside = null;
-      canvasView.destroy();
+      living.destroy();
       listView.destroy();
       graph = null;
-      layout = null;
-      visibility = null;
+      model = null;
       detail = null;
       detailChats = [];
       staged = [];

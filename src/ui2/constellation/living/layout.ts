@@ -55,6 +55,9 @@ export interface LivingScene {
   readonly fresh: Uint8Array;
 }
 
+/** Added to a node's kind number while a filter leaves it out: drawn faint. */
+export const FILTERED_OUT = 64;
+
 /** A stable number in [0, 1) from an id, so a place survives a restart. */
 export function unitHash(id: string, salt: number): number {
   let h = 2166136261 ^ salt;

@@ -3,7 +3,9 @@
  * drawing: the warm middle, the year rings, "Newest chat", the topic titles and
  * the chosen point. A title is drawn whole, clear of the others, or not at all.
  */
-import { TILT, nodePosition, type LivingScene } from "./layout.js";
+import {
+  TILT, nodePosition, type LivingScene, FILTERED_OUT, NODE_STRIDE,
+} from "./layout.js";
 import type { LivingColors, LivingFrame } from "./view.js";
 
 const TAU = Math.PI * 2;
@@ -65,6 +67,8 @@ export function placeTitles(input: TitleInput): PlacedTitle[] {
   const placed: PlacedTitle[] = [];
   for (const { t, sub, extent } of order) {
     if (placed.length >= most) break;
+    // A topic that a filter leaves out has no title.
+    if (scene.nodes[scene.topics[t]!.node * NODE_STRIDE + 7]! >= FILTERED_OUT) continue;
     const [x, y] = suns[t]!;
     const name = input.text(t).name;
     const width = input.measure(name, sub) + 12;

@@ -4,7 +4,7 @@
  * points are sent again (a second texture of offsets). Chats without notes are
  * drawn first, then the lines, then curated chats and suns.
  */
-import { NODE_STRIDE, TILT } from "./layout.js";
+import { NODE_STRIDE, TILT, FILTERED_OUT } from "./layout.js";
 import { FRESH_LINE, INNER_FROM_PX, INNER_FULL_PX, LINE_BOW, LINE_FROM_PX, LINE_FULL_PX, lineInstances } from "./lines.js";
 import type { RendererFactory } from "./view.js";
 
@@ -26,10 +26,10 @@ vec2 clip(vec2 p){vec2 s=(p-uCamera)*uZ*uDpr*2./uView;return vec2(s.x,-s.y);}
 
 const NODE_VERTEX = `${COMMON}
 uniform float uRmax;uniform int uPass;
-flat out float vPx,vAlpha;flat out int vState,vHue;out vec2 vU;
+flat out float vPx,vAlpha,vDim;flat out int vState,vHue;out vec2 vU;
 void main(){
   int id=gl_InstanceID;vec4 a=texel(id,0),b=texel(id,1);
-  int kind=int(b.w+.5);vState=kind%8;vHue=kind/8;
+  int kind=int(b.w+.5);vState=kind%8;vHue=kind/8;vDim=kind>=${FILTERED_OUT}?.12:1.;
   vec2 corner=vec2(gl_VertexID&1,gl_VertexID>>1)*2.-1.;vU=corner;
   float near=1.-clamp(a.x/max(uRmax,1.),0.,1.);vAlpha=.28+.72*near*near;
   float s=vState==0?clamp(b.z*uZ,.95,3.2)*(.75+.5*near):max(b.z*uZ,1.5);vPx=s*uDpr;
@@ -38,7 +38,7 @@ void main(){
 }`;
 
 const NODE_FRAGMENT = `#version 300 es
-precision highp float;flat in float vPx,vAlpha;flat in int vState,vHue;in vec2 vU;out vec4 color;
+precision highp float;flat in float vPx,vAlpha,vDim;flat in int vState,vHue;in vec2 vU;out vec4 color;
 uniform vec3 uRaw,uLive,uDead,uHues[8];uniform float uGlow;
 void main(){
   float d=length(vU)*4.,aa=1.2/max(vPx,1.);
@@ -50,7 +50,7 @@ void main(){
   else if(vState==3){c=uDead;float ring=smoothstep(1.55+aa,1.45,d)*smoothstep(1.05-aa,1.2,d);a=max(core*.35*step(d,.75),ring*.75);}
   else{c=mix(hue,vec3(1),.55);g=exp(-d*.95)*.75;}
   g*=uGlow;float edge=1.-smoothstep(3.2,4.,d);
-  color=vec4(c*a+c*g*edge*(1.-a),a+g*edge*.35*(1.-a));
+  color=vec4(c*a+c*g*edge*(1.-a),a+g*edge*.35*(1.-a))*vDim;
 }`;
 
 const LINE_VERTEX = `${COMMON}

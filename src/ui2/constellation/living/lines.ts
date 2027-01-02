@@ -2,7 +2,7 @@
  * MP-WP44: what both ways of drawing need to know about a line: which ends it
  * joins and when it may show. Pure numbers.
  */
-import type { LivingScene } from "./layout.js";
+import { FILTERED_OUT, NODE_STRIDE, type LivingScene } from "./layout.js";
 
 /** On screen, a line shorter than this is not drawn; it is full from the second value. */
 export const LINE_FROM_PX = 22;
@@ -37,7 +37,10 @@ export function lineInstances(scene: LivingScene): Float32Array {
     const from = scene.links[k * 3]!;
     const to = scene.links[k * 3 + 1]!;
     const inside = topic[from]! >= 0 && topic[from] === topic[to];
-    out.set([from, to, scene.links[k * 3 + 2]! + (scene.fresh[k] ? FRESH_LINE : 0), inside ? scene.topics[topic[from]!]!.extent : -1], k * 4);
+    // A line to something filtered out never shows.
+    const left = scene.nodes[from * NODE_STRIDE + 7]! >= FILTERED_OUT || scene.nodes[to * NODE_STRIDE + 7]! >= FILTERED_OUT;
+    const inner = left ? 0 : inside ? scene.topics[topic[from]!]!.extent : -1;
+    out.set([from, to, scene.links[k * 3 + 2]! + (scene.fresh[k] ? FRESH_LINE : 0), inner], k * 4);
   }
   return out;
 }

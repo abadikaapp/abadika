@@ -7,7 +7,9 @@
  * Light draws on Canvas 2D only when something changed.
  */
 import { createGlRenderer } from "./gl-renderer.js";
-import { NODE_STRIDE, TILT, ZOOM_MAX, ZOOM_MIN, nodePosition, type LivingScene } from "./layout.js";
+import {
+  NODE_STRIDE, TILT, ZOOM_MAX, ZOOM_MIN, nodePosition, type LivingScene, FILTERED_OUT,
+} from "./layout.js";
 import { createLightRenderer } from "./light-renderer.js";
 import { drawOverlay, type OverlayText } from "./overlay.js";
 import { grab, settle, stepSprings, type Pull } from "./springs.js";
@@ -60,6 +62,8 @@ export interface LivingEngine {
    * node `i`, or -1. In Moving every point travels from where it was.
    */
   update(next: LivingScene, previous: Int32Array): void;
+  /** Draws what `shown` leaves out faint, without its lines; null shows all. */
+  setFilter(shown: ((node: number) => boolean) | null): void;
   /** The part under the card: titles stay out of it. */
   setCover(right: number, bottom: number): void;
   /** Brings a whole topic into the part of the map that is not covered. */
@@ -544,6 +548,17 @@ export function createLivingEngine(options: LivingEngineOptions): LivingEngine {
       fade = 0;
       stepTravel(travel.start);
       request();
+    },
+    setFilter(shown) {
+      if (destroyed) return;
+      let changed = false;
+      for (let i = 0; i < scene.count; i += 1) {
+        const at = i * NODE_STRIDE + 7;
+        const kind = (scene.nodes[at]! % FILTERED_OUT) + (!shown || shown(i) ? 0 : FILTERED_OUT);
+        changed ||= kind !== scene.nodes[at];
+        scene.nodes[at] = kind;
+      }
+      if (changed) apply(mode, reason);
     },
     setCover(right, bottom) {
       if (cover.right === right && cover.bottom === bottom) return;

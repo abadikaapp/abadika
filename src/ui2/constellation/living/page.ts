@@ -26,6 +26,8 @@ const REFRESH_AFTER_MS = 15_000;
 export interface LivingMapPageDeps extends Ui2PageContext {
   invoke: Invoke;
   clipboard?: ClipboardWriter;
+  /** The map was read (again); its topics may have changed. */
+  onRead?(): void;
   /** Test seams. */
   createFull?: LivingEngineOptions["createFull"];
   createLight?: LivingEngineOptions["createLight"];
@@ -36,6 +38,18 @@ export interface LivingMapPageHandle extends Ui2PageHandle {
   engine(): LivingEngine | null;
   /** Reads the map again (notes were published). */
   refresh(): Promise<void>;
+  /** The topics on the map, by the key the List view uses too. */
+  topics(): { slug: string; name: string }[];
+  /**
+   * Keeps what fits the search words and the topic bright; the rest is faint.
+   * Says how many chats fit, or null without a filter.
+   */
+  filter(search: string, topic: string | null): number | null;
+  /** Opens the card of the first topic or chat that fits the filter. */
+  openMatch(): void;
+  /** Brings a topic into view. */
+  showTopic(slug: string): void;
+  showAll(): void;
 }
 
 export function createLivingMapPage(deps: LivingMapPageDeps): LivingMapPageHandle {
@@ -91,6 +105,8 @@ export function createLivingMapPage(deps: LivingMapPageDeps): LivingMapPageHandl
   let cardNotes: CardNotes = "loading";
   /** Counts card reads, so that a late answer is dropped. */
   let cardRead = 0;
+  let search = "";
+  let topicFilter: string | null = null;
   let readAt = 0;
   let answered = "";
 
@@ -347,6 +363,38 @@ export function createLivingMapPage(deps: LivingMapPageDeps): LivingMapPageHandl
     paintToolbar();
   }
 
+  /** Whether a point fits the filter; null when there is none. */
+  function matcher(): ((node: number) => boolean) | null {
+    const needle = search.trim().toLowerCase();
+    if (!chats || (!needle && topicFilter === null)) return null;
+    const { count, topics } = chats;
+    const wanted = topicFilter === null ? -1 : topics.keys.indexOf(topicFilter);
+    const named = topics.names.map((name) => needle !== "" && name.toLowerCase().includes(needle));
+    const found = chats;
+    return (node) => {
+      const topic = node >= count ? node - count : found.topic[node]!;
+      if (topicFilter !== null && topic !== wanted) return false;
+      if (!needle || (topic >= 0 && named[topic])) return true;
+      return node < count && chatTitle(i18n, found, node).toLowerCase().includes(needle);
+    };
+  }
+
+  function applyFilter(): number | null {
+    const fits = matcher();
+    // A sun stays bright while one of its chats fits the words.
+    const suns = new Set<number>();
+    let matches = 0;
+    if (fits && chats) {
+      for (let i = 0; i < chats.count; i += 1) {
+        if (!fits(i)) continue;
+        matches += 1;
+        if (chats.topic[i]! >= 0) suns.add(chats.count + chats.topic[i]!);
+      }
+    }
+    engine?.setFilter(fits ? (node) => suns.has(node) || fits(node) : null);
+    return fits ? matches : null;
+  }
+
   async function load(): Promise<void> {
     loading = true;
     failed = false;
@@ -362,6 +410,8 @@ export function createLivingMapPage(deps: LivingMapPageDeps): LivingMapPageHandl
       paintState();
       paintText();
       if (chats.count) draw(chats);
+      applyFilter();
+      deps.onRead?.();
     } catch {
       if (!alive) return;
       loading = false;
@@ -416,6 +466,8 @@ export function createLivingMapPage(deps: LivingMapPageDeps): LivingMapPageHandl
         void readCard();
       }
       engine.select(selected);
+      applyFilter();
+      deps.onRead?.();
     } catch {
       // The map on screen stays; the next return to the window tries again.
     } finally {
@@ -447,6 +499,28 @@ export function createLivingMapPage(deps: LivingMapPageDeps): LivingMapPageHandl
     element: root,
     engine: () => engine,
     refresh,
+    topics: () => (chats ? chats.topics.keys.map((slug, t) => ({ slug, name: chats!.topics.names[t]! })) : []),
+    filter(words, topic) {
+      search = words;
+      topicFilter = topic;
+      const matches = applyFilter();
+      live.textContent = matches === null ? "" : i18n.tPlural("count.chats", matches);
+      return matches;
+    },
+    openMatch() {
+      const fits = matcher();
+      if (!fits || !chats) return;
+      const needle = search.trim().toLowerCase();
+      const topic = needle ? chats.topics.names.findIndex((name) => name.toLowerCase().includes(needle)) : -1;
+      let node = topic >= 0 ? chats.count + topic : -1;
+      for (let i = 0; node < 0 && i < chats.count; i += 1) if (fits(i)) node = i;
+      if (node >= 0) openCard(node, true);
+    },
+    showTopic(slug) {
+      const topic = chats?.topics.keys.indexOf(slug) ?? -1;
+      if (topic >= 0) engine?.focusTopic(topic);
+    },
+    showAll: () => engine?.fit(),
     destroy() {
       if (!alive) return;
       alive = false;

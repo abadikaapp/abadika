@@ -2,7 +2,9 @@
  * MP-WP43 and WP44 Light: the same points, states and lines on Canvas 2D, no
  * glow and no motion, drawn only when something changes.
  */
-import { NODE_STRIDE, NODE_SUN, nearness, nodePosition, screenRadius, starRadius } from "./layout.js";
+import {
+  NODE_STRIDE, NODE_SUN, nearness, nodePosition, screenRadius, starRadius, FILTERED_OUT,
+} from "./layout.js";
 import { FRESH_LINE, LINE_BOW, lineInstances, lineShow } from "./lines.js";
 import type { LivingColors, LivingFrame, RendererFactory } from "./view.js";
 
@@ -122,11 +124,16 @@ export const createLightRenderer: RendererFactory = (canvas, scene, colors) => {
       // One path per shade keeps 100,000 points to a handful of fills.
       const shades = Array.from({ length: SHADES }, () => [] as number[]);
       const curated: number[] = [];
+      const left: number[] = [];
       for (let i = 0; i < scene.count; i += 1) {
         const [x, y] = screen(i);
         if (x < -8 || y < -8 || x > width + 8 || y > height + 8) continue;
         const size = scene.nodes[i * NODE_STRIDE + 6]!;
         const kind = scene.nodes[i * NODE_STRIDE + 7]!;
+        if (kind >= FILTERED_OUT) {
+          left.push(x, y, kind % 8 ? starRadius(size, camera.z) : screenRadius(size, camera.z, nearness(scene, i)));
+          continue;
+        }
         if (kind % 8) {
           curated.push(x, y, starRadius(size, camera.z), kind);
           continue;
@@ -155,6 +162,15 @@ export const createLightRenderer: RendererFactory = (canvas, scene, colors) => {
         ctx.fillStyle = colors.live;
         ctx.fill();
       });
+      // What a filter leaves out stays as faint dots.
+      ctx.globalAlpha = 0.12;
+      ctx.fillStyle = colors.raw;
+      ctx.beginPath();
+      for (let k = 0; k < left.length; k += 3) {
+        ctx.moveTo(left[k]! + left[k + 2]!, left[k + 1]!);
+        ctx.arc(left[k]!, left[k + 1]!, left[k + 2]!, 0, TAU);
+      }
+      ctx.fill();
       drawLines(ctx, lines, screen, colors, frame);
       const disc = (x: number, y: number, r: number, from: number, to: number) => {
         ctx.beginPath();
