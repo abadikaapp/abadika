@@ -425,7 +425,7 @@ export const EN_CATALOG = {
   "src.st.off": "Not checking for changes right now. Index again to turn checks back on.",
   "src.st.paused": "Not checking for changes. What was read stays searchable.",
   "src.st.failed": "The last index could not finish. Try indexing again.",
-  "src.st.incomplete": "Not all files could be read. Index again to retry.",
+  "src.st.incomplete": "Indexing stopped before it finished. Index again.",
   "src.st.finished": "Last checked {time}.",
   "src.st.skipped.one": "{n} file could not be read.",
   "src.st.skipped.other": "{n} files could not be read.",

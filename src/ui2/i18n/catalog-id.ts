@@ -427,7 +427,7 @@ export const ID_CATALOG: Record<Ui2TranslationKey, string> = {
   "src.st.off": "Saat ini tidak memeriksa perubahan. Indeks ulang untuk menyalakan kembali.",
   "src.st.paused": "Tidak memeriksa perubahan. Yang sudah dibaca tetap bisa dicari.",
   "src.st.failed": "Pengindeksan terakhir tidak selesai. Coba indeks ulang.",
-  "src.st.incomplete": "Tidak semua file bisa dibaca. Indeks ulang untuk mencoba kembali.",
+  "src.st.incomplete": "Pengindeksan berhenti sebelum selesai. Indeks ulang.",
   "src.st.finished": "Terakhir diperiksa {time}.",
   "src.st.skipped.one": "{n} file tidak bisa dibaca.",
   "src.st.skipped.other": "{n} file tidak bisa dibaca.",

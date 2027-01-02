@@ -502,3 +502,24 @@ test("WP50a R2: indexing twice shows the second timestamp, and a failed run show
   assertNoRaw(r.doc.body.innerHTML);
   r.page.destroy();
 });
+
+test("WP50a R3: incomplete state explains that indexing stopped before it finished in EN and ID", async () => {
+  const status = { root_id: ID(1), state: "incomplete", indexed_files: 12, skipped_files: 0, finished_at_ms: 1767264000000, watch_state: "off" };
+  const r = rig({
+    roots: [root(1, "Papers", "approved")],
+    invokeWrap: (base) => async <T>(command: string, args?: Record<string, unknown>) => {
+      if (command === "list_document_root_statuses") return [status] as T;
+      return base<T>(command, args);
+    },
+  });
+  await r.settle();
+  const en = r.rows()[0]!.textContent ?? "";
+  assert.match(en, /Indexing stopped before it finished\. Index again\./);
+  assert.doesNotMatch(en, /Not all files could be read|to continue/);
+  r.i18n.setLocale("id");
+  const id = r.rows()[0]!.textContent ?? "";
+  assert.match(id, /Pengindeksan berhenti sebelum selesai\. Indeks ulang\./);
+  assert.doesNotMatch(id, /Tidak semua file bisa dibaca|untuk melanjutkan/);
+  assertNoRaw(r.doc.body.innerHTML);
+  r.page.destroy();
+});
