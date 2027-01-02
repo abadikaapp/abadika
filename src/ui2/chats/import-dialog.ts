@@ -44,6 +44,64 @@ export interface ImportProgressEvent {
  */
 export type ImportProgressUpdates = (listener: (event: ImportProgressEvent) => void) => () => void;
 
+export interface ImportStatusReceipt {
+  ok: boolean;
+  alreadyComplete: boolean;
+  imported: number;
+  deduplicated: number;
+  rawOnly: number;
+  rejected: number;
+  indexSynced: boolean;
+  errorCode?: string | null;
+  needsConfirmationAgain: boolean;
+}
+
+/** Engine-owned status returned by `get_import_status` (WP50c). */
+export type ImportEngineStatus =
+  | { state: "idle" }
+  | { state: "running"; progress: ImportProgressEvent | null; cancelling: boolean; seq: number }
+  | { state: "succeeded"; receipts: ImportStatusReceipt[]; finishedAt: number; seq: number }
+  | { state: "failed"; errorCode: string; finishedAt: number; seq: number };
+
+export function asImportEngineStatus(value: unknown): ImportEngineStatus | null {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return null;
+  const raw = value as Record<string, unknown>;
+  if (raw.state === "idle") return { state: "idle" };
+  const seq = wholeNumber(raw.seq);
+  if (seq === null || seq === 0) return null;
+  if (raw.state === "running") {
+    const progress = normalizeProgress(raw.progress);
+    return {
+      state: "running",
+      progress,
+      cancelling: raw.cancelling === true,
+      seq,
+    };
+  }
+  const finishedAt = wholeNumber(raw.finished_at);
+  if (finishedAt === null) return null;
+  if (raw.state === "succeeded" && Array.isArray(raw.receipts)) {
+    const receipts: ImportStatusReceipt[] = raw.receipts
+      .filter((item): item is Record<string, unknown> => Boolean(item && typeof item === "object"))
+      .map((item) => ({
+        ok: item.ok === true,
+        alreadyComplete: item.alreadyComplete === true,
+        imported: wholeNumber(item.imported) ?? 0,
+        deduplicated: wholeNumber(item.deduplicated) ?? 0,
+        rawOnly: wholeNumber(item.rawOnly) ?? 0,
+        rejected: wholeNumber(item.rejected) ?? 0,
+        indexSynced: item.indexSynced !== false,
+        errorCode: typeof item.errorCode === "string" ? item.errorCode : null,
+        needsConfirmationAgain: item.needsConfirmationAgain === true,
+      }));
+    return { state: "succeeded", receipts, finishedAt, seq };
+  }
+  if (raw.state === "failed" && typeof raw.error_code === "string") {
+    return { state: "failed", errorCode: raw.error_code, finishedAt, seq };
+  }
+  return null;
+}
+
 interface NormalizedProgress {
   phase: ImportProgressPhase;
   done: number;
@@ -223,12 +281,15 @@ export interface ImportDialogDeps {
   invoke: Invoke;
   /** Desktop `import-progress` stream; optional so the dialog works without it. */
   importProgress?: ImportProgressUpdates;
+  /** Called when an import starts so the page can begin polling engine status. */
+  onStarted?: () => void;
   /** Called after an import finished, failed or stopped, so the list can refresh. */
   onImported: () => void;
 }
 
 export interface ImportDialogHandle {
   open(opener?: HTMLElement | null): void;
+  syncEngineStatus(status: ImportEngineStatus): void;
   isOpen(): boolean;
   rebuild(): void;
   destroy(): void;
@@ -540,6 +601,7 @@ export function createImportDialog(deps: ImportDialogDeps): ImportDialogHandle {
           credential,
         });
         credential = "";
+        deps.onStarted?.();
         const receipt = await request;
         outcomes = [{ label: parts[0]!.pick.label, receipt: receiptOf(receipt) }];
       } else {
@@ -549,6 +611,7 @@ export function createImportDialog(deps: ImportDialogDeps): ImportDialogHandle {
           credential,
         });
         credential = "";
+        deps.onStarted?.();
         const results = await request;
         const bySelection = new Map((Array.isArray(results) ? results : []).map((r) => [r.selection, r]));
         outcomes = parts.map((p) => {
@@ -801,18 +864,80 @@ export function createImportDialog(deps: ImportDialogDeps): ImportDialogHandle {
     if (focusedKey) dialog.body.querySelector<HTMLButtonElement>(`[data-ui2-import-kind="${focusedKey}"]`)?.focus();
   }
 
+  let detachedRun = false;
+
+  function syncEngineStatus(status: ImportEngineStatus): void {
+    if (!alive) return;
+    if (status.state === "running") {
+      // Only attach when the dialog isn't already running its own local call.
+      if (run !== "running" && run !== "cancelling") {
+        detachedRun = true;
+        step = "import";
+        run = status.cancelling ? "cancelling" : "running";
+        runError = null;
+        outcomes = [];
+        lastProgress = status.progress ? normalizeProgress(status.progress) : null;
+        if (dialog.isOpen()) render();
+        return;
+      }
+      if (detachedRun) {
+        if (status.cancelling) run = "cancelling";
+        if (status.progress) {
+          const normalized = normalizeProgress(status.progress);
+          if (normalized) lastProgress = normalized;
+        }
+        if (dialog.isOpen()) {
+          if (progressEls) syncProgressView();
+          else render();
+        }
+      }
+      return;
+    }
+    if (!detachedRun) return;
+    if (status.state === "succeeded" && (run === "running" || run === "cancelling")) {
+      detachedRun = false;
+      run = "done";
+      lastProgress = null;
+      outcomes = status.receipts.map((receipt) =>
+        receipt.ok
+          ? { label: "", receipt }
+          : {
+              label: "",
+              errorKey: receipt.needsConfirmationAgain
+                ? ("imp.err.again" as Ui2TranslationKey)
+                : importErrorKey(receipt.errorCode ?? ""),
+            },
+      );
+      deps.onImported();
+      if (dialog.isOpen()) render();
+    } else if (status.state === "failed" && (run === "running" || run === "cancelling")) {
+      detachedRun = false;
+      run = "failed";
+      lastProgress = null;
+      runError = importErrorKey(status.errorCode);
+      deps.onImported();
+      if (dialog.isOpen()) render();
+    } else if (status.state === "idle" && (run === "running" || run === "cancelling")) {
+      detachedRun = false;
+      resetAll();
+      if (dialog.isOpen()) render();
+    }
+  }
+
   return {
     open(opener) {
       if (!alive) return;
       render();
       dialog.open(opener ?? null);
     },
+    syncEngineStatus,
     isOpen: () => dialog.isOpen(),
     rebuild() {
       if (dialog.isOpen()) render();
     },
     destroy() {
       alive = false;
+      detachedRun = false;
       generation += 1;
       stopProgress?.();
       lastProgress = null;

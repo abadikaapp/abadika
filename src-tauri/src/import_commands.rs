@@ -36,7 +36,7 @@ use std::collections::HashSet;
 use std::path::{Component, Path, PathBuf, Prefix};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use tauri::{AppHandle, Emitter, Manager, State};
 use tauri_plugin_dialog::DialogExt;
 use zeroize::Zeroizing;
@@ -1325,6 +1325,222 @@ pub(super) async fn inspect_import_source(
     Ok(report)
 }
 
+/// What the engine reports for the single import slot (WP50c).
+/// Never contains paths, selection tokens, or chat text.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct ImportStatusReceipt {
+    pub ok: bool,
+    pub already_complete: bool,
+    pub imported: u64,
+    pub deduplicated: u64,
+    pub raw_only: u64,
+    pub rejected: u64,
+    pub index_synced: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub error_code: Option<String>,
+    pub needs_confirmation_again: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[serde(tag = "state", rename_all = "snake_case")]
+pub(crate) enum ImportStatus {
+    Idle,
+    Running {
+        progress: Option<ProgressEvent>,
+        cancelling: bool,
+        seq: u64,
+    },
+    Succeeded {
+        receipts: Vec<ImportStatusReceipt>,
+        finished_at: u64,
+        seq: u64,
+    },
+    Failed {
+        error_code: String,
+        finished_at: u64,
+        seq: u64,
+    },
+}
+
+struct ImportStatusRecord {
+    status: ImportStatus,
+    next_seq: u64,
+}
+
+pub(crate) struct ImportState {
+    inner: Mutex<ImportStatusRecord>,
+}
+
+/// One import may run per process.
+pub(crate) static IMPORT_STATUS: ImportState = ImportState::new();
+
+impl ImportState {
+    const fn new() -> Self {
+        Self {
+            inner: Mutex::new(ImportStatusRecord {
+                status: ImportStatus::Idle,
+                next_seq: 1,
+            }),
+        }
+    }
+
+    fn now_secs() -> u64 {
+        SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map_or(0, |elapsed| elapsed.as_secs())
+    }
+
+    fn begin(&self) -> u64 {
+        let mut guard = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+        let seq = guard.next_seq;
+        guard.next_seq = guard.next_seq.saturating_add(1);
+        guard.status = ImportStatus::Running {
+            progress: None,
+            cancelling: false,
+            seq,
+        };
+        seq
+    }
+
+    fn update_progress(&self, seq: u64, event: ProgressEvent) {
+        let mut guard = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+        if let ImportStatus::Running {
+            progress,
+            seq: current,
+            ..
+        } = &mut guard.status
+        {
+            if *current == seq {
+                *progress = Some(event);
+            }
+        }
+    }
+
+    fn mark_cancelling(&self) {
+        let mut guard = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+        if let ImportStatus::Running { cancelling, .. } = &mut guard.status {
+            *cancelling = true;
+        }
+    }
+
+    fn finish_ok(&self, seq: u64, receipts: Vec<ImportStatusReceipt>) {
+        let mut guard = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+        if matches!(guard.status, ImportStatus::Running { seq: current, .. } if current == seq) {
+            guard.status = ImportStatus::Succeeded {
+                receipts,
+                finished_at: Self::now_secs(),
+                seq,
+            };
+        }
+    }
+
+    fn finish_err(&self, seq: u64, error: &str) {
+        let code = stable_import_error_code(error);
+        let mut guard = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+        if !matches!(guard.status, ImportStatus::Running { seq: current, .. } if current == seq) {
+            return;
+        }
+        // Wrong passphrase or rate limit means nothing started: return to Idle
+        // so the page does not show a stale failed-import banner.
+        if matches!(
+            code.as_str(),
+            "MP_SECURITY_INVALID_CREDENTIALS" | "MP_SECURITY_RATE_LIMITED"
+        ) {
+            guard.status = ImportStatus::Idle;
+        } else {
+            guard.status = ImportStatus::Failed {
+                error_code: code,
+                finished_at: Self::now_secs(),
+                seq,
+            };
+        }
+    }
+
+    fn snapshot(&self) -> ImportStatus {
+        self.inner
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .status
+            .clone()
+    }
+
+    fn acknowledge(&self, seq: u64) -> ImportStatus {
+        let mut guard = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+        match &guard.status {
+            ImportStatus::Succeeded { seq: current, .. }
+            | ImportStatus::Failed { seq: current, .. }
+                if *current == seq =>
+            {
+                guard.status = ImportStatus::Idle;
+            }
+            _ => {}
+        }
+        guard.status.clone()
+    }
+}
+
+struct ImportStatusGuard<'a> {
+    state: &'a ImportState,
+    seq: u64,
+    finished: bool,
+}
+
+impl Drop for ImportStatusGuard<'_> {
+    fn drop(&mut self) {
+        if !self.finished {
+            self.state.finish_err(self.seq, "E_IMPORT_WORKER");
+        }
+    }
+}
+
+fn stable_import_error_code(message: &str) -> String {
+    let head = message.split(':').next().unwrap_or_default();
+    if (head.starts_with("E_") || head.starts_with("MP_"))
+        && head.len() <= 64
+        && head
+            .bytes()
+            .all(|b| b.is_ascii_uppercase() || b.is_ascii_digit() || b == b'_')
+    {
+        head.to_owned()
+    } else {
+        "E_IMPORT_FAILED".to_owned()
+    }
+}
+
+fn receipt_status(receipt: &ImportCommandReceipt) -> ImportStatusReceipt {
+    ImportStatusReceipt {
+        ok: true,
+        already_complete: receipt.already_complete,
+        imported: receipt.imported,
+        deduplicated: receipt.deduplicated,
+        raw_only: receipt.raw_only,
+        rejected: receipt.rejected,
+        index_synced: receipt.index_synced,
+        error_code: None,
+        needs_confirmation_again: false,
+    }
+}
+
+fn batch_part_status(result: &BatchPartResult) -> ImportStatusReceipt {
+    if result.ok {
+        if let Some(receipt) = &result.receipt {
+            return receipt_status(receipt);
+        }
+    }
+    ImportStatusReceipt {
+        ok: false,
+        already_complete: false,
+        imported: 0,
+        deduplicated: 0,
+        raw_only: 0,
+        rejected: 0,
+        index_synced: true,
+        error_code: result.error.as_deref().map(stable_import_error_code),
+        needs_confirmation_again: result.needs_confirmation_again,
+    }
+}
+
 /// Imports the inspected export after re-authenticating the owner. Emits `import-progress`.
 #[tauri::command]
 pub(super) async fn start_import(
@@ -1341,12 +1557,19 @@ pub(super) async fn start_import(
     let target = resolve_target(&state)?;
     let path = resolve_selection(&selection, lease.epoch())?;
     let (guard, cancel) = claim_operation_slot(&state.picking_dialog, &state.running_import)?;
+    let status_seq = IMPORT_STATUS.begin();
+    let mut status_guard = ImportStatusGuard {
+        state: &IMPORT_STATUS,
+        seq: status_seq,
+        finished: false,
+    };
     let security = state.security.clone();
     let credential_bytes = take_zeroizing_bytes(&mut credential);
     drop(credential);
-    let receipt = tauri::async_runtime::spawn_blocking(move || {
+    let outcome = tauri::async_runtime::spawn_blocking(move || {
         let _guard = guard;
         let sink = |event: ProgressEvent| {
+            IMPORT_STATUS.update_progress(status_seq, event.clone());
             let _ = app.emit(PROGRESS_EVENT, event);
         };
         let req = StartRequest {
@@ -1384,8 +1607,23 @@ pub(super) async fn start_import(
         }
     })
     .await
-    .map_err(|_| "E_IMPORT_WORKER: import worker failed".to_owned())??;
-    finish_unlocked(&state, lease)?;
+    .map_err(|_| "E_IMPORT_WORKER: import worker failed".to_owned())
+    .and_then(|inner| inner);
+    let receipt = match outcome {
+        Ok(receipt) => receipt,
+        Err(error) => {
+            IMPORT_STATUS.finish_err(status_seq, &error);
+            status_guard.finished = true;
+            return Err(error);
+        }
+    };
+    if let Err(error) = finish_unlocked(&state, lease) {
+        IMPORT_STATUS.finish_err(status_seq, &error);
+        status_guard.finished = true;
+        return Err(error);
+    }
+    IMPORT_STATUS.finish_ok(status_seq, vec![receipt_status(&receipt)]);
+    status_guard.finished = true;
     Ok(receipt)
 }
 
@@ -1433,10 +1671,17 @@ pub(super) async fn start_import_batch(
         });
     }
     let (guard, cancel) = claim_operation_slot(&state.picking_dialog, &state.running_import)?;
+    let status_seq = IMPORT_STATUS.begin();
+    let mut status_guard = ImportStatusGuard {
+        state: &IMPORT_STATUS,
+        seq: status_seq,
+        finished: false,
+    };
     let security = state.security.clone();
-    let results = tauri::async_runtime::spawn_blocking(move || {
+    let outcome = tauri::async_runtime::spawn_blocking(move || {
         let _guard = guard;
         let sink = |event: ProgressEvent| {
+            IMPORT_STATUS.update_progress(status_seq, event.clone());
             let _ = app.emit(PROGRESS_EVENT, event);
         };
         run_import_batch_with_ttl(
@@ -1452,8 +1697,24 @@ pub(super) async fn start_import_batch(
         )
     })
     .await
-    .map_err(|_| "E_IMPORT_WORKER: import worker failed".to_owned())??;
-    finish_unlocked(&state, lease)?;
+    .map_err(|_| "E_IMPORT_WORKER: import worker failed".to_owned())
+    .and_then(|inner| inner);
+    let results = match outcome {
+        Ok(results) => results,
+        Err(error) => {
+            IMPORT_STATUS.finish_err(status_seq, &error);
+            status_guard.finished = true;
+            return Err(error);
+        }
+    };
+    if let Err(error) = finish_unlocked(&state, lease) {
+        IMPORT_STATUS.finish_err(status_seq, &error);
+        status_guard.finished = true;
+        return Err(error);
+    }
+    let summary = results.iter().map(batch_part_status).collect();
+    IMPORT_STATUS.finish_ok(status_seq, summary);
+    status_guard.finished = true;
     Ok(results)
 }
 
@@ -1461,7 +1722,32 @@ pub(super) async fn start_import_batch(
 /// and finished by running `start_import` on the same export again.
 #[tauri::command]
 pub(super) fn cancel_import(state: State<'_, AppState>) -> bool {
-    cancel_running(&state.running_import)
+    let cancelled = cancel_running(&state.running_import);
+    if cancelled {
+        IMPORT_STATUS.mark_cancelling();
+    }
+    cancelled
+}
+
+/// WP50c: reads engine-owned status for the single import slot. Locked: answers nothing.
+#[tauri::command]
+pub(super) fn get_import_status(state: State<'_, AppState>) -> Result<ImportStatus, String> {
+    let lease = begin_unlocked(&state)?;
+    let status = IMPORT_STATUS.snapshot();
+    finish_unlocked(&state, lease)?;
+    Ok(status)
+}
+
+/// WP50c: dismisses a finished or failed import status matching `seq`. Locked: answers nothing.
+#[tauri::command]
+pub(super) fn acknowledge_import_status(
+    state: State<'_, AppState>,
+    seq: u64,
+) -> Result<ImportStatus, String> {
+    let lease = begin_unlocked(&state)?;
+    let status = IMPORT_STATUS.acknowledge(seq);
+    finish_unlocked(&state, lease)?;
+    Ok(status)
 }
 
 #[cfg(test)]
@@ -3075,5 +3361,74 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn wp50c_import_status_lifecycle_and_sanitization() {
+        let state = ImportState::new();
+        assert_eq!(state.snapshot(), ImportStatus::Idle);
+
+        let seq1 = state.begin();
+        state.update_progress(seq1, ProgressEvent::new("publishing", 40, Some(100)));
+        assert!(matches!(
+            state.snapshot(),
+            ImportStatus::Running {
+                progress: Some(event),
+                cancelling: false,
+                seq,
+            } if seq == seq1 && event.phase == "publishing" && event.done == 40 && event.total == Some(100)
+        ));
+
+        state.mark_cancelling();
+        assert!(matches!(
+            state.snapshot(),
+            ImportStatus::Running {
+                cancelling: true,
+                ..
+            }
+        ));
+
+        // Review-only errors return to Idle because no import ran.
+        state.finish_err(seq1, "MP_SECURITY_INVALID_CREDENTIALS:bad password");
+        assert_eq!(state.snapshot(), ImportStatus::Idle);
+
+        let seq2 = state.begin();
+        state.finish_err(seq2, "E_STORAGE_IO:C:\\Users\\secret\\export.zip");
+        assert!(matches!(
+            state.snapshot(),
+            ImportStatus::Failed {
+                ref error_code,
+                seq,
+                ..
+            } if error_code == "E_STORAGE_IO" && seq == seq2
+        ));
+
+        // Stale seq does not clear the failure.
+        assert!(matches!(
+            state.acknowledge(seq1),
+            ImportStatus::Failed { .. }
+        ));
+        assert_eq!(state.acknowledge(seq2), ImportStatus::Idle);
+
+        let seq3 = state.begin();
+        {
+            let _guard = ImportStatusGuard {
+                state: &state,
+                seq: seq3,
+                finished: false,
+            };
+        }
+        assert!(matches!(
+            state.snapshot(),
+            ImportStatus::Failed {
+                ref error_code,
+                seq,
+                ..
+            } if error_code == "E_IMPORT_WORKER" && seq == seq3
+        ));
+        assert_eq!(
+            stable_import_error_code("C:\\Users\\secret\\boom"),
+            "E_IMPORT_FAILED"
+        );
     }
 }

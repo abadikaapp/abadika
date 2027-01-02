@@ -1206,6 +1206,7 @@ export const ID_CATALOG: Record<Ui2TranslationKey, string> = {
   "imp.p.file": "File {n} dari {total}",
   "imp.runNote": "Kamu boleh menutup jendela ini. Impor tetap berjalan.",
   "imp.stop": "Hentikan impor",
+  "imp.viewProgress": "Lihat progres",
   "imp.stopping": "Menghentikan…",
   "imp.doneT": "Impor selesai",
   "imp.failedT": "Impor tidak selesai",
